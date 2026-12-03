@@ -720,7 +720,17 @@ class _CustomerPickerDialogState extends ConsumerState<CustomerPickerDialog> {
 
 int? _parseQuantityMilli(String raw) {
   final value = latinDigits(raw.trim()).replaceAll(',', '.');
-  if (!RegExp(r'^\\d+(?:\\.\\d{1,3})?
+  final parts = value.split('.');
+  bool digitsOnly(String text) => text.isNotEmpty && text.codeUnits.every((code) => code >= 48 && code <= 57);
+  if (parts.length > 2 || !digitsOnly(parts.first)) return null;
+  if (parts.length == 2 && (parts[1].length > 3 || !digitsOnly(parts[1]))) return null;
+  final whole = int.tryParse(parts.first);
+  if (whole == null) return null;
+  final fraction = parts.length == 1 ? 0 : int.parse(parts[1].padRight(3, '0'));
+  return whole * 1000 + fraction;
+}
+
+
   final c = TextEditingController(text: '$initial');
   final r = await showDialog<int>(
     context: context,
