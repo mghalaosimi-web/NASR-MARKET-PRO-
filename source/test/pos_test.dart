@@ -271,6 +271,8 @@ void main() {
     expect(old['qty'], 4);
   });
   test('concurrent sales cannot sell the same final stock unit twice', () async {
+    // فعّل سياسة منع المخزون السالب صراحةً؛ الإعداد غير المحدد لا يفرض هذه السياسة.
+    server.db.setSetting('allow_negative_stock', '0');
     final p = await product('آخر قطعة متاحة', qty: 1, price: 5000);
 
     Future<int?> attemptSale() async {
