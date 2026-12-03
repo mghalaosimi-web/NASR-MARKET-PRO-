@@ -12,6 +12,7 @@ extension _StockRoutes on AbdulmalikErpServer {
     r.get('/api/purchases', _authed(_listPurchases, only: _cashStaff));
     r.post('/api/purchases', _authed(_createPurchase, only: _cashStaff));
     r.get('/api/purchases/<id>', _authed(_getPurchase, only: _cashStaff));
+    r.post('/api/purchases/<id>/return', _authed(_returnPurchase, only: {'owner'}));
 
     r.get('/api/units', _authed(_listUnits));
     r.post('/api/units', _authed(_addUnits, only: _cashStaff));
@@ -29,7 +30,8 @@ extension _StockRoutes on AbdulmalikErpServer {
     final bought = db.selectOne('SELECT COALESCE(SUM(total_cents), 0) AS s FROM purchases WHERE supplier_id = ?', [id])!['s'] as int;
     final paidOnInvoices = db.selectOne('SELECT COALESCE(SUM(paid_cents), 0) AS s FROM purchases WHERE supplier_id = ?', [id])!['s'] as int;
     final paid = db.selectOne('SELECT COALESCE(SUM(amount_cents), 0) AS s FROM supplier_payments WHERE supplier_id = ?', [id])!['s'] as int;
-    return bought - paidOnInvoices - paid;
+    final returned = db.selectOne('SELECT COALESCE(SUM(total_cents), 0) AS s FROM purchase_returns WHERE supplier_id = ?', [id])!['s'] as int;
+    return bought - paidOnInvoices - paid - returned;
   }
 
   Map<String, Object?> _supplierJson(Map<String, Object?> s) => {
@@ -132,7 +134,8 @@ extension _StockRoutes on AbdulmalikErpServer {
 
   static const _purchaseSelect = '''
     SELECT p.*, s.name AS supplier_name, u.name AS user_name,
-           (SELECT COUNT(*) FROM purchase_items i WHERE i.purchase_id = p.id) AS items_count
+           (SELECT COUNT(*) FROM purchase_items i WHERE i.purchase_id = p.id) AS items_count,
+           (SELECT COALESCE(SUM(pr.total_cents), 0) FROM purchase_returns pr WHERE pr.purchase_id = p.id) AS returned_cents
     FROM purchases p LEFT JOIN suppliers s ON s.id = p.supplier_id LEFT JOIN users u ON u.id = p.user_id''';
 
   Map<String, Object?> _purchaseSummary(Map<String, Object?> p) => {
@@ -142,7 +145,7 @@ extension _StockRoutes on AbdulmalikErpServer {
         'supplierName': p['supplier_name'],
         'totalCents': p['total_cents'],
         'paidCents': p['paid_cents'],
-        'dueCents': (p['total_cents'] as int) - (p['paid_cents'] as int),
+        'dueCents': (p['total_cents'] as int) - (p['paid_cents'] as int) - (p['returned_cents'] as int? ?? 0),
         'itemsCount': p['items_count'],
         'note': p['note'],
         'userName': p['user_name'],
