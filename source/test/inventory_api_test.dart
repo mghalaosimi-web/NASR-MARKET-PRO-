@@ -492,7 +492,9 @@ void main() {
   test('supplier purchase return reduces stock and payable with balanced variance journal', () async {
     final product = await createProduct('مرتجع مورد');
     final id = product['id'] as String;
+    final supplier = (await owner.post('/api/suppliers', {'name': 'مورد المرتجعات'}))['supplier'] as Map<String, dynamic>;
     final purchase = await owner.post('/api/purchases', {
+      'supplierId': supplier['id'],
       'items': [{'productId': id, 'qty': 10, 'unitCostCents': 2000}],
       'paidCents': 0,
       'method': 'cash',
