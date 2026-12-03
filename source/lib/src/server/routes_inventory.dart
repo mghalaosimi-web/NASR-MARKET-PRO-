@@ -318,27 +318,28 @@ extension _InventoryRoutes on AbdulmalikErpServer {
         'VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
         [productId, -(quantityMilli ~/ 1000), remainingProduct ~/ 1000, -quantityMilli, remainingProduct, warehouseId, batchId, reason, 'batch_disposal', journalSourceId, note, u.id, now],
       );
-      return ((quantityMilli * (batch['cost_cents'] as int)) / 1000).round();
-    });
-    if (disposedCost > 0) {
-      _postJournal(
-        sourceType: 'inventory_disposal',
-        sourceId: journalSourceId,
-        description: 'تسوية مخزون دفعة $batchId',
-        lines: [
-          {'accountCode': '6900', 'debitCents': disposedCost, 'creditCents': 0, 'description': 'تالف/فاقد مخزون'},
-          {'accountCode': '1300', 'debitCents': 0, 'creditCents': disposedCost, 'description': 'استبعاد من المخزون'},
-        ],
-        userId: u.id,
-      );
-    }
-    _recordOutbox('inventory.batch.disposed', journalSourceId, {
-      'productId': productId,
-      'batchId': batchId,
-      'quantityMilli': quantityMilli,
-      'reason': reason,
-      'costCents': disposedCost,
-      'note': note,
+      final disposedCost = ((quantityMilli * (batch['cost_cents'] as int)) / 1000).round();
+      if (disposedCost > 0) {
+        _postJournal(
+          sourceType: 'inventory_disposal',
+          sourceId: journalSourceId,
+          description: 'تسوية مخزون دفعة $batchId',
+          lines: [
+            {'accountCode': '6900', 'debitCents': disposedCost, 'creditCents': 0, 'description': 'تالف/فاقد مخزون'},
+            {'accountCode': '1300', 'debitCents': 0, 'creditCents': disposedCost, 'description': 'استبعاد من المخزون'},
+          ],
+          userId: u.id,
+        );
+      }
+      _recordOutbox('inventory.batch.disposed', journalSourceId, {
+        'productId': productId,
+        'batchId': batchId,
+        'quantityMilli': quantityMilli,
+        'reason': reason,
+        'costCents': disposedCost,
+        'note': note,
+      });
+      return disposedCost;
     });
     _audit(u.id, 'product.batch.dispose', 'product', productId, '$batchId • $reason • $quantityMilli');
     _broadcast('products');
