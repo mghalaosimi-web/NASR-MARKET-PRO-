@@ -96,6 +96,9 @@ extension _InventoryRoutes on AbdulmalikErpServer {
       throw ApiError(400, 'معامل التحويل يجب أن يكون عدداً صحيحاً موجباً ضمن الحد المسموح');
     }
     final barcode = _optionalText(body, 'barcode');
+    if (barcode != null && db.selectOne('SELECT id FROM products WHERE barcode = ?', [barcode]) != null) {
+      throw ApiError(409, 'الباركود مستخدم بالفعل كرمز رئيسي لصنف آخر');
+    }
     final price = body['priceCents'] == null ? null : _cents(body['priceCents'], 'سعر الوحدة');
     final id = _uuid.v4();
     final now = nowIso();
