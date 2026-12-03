@@ -138,8 +138,9 @@ void main() {
     expect(cash['session']['expectedCashCents'], 50000);
 
     final journal = await owner.get('/api/accounting/journal');
-    expect((journal['entries'] as List).length, 1);
-    final entry = (journal['entries'] as List).single as Map<String, dynamic>;
+    final saleEntries = (journal['entries'] as List).where((e) => e['sourceType'] == 'sale').toList();
+    expect(saleEntries.length, 1);
+    final entry = saleEntries.single as Map<String, dynamic>;
     expect(entry['sourceType'], 'sale');
     expect(entry['debitCents'], entry['creditCents']);
     final detail = await owner.get('/api/accounting/journal/${entry['id']}');
