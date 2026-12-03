@@ -10,6 +10,7 @@ class Product {
         costCents = j['costCents'] as int? ?? 0,
         priceCents = j['priceCents'] as int? ?? 0,
         qty = j['qty'] as int? ?? 0,
+        qtyMilli = j['qtyMilli'] as int? ?? ((j['qty'] as int? ?? 0) * 1000),
         lowStock = j['lowStock'] as int? ?? 0,
         trackStock = j['trackStock'] as bool? ?? true,
         serialized = j['serialized'] as bool? ?? false,
@@ -24,6 +25,7 @@ class Product {
   final int costCents;
   final int priceCents;
   final int qty;
+  final int qtyMilli;
   final int lowStock;
   final bool trackStock;
   final bool serialized;
@@ -31,8 +33,15 @@ class Product {
   final String? notes;
   final String? imageFileId;
 
-  bool get isLow => trackStock && qty <= lowStock;
-  bool get outOfStock => trackStock && qty <= 0;
+  String get formattedQty {
+    final whole = qtyMilli ~/ 1000;
+    var fraction = (qtyMilli % 1000).toString().padLeft(3, '0');
+    while (fraction.endsWith('0')) { fraction = fraction.substring(0, fraction.length - 1); }
+    return fraction.isEmpty ? whole.toString() : whole.toString() + '.' + fraction;
+  }
+
+  bool get isLow => trackStock && qtyMilli <= lowStock * 1000;
+  bool get outOfStock => trackStock && qtyMilli <= 0;
 }
 
 class ProductUnit {
