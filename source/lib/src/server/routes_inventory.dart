@@ -128,12 +128,16 @@ extension _InventoryRoutes on AbdulmalikErpServer {
         if (raw is! Map || raw['productId'] is! String || raw['actualQtyMilli'] is! int || (raw['actualQtyMilli'] as int) < 0) {
           throw ApiError(400, 'بيانات صنف الجرد غير صحيحة');
         }
-        final result = db.execute(
+        final existing = db.selectOne(
+          'SELECT id FROM inventory_count_items WHERE count_id = ? AND product_id = ?',
+          [id, raw['productId']],
+        );
+        if (existing == null) throw ApiError(400, 'الصنف غير مدرج في مستند الجرد');
+        db.execute(
           'UPDATE inventory_count_items SET actual_qty_milli = ?, difference_qty_milli = ? - expected_qty_milli '
           'WHERE count_id = ? AND product_id = ?',
           [raw['actualQtyMilli'], raw['actualQtyMilli'], id, raw['productId']],
         );
-        if (result.changes == 0) throw ApiError(400, 'الصنف غير مدرج في مستند الجرد');
       }
     });
     return {'countId': id, 'updatedItems': items.length};
