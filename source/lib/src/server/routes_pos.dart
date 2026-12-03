@@ -176,7 +176,7 @@ extension _PosRoutes on AbdulmalikErpServer {
         sum += int.parse(body[j]) * (j.isEven ? 1 : 3);
       }
       final code = '$body${(10 - sum % 10) % 10}';
-      if (db.selectOne('SELECT id FROM products WHERE barcode = ?', [code]) == null) return code;
+      if (db.selectOne('SELECT id FROM products WHERE barcode = ?', [code]) == null && db.selectOne('SELECT id FROM product_units WHERE barcode = ?', [code]) == null) return code;
     }
     throw ApiError(500, 'تعذّر إنشاء رمز شريطي جديد');
   }
