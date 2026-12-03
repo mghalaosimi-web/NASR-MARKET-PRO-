@@ -145,6 +145,11 @@ void main() {
     final detail = await owner.get('/api/accounting/journal/${entry['id']}');
     final accountCodes = (detail['lines'] as List).map((line) => line['accountCode']).toSet();
     expect(accountCodes, containsAll(['1100', '4100', '5100', '1300']));
+
+    await owner.post('/api/accounting/journal/${entry['id']}/reverse', {});
+    final trialBalance = await owner.get('/api/accounting/trial-balance');
+    expect(trialBalance['balanced'], true);
+    expect(trialBalance['totalDebitCents'], trialBalance['totalCreditCents']);
   });
 
   test('credit sale requires a customer and shows in their balance; collecting reduces it', () async {
