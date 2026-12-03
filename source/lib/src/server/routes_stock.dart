@@ -198,7 +198,16 @@ extension _StockRoutes on AbdulmalikErpServer {
     if (items is! List || items.isEmpty) throw ApiError(400, 'الفاتورة فارغة');
     final updateCost = body['updateCost'] != false;
 
-    final plan = <({Map<String, Object?> product, int qty, int cost, List<Map> units})>[];
+    final plan = <({
+      Map<String, Object?> product,
+      int qty,
+      int qtyMilli,
+      int baseQtyMilli,
+      int cost,
+      int baseCost,
+      String? productUnitId,
+      List<Map> units,
+    })>[];
     var total = 0;
     final seenImeis = <String>{};
     for (final it in items) {
@@ -207,8 +216,28 @@ extension _StockRoutes on AbdulmalikErpServer {
       if (p == null) throw ApiError(400, 'يوجد صنف غير موجود');
       final cost = _cents(it['unitCostCents'], 'سعر الشراء');
       final units = (it['units'] as List? ?? const []).whereType<Map>().toList();
-      final qty = p['serialized'] == 1 ? units.length : (it['qty'] is int ? it['qty'] as int : 0);
-      if (qty <= 0) throw ApiError(400, p['serialized'] == 1 ? 'سجّل الـ IMEI لكل جهاز من "${p['name']}"' : 'الكمية غير صحيحة');
+      final productUnitId = it['productUnitId'] as String?;
+      Map<String, Object?>? productUnit;
+      if (p['serialized'] == 1) {
+        if (productUnitId != null) throw ApiError(400, 'لا تستخدم وحدات تعبئة مع أجهزة IMEI');
+      } else if (productUnitId != null) {
+        productUnit = db.selectOne(
+          "SELECT * FROM product_units WHERE id = ? AND product_id = ? AND active = 1",
+          [productUnitId, p['id']],
+        );
+        if (productUnit == null) throw ApiError(400, 'وحدة الشراء غير موجودة أو موقوفة');
+      }
+      final qtyMilli = p['serialized'] == 1
+          ? units.length * 1000
+          : (it['quantityMilli'] is int ? it['quantityMilli'] as int : (it['qty'] is int ? (it['qty'] as int) * 1000 : 0));
+      if (qtyMilli <= 0 || qtyMilli > 100000000000) {
+        throw ApiError(400, p['serialized'] == 1 ? 'سجّل الـ IMEI لكل جهاز من "${p['name']}"' : 'الكمية غير صحيحة');
+      }
+      final factorMilli = productUnit == null ? 1000 : productUnit['factor_milli'] as int;
+      final converted = qtyMilli * factorMilli;
+      if (converted % 1000 != 0) throw ApiError(400, 'دقة تحويل وحدة الشراء تتجاوز دقة المخزون');
+      final baseQtyMilli = converted ~/ 1000;
+      final baseCost = productUnit == null ? cost : ((cost * 1000 + factorMilli ~/ 2) ~/ factorMilli);
       for (final unit in units) {
         final imei = _validImei(unit['imei']);
         if (!seenImeis.add(imei)) throw ApiError(400, 'الـ IMEI $imei متكرر في الفاتورة');
@@ -216,8 +245,17 @@ extension _StockRoutes on AbdulmalikErpServer {
           throw ApiError(409, 'الجهاز $imei موجود في المخزون بالفعل');
         }
       }
-      plan.add((product: p, qty: qty, cost: cost, units: units));
-      total += qty * cost;
+      plan.add((
+        product: p,
+        qty: qtyMilli ~/ 1000,
+        qtyMilli: qtyMilli,
+        baseQtyMilli: baseQtyMilli,
+        cost: cost,
+        baseCost: baseCost,
+        productUnitId: productUnitId,
+        units: units,
+      ));
+      total += (cost * qtyMilli / 1000).round();
     }
     final paid = body['paidCents'] == null ? total : _cents(body['paidCents'], 'المدفوع');
     if (paid > total) throw ApiError(400, 'المدفوع أكبر من الفاتورة');
