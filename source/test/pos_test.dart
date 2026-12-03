@@ -315,4 +315,26 @@ void main() {
     );
   });
 
+  test('sale idempotency key prevents duplicate invoice stock move journal and outbox event', () async {
+    server.db.setSetting('allow_negative_stock', '0');
+    final p = await product('بيع غير مكرر', qty: 1, price: 2500);
+    final payload = {
+      'idempotencyKey': 'sale-retry-key-0001',
+      'items': [{'productId': p['id'], 'qty': 1}],
+      'payments': [{'method': 'cash', 'amountCents': 2500}],
+    };
+    final first = await cashier.post('/api/sales', payload);
+    final second = await cashier.post('/api/sales', payload);
+    expect(first['sale']['id'], second['sale']['id']);
+
+    final stored = await owner.get('/api/products', query: {'q': 'بيع غير مكرر'});
+    expect((stored['products'] as List).single['qty'], 0);
+    final moves = await owner.get('/api/products/${p['id']}/moves');
+    expect((moves['moves'] as List).where((m) => m['reason'] == 'sale').length, 1);
+    final journal = await owner.get('/api/accounting/journal');
+    expect((journal['entries'] as List).where((e) => e['sourceType'] == 'sale').length, 1);
+    final outbox = await owner.get('/api/sync/outbox');
+    expect((outbox['outbox'] as List).where((e) => e['eventType'] == 'sale.created').length, 1);
+  });
+
 }
