@@ -311,18 +311,41 @@ extension _StockRoutes on AbdulmalikErpServer {
       );
       for (final line in plan) {
         final p = line.product;
+        final purchaseItemId = _uuid.v4();
+        final batchId = line.batchNumber == null ? null : _uuid.v4();
         db.execute(
-          'INSERT INTO purchase_items(id, purchase_id, product_id, name, qty, qty_milli, base_qty_milli, base_unit_cost_cents, unit_cost_cents, product_unit_id) '
-          'VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+          'INSERT INTO purchase_items(id, purchase_id, product_id, name, qty, qty_milli, base_qty_milli, base_unit_cost_cents, unit_cost_cents, product_unit_id, batch_id) '
+          'VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
           [
-            _uuid.v4(), id, p['id'], p['name'], line.qty, line.qtyMilli, line.baseQtyMilli,
-            line.baseCost, line.cost, line.productUnitId,
+            purchaseItemId, id, p['id'], p['name'], line.qty, line.qtyMilli, line.baseQtyMilli,
+            line.baseCost, line.cost, line.productUnitId, batchId,
           ],
         );
         for (final unit in line.units) {
           _insertUnit(p, unit, cost: line.cost, source: 'supplier', purchaseId: id, supplierId: supplierId, userId: u.id);
         }
-        _moveStockMilli(p['id'] as String, line.baseQtyMilli, 'purchase', refType: 'purchase', refId: id, userId: u.id, note: 'فاتورة شراء رقم $number');
+        if (batchId != null) {
+          db.execute(
+            'INSERT INTO product_batches(id, product_id, warehouse_id, batch_number, manufacture_date, expiry_date, received_qty_milli, qty_milli, cost_cents, status, source_type, source_id, created_by, created_at, updated_at) '
+            "VALUES(?, ?, 'default-warehouse', ?, ?, ?, ?, ?, ?, 'active', 'purchase', ?, ?, ?, ?)",
+            [batchId, p['id'], line.batchNumber, line.manufactureDate, line.expiryDate, line.baseQtyMilli, line.baseQtyMilli, line.baseCost, id, u.id, now, now],
+          );
+          db.execute(
+            'INSERT INTO warehouse_stock(warehouse_id, product_id, qty_milli, updated_at) VALUES(?, ?, ?, ?) '
+            'ON CONFLICT(warehouse_id, product_id) DO UPDATE SET qty_milli = warehouse_stock.qty_milli + excluded.qty_milli, updated_at = excluded.updated_at',
+            ['default-warehouse', p['id'], line.baseQtyMilli, now],
+          );
+        }
+        _moveStockMilli(
+          p['id'] as String,
+          line.baseQtyMilli,
+          'purchase',
+          refType: 'purchase',
+          refId: id,
+          userId: u.id,
+          note: 'فاتورة شراء رقم $number',
+          updateWarehouseStock: batchId == null,
+        );
         if (updateCost) {
           final current = db.selectOne('SELECT qty_milli, cost_cents FROM products WHERE id = ?', [p['id']])!;
           final totalQtyMilli = (current['qty_milli'] as int?) ?? 0;
@@ -364,6 +387,9 @@ extension _StockRoutes on AbdulmalikErpServer {
             'productUnitId': line.productUnitId,
             'unitCostCents': line.cost,
             'baseUnitCostCents': line.baseCost,
+            'batchNumber': line.batchNumber,
+            'manufactureDate': line.manufactureDate,
+            'expiryDate': line.expiryDate,
           },
         ],
       });
