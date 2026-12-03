@@ -167,6 +167,7 @@ extension _StockRoutes on AbdulmalikErpServer {
       'purchase': _purchaseSummary(p),
       'items': items
           .map((i) => {
+                'id': i['id'],
                 'productId': i['product_id'],
                 'name': i['name'],
                 'qty': i['qty'],
