@@ -68,7 +68,7 @@ class ProductUnit {
 }
 
 class CartLine {
-  CartLine(this.product, {this.qty = 1, int? unitPriceCents, this.unit, this.productUnit})
+  CartLine(this.product, {int qty = 1, int? unitPriceCents, this.unit, this.productUnit})
       : quantityMilli = qty * 1000,
         unitPriceCents = unitPriceCents ?? unit?.priceCents ?? productUnit?.priceCents ?? product.priceCents;
 
