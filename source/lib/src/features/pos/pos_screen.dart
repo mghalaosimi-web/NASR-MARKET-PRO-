@@ -483,26 +483,68 @@ Future<int?> _askMoney(BuildContext context, String title, int initial) async {
 
 String _formatQuantityMilli(int milli) {
   final whole = milli ~/ 1000;
-  final fraction = (milli % 1000).toString().padLeft(3, '0').replaceFirst(RegExp(r'0+
-  final c = TextEditingController(text: '$initial');
-  final r = await showDialog<int>(
+  var fraction = (milli % 1000).toString().padLeft(3, '0');
+  while (fraction.endsWith('0')) {
+    fraction = fraction.substring(0, fraction.length - 1);
+  }
+  return fraction.isEmpty ? whole.toString() : whole.toString() + '.' + fraction;
+}
+
+int? _parseQuantityMilli(String raw) {
+  final value = latinDigits(raw.trim()).replaceAll(',', '.');
+  final parts = value.split('.');
+  bool digitsOnly(String text) => text.isNotEmpty && text.codeUnits.every((code) => code >= 48 && code <= 57);
+  if (parts.length > 2 || !digitsOnly(parts.first)) return null;
+  if (parts.length == 2 && (parts[1].length > 3 || !digitsOnly(parts[1]))) return null;
+  final whole = int.tryParse(parts.first);
+  if (whole == null) return null;
+  final fraction = parts.length == 1 ? 0 : int.parse(parts[1].padRight(3, '0'));
+  return whole * 1000 + fraction;
+}
+
+Future<int?> _askQuantityMilli(BuildContext context, String title, int initialMilli) async {
+  final controller = TextEditingController(text: _formatQuantityMilli(initialMilli));
+  final result = await showDialog<int>(
     context: context,
     builder: (context) => AlertDialog(
       title: Text(title),
       content: TextField(
-        controller: c,
+        controller: controller,
         autofocus: true,
-        keyboardType: TextInputType.number,
-        onSubmitted: (v) => Navigator.pop(context, int.tryParse(latinDigits(v))),
+        keyboardType: const TextInputType.numberWithOptions(decimal: true),
+        decoration: const InputDecoration(hintText: 'مثال: 1.250'),
+        onSubmitted: (value) => Navigator.pop(context, _parseQuantityMilli(value)),
       ),
       actions: [
         TextButton(onPressed: () => Navigator.pop(context), child: const Text('إلغاء')),
-        FilledButton(onPressed: () => Navigator.pop(context, int.tryParse(latinDigits(c.text))), child: const Text('موافق')),
+        FilledButton(onPressed: () => Navigator.pop(context, _parseQuantityMilli(controller.text)), child: const Text('موافق')),
       ],
     ),
   );
-  c.dispose();
-  return r;
+  controller.dispose();
+  return result;
+}
+
+Future<int?> _askInt(BuildContext context, String title, int initial) async {
+  final controller = TextEditingController(text: initial.toString());
+  final result = await showDialog<int>(
+    context: context,
+    builder: (context) => AlertDialog(
+      title: Text(title),
+      content: TextField(
+        controller: controller,
+        autofocus: true,
+        keyboardType: TextInputType.number,
+        onSubmitted: (value) => Navigator.pop(context, int.tryParse(latinDigits(value))),
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(context), child: const Text('إلغاء')),
+        FilledButton(onPressed: () => Navigator.pop(context, int.tryParse(latinDigits(controller.text))), child: const Text('موافق')),
+      ],
+    ),
+  );
+  controller.dispose();
+  return result;
 }
 
 /// الدفع: نقداً (مع احتساب المبلغ المتبقي للعميل) أو محفظة أو فيزا، أو جزء والباقي آجل على العميل.
