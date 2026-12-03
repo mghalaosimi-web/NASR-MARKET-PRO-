@@ -176,6 +176,18 @@ extension _StockRoutes on AbdulmalikErpServer {
   Future<Object?> _createPurchase(Request req, AuthUser u) async {
     await _requireLicense();
     final body = await _body(req);
+    final rawIdempotencyKey = body['idempotencyKey'];
+    final idempotencyKey = rawIdempotencyKey == null ? null : (rawIdempotencyKey as String).trim();
+    if (idempotencyKey != null && (idempotencyKey.length < 8 || idempotencyKey.length > 128)) {
+      throw ApiError(400, 'مفتاح منع التكرار غير صحيح');
+    }
+    if (idempotencyKey != null) {
+      final existing = db.selectOne('SELECT id, number FROM purchases WHERE idempotency_key = ?', [idempotencyKey]);
+      if (existing != null) {
+        final row = db.selectOne('$_purchaseSelect WHERE p.id = ?', [existing['id']])!;
+        return {'purchase': _purchaseSummary(row), 'number': existing['number']};
+      }
+    }
     final supplierId = body['supplierId'] as String?;
     if (supplierId != null && db.selectOne('SELECT id FROM suppliers WHERE id = ?', [supplierId]) == null) {
       throw ApiError(400, 'هذا المورد غير موجود');
@@ -212,11 +224,19 @@ extension _StockRoutes on AbdulmalikErpServer {
 
     final id = _uuid.v4();
     final now = nowIso();
+    String? reusedPurchaseId;
     final number = db.transaction(() {
+      if (idempotencyKey != null) {
+        final existing = db.selectOne('SELECT id, number FROM purchases WHERE idempotency_key = ?', [idempotencyKey]);
+        if (existing != null) {
+          reusedPurchaseId = existing['id'] as String;
+          return existing['number'] as int;
+        }
+      }
       final number = db.selectOne('SELECT COALESCE(MAX(number), 0) + 1 AS n FROM purchases')!['n'] as int;
       db.execute(
-        'INSERT INTO purchases(id, number, supplier_id, total_cents, paid_cents, note, user_id, created_at) VALUES(?, ?, ?, ?, ?, ?, ?, ?)',
-        [id, number, supplierId, total, paid, _optionalText(body, 'note'), u.id, now],
+        'INSERT INTO purchases(id, number, supplier_id, total_cents, paid_cents, note, user_id, created_at, idempotency_key) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?)',
+        [id, number, supplierId, total, paid, _optionalText(body, 'note'), u.id, now, idempotencyKey],
       );
       for (final line in plan) {
         final p = line.product;
@@ -246,8 +266,26 @@ extension _StockRoutes on AbdulmalikErpServer {
           userId: u.id,
         );
       }
+      _recordOutbox('purchase.created', id, {
+        'id': id,
+        'number': number,
+        'supplierId': supplierId,
+        'totalCents': total,
+        'paidCents': paid,
+        'items': [
+          for (final line in plan) {
+            'productId': line.product['id'],
+            'quantity': line.qty,
+            'unitCostCents': line.cost,
+          },
+        ],
+      });
       return number;
     });
+    if (reusedPurchaseId != null) {
+      final row = db.selectOne('$_purchaseSelect WHERE p.id = ?', [reusedPurchaseId])!;
+      return {'purchase': _purchaseSummary(row), 'number': number};
+    }
     _audit(u.id, 'purchase.create', 'purchase', id, '#$number ${_money(total)}');
     _broadcast('products');
     _broadcast('units');
