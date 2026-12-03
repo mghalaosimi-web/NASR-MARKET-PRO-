@@ -233,7 +233,7 @@ extension _PosRoutes on AbdulmalikErpServer {
   }
 
   /// تمر جميع تغييرات الكمية من هنا لضمان تسجيلها في سجل حركة المخزون.
-  int _moveStock(String productId, int change, String reason, {String? refType, String? refId, String? note, String? userId}) {
+  int _moveStock(String productId, int change, String reason, {String? refType, String? refId, String? note, String? userId, bool updateWarehouseStock = true}) {
     final p = db.selectOne('SELECT qty, track_stock, name FROM products WHERE id = ?', [productId]);
     if (p == null) throw ApiError(400, 'الصنف غير موجود');
     if (p['track_stock'] != 1) return p['qty'] as int;
@@ -247,11 +247,13 @@ extension _PosRoutes on AbdulmalikErpServer {
     final now = nowIso();
     final afterMilli = after * 1000;
     db.execute('UPDATE products SET qty = ?, qty_milli = ?, updated_at = ? WHERE id = ?', [after, afterMilli, now, productId]);
-    db.execute(
-      'INSERT INTO warehouse_stock(warehouse_id, product_id, qty_milli, updated_at) VALUES(?, ?, ?, ?) '
-      'ON CONFLICT(warehouse_id, product_id) DO UPDATE SET qty_milli = excluded.qty_milli, updated_at = excluded.updated_at',
-      ['default-warehouse', productId, afterMilli, now],
-    );
+    if (updateWarehouseStock) {
+      db.execute(
+        'INSERT INTO warehouse_stock(warehouse_id, product_id, qty_milli, updated_at) VALUES(?, ?, ?, ?) '
+        'ON CONFLICT(warehouse_id, product_id) DO UPDATE SET qty_milli = excluded.qty_milli, updated_at = excluded.updated_at',
+        ['default-warehouse', productId, afterMilli, now],
+      );
+    }
     db.execute(
       'INSERT INTO stock_moves(product_id, qty_change, qty_after, qty_change_milli, qty_after_milli, warehouse_id, reason, ref_type, ref_id, note, user_id, created_at) '
       'VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
@@ -521,7 +523,7 @@ extension _PosRoutes on AbdulmalikErpServer {
         if (unit != null) {
           db.execute("UPDATE units SET status = 'sold', sale_id = ?, sold_at = ?, updated_at = ? WHERE id = ?", [id, now, now, unit['id']]);
         }
-        _moveStock(p['id'] as String, -(l['qty'] as int), 'sale', refType: 'sale', refId: id, userId: u.id, note: unit == null ? null : 'IMEI ${unit['imei']}');
+        _moveStock(p['id'] as String, -(l['qty'] as int), 'sale', refType: 'sale', refId: id, userId: u.id, note: unit == null ? null : 'IMEI ${unit['imei']}', updateWarehouseStock: batchAllocations.isEmpty);
       }
       if (lines.any((l) => l['unit'] != null)) _broadcast('units');
       for (final (method, amount) in payments) {
@@ -666,13 +668,15 @@ extension _PosRoutes on AbdulmalikErpServer {
 
     db.transaction(() {
       for (final (item, qty) in plan) {
+        final originalBatchAllocations = item['batch_allocations'] as String? ?? '[]';
+        final hasBatchAllocations = (jsonDecode(originalBatchAllocations) as List).isNotEmpty;
         final returnedBatchAllocations = _restoreProductBatches(item, qty);
         db.execute(
           'UPDATE sale_items SET returned_qty = returned_qty + ?, returned_qty_milli = returned_qty_milli + ?, returned_batch_allocations = ? WHERE id = ?',
           [qty, qty * 1000, returnedBatchAllocations, item['id']],
         );
         if (item['product_id'] != null) {
-          _moveStock(item['product_id'] as String, qty, 'return', refType: 'sale', refId: id, userId: u.id);
+          _moveStock(item['product_id'] as String, qty, 'return', refType: 'sale', refId: id, userId: u.id, updateWarehouseStock: !hasBatchAllocations);
         }
         if (item['unit_id'] != null) {
           db.execute("UPDATE units SET status = 'in_stock', sale_id = NULL, sold_at = NULL, updated_at = ? WHERE id = ?", [nowIso(), item['unit_id']]);
