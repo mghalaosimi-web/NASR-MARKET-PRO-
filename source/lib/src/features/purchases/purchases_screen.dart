@@ -505,9 +505,9 @@ class _LineEditorState extends State<_LineEditor> {
   late final _cost = TextEditingController(text: moneyInput(widget.line.cost));
   late final _qty = TextEditingController(text: _formatPurchaseQuantityMilli(widget.line.quantityMilli));
   final _imei = TextEditingController();
-  final _batch = TextEditingController(text: widget.line.batchNumber);
-  final _manufacture = TextEditingController(text: widget.line.manufactureDate);
-  final _expiry = TextEditingController(text: widget.line.expiryDate);
+  late final _batch = TextEditingController(text: widget.line.batchNumber);
+  late final _manufacture = TextEditingController(text: widget.line.manufactureDate);
+  late final _expiry = TextEditingController(text: widget.line.expiryDate);
 
   @override
   void dispose() {
