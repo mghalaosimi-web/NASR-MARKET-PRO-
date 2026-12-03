@@ -88,7 +88,7 @@ extension _InventoryRoutes on AbdulmalikErpServer {
     final existingBase = db.selectOne('SELECT * FROM product_units WHERE product_id = ? AND is_base = 1', [productId]);
     final isBase = body['isBase'] == true || existingBase == null;
     if (isBase && existingBase != null) throw ApiError(409, 'للصنف وحدة أساس واحدة فقط');
-    if (!isBase && existingBase!['dimension'] != dimension) {
+    if (!isBase && existingBase['dimension'] != dimension) {
       throw ApiError(400, 'لا يمكن تحويل وحدات بأبعاد مختلفة؛ الكتلة لا تتحول إلى حجم دون كثافة معرفة');
     }
     final factorMilli = isBase ? 1000 : body['factorMilli'];
