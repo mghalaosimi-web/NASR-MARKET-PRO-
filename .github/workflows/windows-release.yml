@@ -1,7 +1,7 @@
 name: Windows build and installer
 on:
   push:
-    branches: [main]
+    branches: [main, feature/supermarket-batches-weight]
     paths:
       - 'source/**'
       - '.github/workflows/windows-release.yml'
