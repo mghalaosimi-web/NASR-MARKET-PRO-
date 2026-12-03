@@ -475,7 +475,8 @@ extension _PosRoutes on AbdulmalikErpServer {
     await _requireLicense();
     final body = await _body(req);
     final rawIdempotencyKey = body['idempotencyKey'];
-    final idempotencyKey = rawIdempotencyKey == null ? null : (rawIdempotencyKey as String).trim();
+    if (rawIdempotencyKey != null && rawIdempotencyKey is! String) throw ApiError(400, 'مفتاح منع التكرار غير صحيح');
+    final idempotencyKey = rawIdempotencyKey is String ? rawIdempotencyKey.trim() : null;
     if (idempotencyKey != null && (idempotencyKey.length < 8 || idempotencyKey.length > 128)) {
       throw ApiError(400, 'مفتاح منع التكرار غير صحيح');
     }
