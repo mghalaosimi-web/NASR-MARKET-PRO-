@@ -31,8 +31,10 @@ extension _ReportRoutes on AbdulmalikErpServer {
     );
     final salesRevenue = salesRow['revenue'] as int;
     final topProducts = db.select(
-      'SELECT i.name, SUM(i.qty - i.returned_qty) AS qty, SUM((i.qty - i.returned_qty) * i.unit_price_cents) AS revenue, '
-      'SUM((i.qty - i.returned_qty) * (i.unit_price_cents - i.cost_cents)) AS profit FROM sale_items i JOIN sales s ON s.id = i.sale_id '
+      'SELECT i.name, SUM((i.qty_milli - i.returned_qty_milli) / 1000.0) AS qty, '
+      'SUM(CAST(((i.qty_milli - i.returned_qty_milli) * i.unit_price_cents + 500) / 1000 AS INTEGER)) AS revenue, '
+      'SUM(CAST(((i.qty_milli - i.returned_qty_milli) * i.unit_price_cents + 500) / 1000 AS INTEGER)) - '
+      'SUM(CAST((i.cost_cents * (i.base_qty_milli - i.returned_base_qty_milli) + 500) / 1000 AS INTEGER)) AS profit FROM sale_items i JOIN sales s ON s.id = i.sale_id '
       'WHERE s.created_at >= ? AND s.created_at < ? GROUP BY i.product_id, i.name HAVING qty > 0 ORDER BY revenue DESC LIMIT 15',
       range,
     );
