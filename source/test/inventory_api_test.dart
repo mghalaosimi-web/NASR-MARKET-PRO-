@@ -519,7 +519,7 @@ void main() {
   });
 
   test('product and packaging barcodes are unique across both tables', () async {
-    final first = await owner.post('/api/products', {
+    await owner.post('/api/products', {
       'name': 'باركود رئيسي',
       'barcode': 'BARCODE-CROSS-001',
       'priceCents': 1000,
