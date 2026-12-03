@@ -222,6 +222,17 @@ extension _StockRoutes on AbdulmalikErpServer {
       if (paid > 0) {
         _cashMove('purchase_payment', -paid, method, userId: u.id, refType: 'purchase', refId: id, note: 'شراء رقم $number');
       }
+      _postJournal(
+        sourceType: 'purchase',
+        sourceId: id,
+        description: 'شراء رقم $number',
+        lines: [
+          {'accountCode': '1300', 'debitCents': total, 'creditCents': 0, 'description': 'إضافة المخزون من فاتورة الشراء'},
+          if (paid > 0) {'accountCode': '1100', 'debitCents': 0, 'creditCents': paid, 'description': 'المدفوع نقداً للمورد'},
+          if (total > paid) {'accountCode': '2100', 'debitCents': 0, 'creditCents': total - paid, 'description': 'رصيد المورد المستحق'},
+        ],
+        userId: u.id,
+      );
       return number;
     });
     _audit(u.id, 'purchase.create', 'purchase', id, '#$number ${_money(total)}');
