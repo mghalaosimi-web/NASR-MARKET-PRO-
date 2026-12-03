@@ -547,7 +547,7 @@ extension _PosRoutes on AbdulmalikErpServer {
         return sum + cost * (line['qty'] as int);
       });
       final journalLines = <Map<String, Object?>>[
-        if (paid > 0) {'accountCode': '1100', 'debitCents': paid, 'creditCents': 0, 'description': 'المقبوض من فاتورة البيع'},
+        for (final payment in payments) {'accountCode': _paymentAccount(payment.$1), 'debitCents': payment.$2, 'creditCents': 0, 'description': 'المقبوض من فاتورة البيع'},
         if (total > paid) {'accountCode': '1400', 'debitCents': total - paid, 'creditCents': 0, 'description': 'ذمم العميل'},
         if (total > 0) {'accountCode': '4100', 'debitCents': 0, 'creditCents': total, 'description': 'إيراد المبيعات'},
         if (costOfGoods > 0) {'accountCode': '5100', 'debitCents': costOfGoods, 'creditCents': 0, 'description': 'تكلفة البضاعة المباعة'},
