@@ -8,6 +8,10 @@ extension _InventoryRoutes on AbdulmalikErpServer {
     r.get('/api/warehouses/<id>/stock', _authed(_warehouseStock));
     r.get('/api/inventory/transfers', _authed(_listTransfers, only: {'owner'}));
     r.post('/api/inventory/transfers', _authed(_createTransfer, only: {'owner', 'reception'}));
+    r.get('/api/inventory/counts', _authed(_listCounts, only: {'owner'}));
+    r.post('/api/inventory/counts', _authed(_createCount, only: {'owner'}));
+    r.post('/api/inventory/counts/<id>/items', _authed(_recordCountItems, only: {'owner'}));
+    r.post('/api/inventory/counts/<id>/approve', _authed(_approveCount, only: {'owner'}));
     r.post('/api/warehouses', _authed(_createWarehouse, only: {'owner'}));
     r.get('/api/products/<id>/units', _authed(_listProductUnits));
     r.post('/api/products/<id>/units', _authed(_createProductUnit, only: {'owner'}));
@@ -51,6 +55,160 @@ extension _InventoryRoutes on AbdulmalikErpServer {
     }
     _audit(u.id, 'warehouse.create', 'warehouse', id, '$name ($code)');
     return {'warehouse': _warehouseJson(db.selectOne('SELECT * FROM warehouses WHERE id = ?', [id])!)};
+  }
+
+  Object? _listCounts(Request req, AuthUser u) {
+    final rows = db.select(
+      'SELECT c.*, w.name AS warehouse_name, COUNT(i.id) AS item_count, '
+      'SUM(CASE WHEN i.actual_qty_milli IS NOT NULL THEN 1 ELSE 0 END) AS counted_items '
+      'FROM inventory_counts c JOIN warehouses w ON w.id = c.warehouse_id '
+      'LEFT JOIN inventory_count_items i ON i.count_id = c.id '
+      'GROUP BY c.id ORDER BY c.count_no DESC LIMIT 100',
+    );
+    return {'counts': rows.map((row) => {
+      'id': row['id'],
+      'number': row['count_no'],
+      'warehouseId': row['warehouse_id'],
+      'warehouseName': row['warehouse_name'],
+      'status': row['status'],
+      'itemCount': row['item_count'],
+      'countedItems': row['counted_items'],
+      'note': row['note'],
+      'createdAt': row['created_at'],
+      'approvedAt': row['approved_at'],
+    }).toList()};
+  }
+
+  Future<Object?> _createCount(Request req, AuthUser u) async {
+    final body = await _body(req);
+    final warehouseId = body['warehouseId'] as String?;
+    if (warehouseId == null || db.selectOne('SELECT id FROM warehouses WHERE id = ? AND active = 1', [warehouseId]) == null) {
+      throw ApiError(400, 'المستودع غير موجود أو موقوف');
+    }
+    final id = _uuid.v4();
+    final now = nowIso();
+    final number = db.transaction(() {
+      final next = db.selectOne('SELECT COALESCE(MAX(count_no), 0) + 1 AS n FROM inventory_counts')!['n'] as int;
+      db.execute(
+        'INSERT INTO inventory_counts(id, count_no, warehouse_id, status, note, created_by, created_at) VALUES(?, ?, ?, ?, ?, ?, ?)',
+        [id, next, warehouseId, 'draft', _optionalText(body, 'note'), u.id, now],
+      );
+      final products = db.select(
+        'SELECT p.id, p.cost_cents, COALESCE(ws.qty_milli, 0) AS qty_milli, ws.updated_at '
+        'FROM products p LEFT JOIN warehouse_stock ws ON ws.product_id = p.id AND ws.warehouse_id = ? '
+        'WHERE p.active = 1 AND p.track_stock = 1 AND p.serialized = 0 ORDER BY p.name',
+        [warehouseId],
+      );
+      for (final product in products) {
+        final batchCount = db.selectOne('SELECT COUNT(*) AS n FROM product_batches WHERE product_id = ?', [product['id']])!['n'] as int;
+        if (batchCount > 0) {
+          throw ApiError(409, 'الجرد العام لا يشمل المنتجات ذات التشغيلات؛ يجب جرد كل دفعة بشكل مستقل');
+        }
+        db.execute(
+          'INSERT INTO inventory_count_items(id, count_id, product_id, expected_qty_milli, expected_updated_at, cost_cents) VALUES(?, ?, ?, ?, ?, ?)',
+          [_uuid.v4(), id, product['id'], product['qty_milli'], product['updated_at'], product['cost_cents']],
+        );
+      }
+      return next;
+    });
+    _audit(u.id, 'inventory.count.create', 'inventory_count', id, 'جرد رقم $number');
+    return {'count': {'id': id, 'number': number, 'warehouseId': warehouseId, 'status': 'draft'}};
+  }
+
+  Future<Object?> _recordCountItems(Request req, AuthUser u) async {
+    final id = req.params['id']!;
+    final count = db.selectOne('SELECT * FROM inventory_counts WHERE id = ?', [id]);
+    if (count == null) throw ApiError(404, 'مستند الجرد غير موجود');
+    if (count['status'] != 'draft') throw ApiError(409, 'لا يمكن تعديل جرد معتمد');
+    final body = await _body(req);
+    final items = body['items'];
+    if (items is! List || items.isEmpty) throw ApiError(400, 'أدخل كميات الجرد الفعلية');
+    db.transaction(() {
+      for (final raw in items) {
+        if (raw is! Map || raw['productId'] is! String || raw['actualQtyMilli'] is! int || (raw['actualQtyMilli'] as int) < 0) {
+          throw ApiError(400, 'بيانات صنف الجرد غير صحيحة');
+        }
+        final result = db.execute(
+          'UPDATE inventory_count_items SET actual_qty_milli = ?, difference_qty_milli = ? - expected_qty_milli '
+          'WHERE count_id = ? AND product_id = ?',
+          [raw['actualQtyMilli'], raw['actualQtyMilli'], id, raw['productId']],
+        );
+        if (result.changes == 0) throw ApiError(400, 'الصنف غير مدرج في مستند الجرد');
+      }
+    });
+    return {'countId': id, 'updatedItems': items.length};
+  }
+
+  Future<Object?> _approveCount(Request req, AuthUser u) async {
+    final id = req.params['id']!;
+    final now = nowIso();
+    final result = db.transaction(() {
+      final count = db.selectOne('SELECT * FROM inventory_counts WHERE id = ?', [id]);
+      if (count == null) throw ApiError(404, 'مستند الجرد غير موجود');
+      if (count['status'] != 'draft') throw ApiError(409, 'مستند الجرد ليس في حالة مسودة');
+      final lines = db.select(
+        'SELECT i.*, p.name AS product_name, p.qty_milli AS global_qty_milli '
+        'FROM inventory_count_items i JOIN products p ON p.id = i.product_id WHERE i.count_id = ?',
+        [id],
+      );
+      if (lines.isEmpty || lines.any((line) => line['actual_qty_milli'] == null)) {
+        throw ApiError(409, 'يجب إدخال الكمية الفعلية لجميع أصناف الجرد قبل الاعتماد');
+      }
+      var positiveValue = 0;
+      var negativeValue = 0;
+      for (final line in lines) {
+        final productId = line['product_id'] as String;
+        final current = db.selectOne(
+          'SELECT qty_milli, updated_at FROM warehouse_stock WHERE warehouse_id = ? AND product_id = ?',
+          [count['warehouse_id'], productId],
+        );
+        final currentQty = (current?['qty_milli'] as int?) ?? 0;
+        final currentUpdated = current?['updated_at'] as String?;
+        if (currentQty != line['expected_qty_milli'] || currentUpdated != line['expected_updated_at']) {
+          throw ApiError(409, 'تغير مخزون الصنف ${line['product_name']} بعد بدء الجرد؛ ألغِ الجرد وابدأ جرداً جديداً');
+        }
+        final actual = line['actual_qty_milli'] as int;
+        final delta = actual - currentQty;
+        if (delta == 0) continue;
+        final globalQty = line['global_qty_milli'] as int;
+        final newGlobal = globalQty + delta;
+        if (newGlobal < 0) throw ApiError(409, 'نتيجة الجرد تجعل رصيد الصنف سالباً');
+        db.execute(
+          'INSERT INTO warehouse_stock(warehouse_id, product_id, qty_milli, updated_at) VALUES(?, ?, ?, ?) '
+          'ON CONFLICT(warehouse_id, product_id) DO UPDATE SET qty_milli = excluded.qty_milli, updated_at = excluded.updated_at',
+          [count['warehouse_id'], productId, actual, now],
+        );
+        db.execute('UPDATE products SET qty_milli = ?, qty = ?, updated_at = ? WHERE id = ?', [newGlobal, newGlobal ~/ 1000, now, productId]);
+        db.execute(
+          'INSERT INTO stock_moves(product_id, qty_change, qty_after, qty_change_milli, qty_after_milli, warehouse_id, reason, ref_type, ref_id, note, user_id, created_at) '
+          'VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+          [productId, delta ~/ 1000, newGlobal ~/ 1000, delta, newGlobal, count['warehouse_id'], 'count', 'inventory_count', id, 'اعتماد الجرد رقم ${count['count_no']}', u.id, now],
+        );
+        final value = ((delta.abs() * (line['cost_cents'] as int)) / 1000).round();
+        if (delta > 0) positiveValue += value; else negativeValue += value;
+      }
+      final journalLines = <Map<String, Object?>>[
+        if (positiveValue > 0) {'accountCode': '1300', 'debitCents': positiveValue, 'creditCents': 0, 'description': 'زيادة المخزون حسب الجرد'},
+        if (positiveValue > 0) {'accountCode': '4200', 'debitCents': 0, 'creditCents': positiveValue, 'description': 'فروقات جرد موجبة'},
+        if (negativeValue > 0) {'accountCode': '6900', 'debitCents': negativeValue, 'creditCents': 0, 'description': 'عجز الجرد'},
+        if (negativeValue > 0) {'accountCode': '1300', 'debitCents': 0, 'creditCents': negativeValue, 'description': 'تخفيض المخزون حسب الجرد'},
+      ];
+      if (journalLines.isNotEmpty) {
+        _postJournal(sourceType: 'inventory_count', sourceId: id, description: 'اعتماد جرد رقم ${count['count_no']}', lines: journalLines, userId: u.id);
+      }
+      db.execute("UPDATE inventory_counts SET status = 'approved', approved_by = ?, approved_at = ? WHERE id = ?", [u.id, now, id]);
+      _recordOutbox('inventory.count.approved', id, {
+        'warehouseId': count['warehouse_id'],
+        'positiveAdjustmentCents': positiveValue,
+        'negativeAdjustmentCents': negativeValue,
+        'items': [for (final line in lines) {'productId': line['product_id'], 'expectedQtyMilli': line['expected_qty_milli'], 'actualQtyMilli': line['actual_qty_milli']}],
+      });
+      return {'positiveAdjustmentCents': positiveValue, 'negativeAdjustmentCents': negativeValue, 'lineCount': lines.length};
+    });
+    _audit(u.id, 'inventory.count.approve', 'inventory_count', id, 'اعتماد الجرد');
+    _broadcast('products');
+    _broadcast('stock');
+    return {'count': result};
   }
 
   Object? _warehouseStock(Request req, AuthUser u) {
