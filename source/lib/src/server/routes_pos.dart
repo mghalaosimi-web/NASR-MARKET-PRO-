@@ -473,6 +473,15 @@ extension _PosRoutes on AbdulmalikErpServer {
   Future<Object?> _createSale(Request req, AuthUser u) async {
     await _requireLicense();
     final body = await _body(req);
+    final rawIdempotencyKey = body['idempotencyKey'];
+    final idempotencyKey = rawIdempotencyKey == null ? null : (rawIdempotencyKey as String).trim();
+    if (idempotencyKey != null && (idempotencyKey.length < 8 || idempotencyKey.length > 128)) {
+      throw ApiError(400, 'مفتاح منع التكرار غير صحيح');
+    }
+    if (idempotencyKey != null) {
+      final existing = db.selectOne('SELECT id, number FROM sales WHERE idempotency_key = ?', [idempotencyKey]);
+      if (existing != null) return _saleDetail(existing['id'] as String, number: existing['number'] as int);
+    }
     final items = body['items'];
     if (items is! List || items.isEmpty) throw ApiError(400, 'الفاتورة فارغة');
     final customerId = body['customerId'] as String?;
@@ -553,13 +562,21 @@ extension _PosRoutes on AbdulmalikErpServer {
 
     final id = _uuid.v4();
     final now = nowIso();
+    String? reusedSaleId;
     final number = db.transaction(() {
+      if (idempotencyKey != null) {
+        final existing = db.selectOne('SELECT id, number FROM sales WHERE idempotency_key = ?', [idempotencyKey]);
+        if (existing != null) {
+          reusedSaleId = existing['id'] as String;
+          return existing['number'] as int;
+        }
+      }
       final number = db.selectOne('SELECT COALESCE(MAX(number), 0) + 1 AS n FROM sales')!['n'] as int;
       final session = _openSessionId(u.id);
       db.execute(
-        'INSERT INTO sales(id, number, customer_id, session_id, subtotal_cents, discount_cents, total_cents, paid_cents, note, user_id, created_at) '
-        'VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-        [id, number, customerId, session, subtotal, discount, total, paid, _optionalText(body, 'note'), u.id, now],
+        'INSERT INTO sales(id, number, customer_id, session_id, subtotal_cents, discount_cents, total_cents, paid_cents, note, user_id, created_at, idempotency_key) '
+        'VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+        [id, number, customerId, session, subtotal, discount, total, paid, _optionalText(body, 'note'), u.id, now, idempotencyKey],
       );
       for (final l in lines) {
         final p = l['product'] as Map<String, Object?>;
@@ -611,8 +628,28 @@ extension _PosRoutes on AbdulmalikErpServer {
       if (journalLines.isNotEmpty) {
         _postJournal(sourceType: 'sale', sourceId: id, description: 'بيع رقم $number', lines: journalLines, userId: u.id);
       }
+      _recordOutbox('sale.created', id, {
+        'id': id,
+        'number': number,
+        'customerId': customerId,
+        'subtotalCents': subtotal,
+        'discountCents': discount,
+        'totalCents': total,
+        'paidCents': paid,
+        'items': [
+          for (final line in lines) {
+            'productId': (line['product'] as Map<String, Object?>)['id'],
+            'quantityMilli': line['qtyMilli'],
+            'baseQuantityMilli': line['baseQtyMilli'],
+            'productUnitId': (line['productUnit'] as Map<String, Object?>?)?['id'],
+            'unitPriceCents': line['price'],
+          },
+        ],
+        'payments': [for (final payment in payments) {'method': payment.$1.name, 'amountCents': payment.$2}],
+      });
       return number;
     });
+    if (reusedSaleId != null) return _saleDetail(reusedSaleId!, number: number);
     _audit(u.id, 'sale.create', 'sale', id, '#$number ${_money(total)}${paid < total ? ' (آجل ${_money(total - paid)})' : ''}');
     _broadcast('products');
     _broadcast('sales');
