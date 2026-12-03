@@ -233,10 +233,16 @@ extension _PosRoutes on AbdulmalikErpServer {
 
   /// تمر جميع تغييرات الكمية من هنا لضمان تسجيلها في سجل حركة المخزون.
   int _moveStock(String productId, int change, String reason, {String? refType, String? refId, String? note, String? userId}) {
-    final p = db.selectOne('SELECT qty, track_stock FROM products WHERE id = ?', [productId]);
+    final p = db.selectOne('SELECT qty, track_stock, name FROM products WHERE id = ?', [productId]);
     if (p == null) throw ApiError(400, 'الصنف غير موجود');
     if (p['track_stock'] != 1) return p['qty'] as int;
     final after = (p['qty'] as int) + change;
+    // فحص الرصيد هنا داخل معاملة البيع، وليس في مرحلة تجهيز السلة فقط.
+    // BEGIN IMMEDIATE يجعل الطلبات المتزامنة تتسلسل؛ لذلك لا تستطيع عمليتا بيع
+    // استهلاك آخر كمية نفسها حتى لو قرأتا الرصيد القديم قبل بدء المعاملة.
+    if (reason == 'sale' && after < 0 && db.setting('allow_negative_stock') == '0') {
+      throw ApiError(409, 'نفدت كمية "${p['name']}" أثناء تنفيذ البيع. حدّث السلة ثم أعد المحاولة.');
+    }
     db.execute('UPDATE products SET qty = ?, updated_at = ? WHERE id = ?', [after, nowIso(), productId]);
     db.execute(
       'INSERT INTO stock_moves(product_id, qty_change, qty_after, reason, ref_type, ref_id, note, user_id, created_at) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?)',
