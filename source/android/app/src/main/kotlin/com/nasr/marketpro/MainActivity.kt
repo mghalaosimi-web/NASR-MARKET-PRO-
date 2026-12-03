@@ -1,4 +1,4 @@
-package com.abdulmalik.erp
+package com.nasr.marketpro
 
 import android.Manifest
 import android.app.Activity
@@ -17,7 +17,7 @@ import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * بوابة SMS: بتبعت رسائل العملاء من شريحة الموبايل ده.
- * Dart بيكلمها على القناة "abdulmalik_erp/sms".
+ * Dart بيكلمها على القناة "nasr_market_pro/sms".
  */
 class MainActivity : FlutterActivity() {
     private var pendingPermission: MethodChannel.Result? = null
@@ -25,7 +25,7 @@ class MainActivity : FlutterActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
-        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "abdulmalik_erp/sms").setMethodCallHandler { call, result ->
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "nasr_market_pro/sms").setMethodCallHandler { call, result ->
             when (call.method) {
                 "hasPermission" -> result.success(hasSmsPermission())
                 "requestPermission" -> {
@@ -74,7 +74,7 @@ class MainActivity : FlutterActivity() {
                 SmsManager.getDefault()
             }
             val parts = sms.divideMessage(body)
-            val action = "com.abdulmalik.erp.SMS_SENT_${System.nanoTime()}"
+            val action = "com.nasr.marketpro.SMS_SENT_${System.nanoTime()}"
             var remaining = parts.size
             var failure: String? = null
             var finished = false

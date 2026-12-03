@@ -8,7 +8,7 @@ import '../../core/app_config.dart';
 import '../../core/realtime.dart';
 import '../../core/session.dart';
 
-const _channel = MethodChannel('abdulmalik_erp/sms');
+const _channel = MethodChannel('nasr_market_pro/sms');
 
 class SmsNative {
   static bool get supported => Platform.isAndroid;
