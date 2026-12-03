@@ -436,6 +436,16 @@ extension _PosRoutes on AbdulmalikErpServer {
         [pid, id, amount, method.name, _optionalText(body, 'note'), u.id, nowIso()],
       );
       _cashMove('customer_payment', amount, method, userId: u.id, refType: 'customer', refId: id, note: c['name'] as String);
+      _postJournal(
+        sourceType: 'customer_payment',
+        sourceId: pid,
+        description: 'تحصيل من العميل ${c['name']}',
+        lines: [
+          {'accountCode': _paymentAccount(method), 'debitCents': amount, 'creditCents': 0, 'description': 'تحصيل نقدي/بنكي'},
+          {'accountCode': '1400', 'debitCents': 0, 'creditCents': amount, 'description': 'تخفيض رصيد العميل'},
+        ],
+        userId: u.id,
+      );
     });
     _audit(u.id, 'customer.payment', 'customer', id, '${c['name']}: ${_money(amount)}');
     _broadcast('customers');
@@ -782,9 +792,31 @@ extension _PosRoutes on AbdulmalikErpServer {
     if (type == 'withdraw' && !u.isOwner) throw ApiError(403, 'السحب من الخزنة لصاحب المحل بس');
     final note = _optionalText(body, 'note');
     if (type == 'expense' && note == null && _optionalText(body, 'category') == null) throw ApiError(400, 'يُرجى تحديد بند المصروف');
+    final method = PaymentMethod.parse(body['method'] as String?);
+    final category = _optionalText(body, 'category');
     final id = db.transaction(() {
-      _cashMove(type as String, type == 'deposit' ? amount : -amount, PaymentMethod.parse(body['method'] as String?),
-          userId: u.id, category: _optionalText(body, 'category'), note: note);
+      _cashMove(type as String, type == 'deposit' ? amount : -amount, method,
+          userId: u.id, category: category, note: note);
+      if (type == 'expense') {
+        final expenseAccount = switch (category) {
+          'إيجار' => '6100',
+          'رواتب' => '6200',
+          'كهرباء' => '6300',
+          'مواصلات' => '6400',
+          'تصليحات للمحل' => '6500',
+          _ => '6900',
+        };
+        _postJournal(
+          sourceType: 'cash_expense',
+          sourceId: _uuid.v4(),
+          description: 'مصروف: ${category ?? note ?? ''}',
+          lines: [
+            {'accountCode': expenseAccount, 'debitCents': amount, 'creditCents': 0, 'description': category},
+            {'accountCode': _paymentAccount(method), 'debitCents': 0, 'creditCents': amount, 'description': 'صرف من الصندوق/البنك'},
+          ],
+          userId: u.id,
+        );
+      }
       return _openSessionId(u.id);
     });
     _audit(u.id, 'cash.$type', 'cash', null, '${_money(amount)} ${note ?? body['category'] ?? ''}');
