@@ -284,7 +284,7 @@ class _ProductRow extends StatelessWidget {
             Text(money(p.priceCents), style: TextStyle(color: scheme.primary).bold),
             if (p.trackStock)
               Text(
-                p.outOfStock ? 'نفدت الكمية' : 'متاح ${p.qty}',
+                p.outOfStock ? 'نفدت الكمية' : 'متاح ${p.formattedQty}',
                 style: TextStyle(fontSize: 12, color: p.isLow ? scheme.error : scheme.onSurfaceVariant).semiBold,
               ),
           ],
@@ -337,7 +337,7 @@ class _ProductDialogState extends ConsumerState<ProductDialog> {
   late final _category = TextEditingController(text: widget.accessories ? visibleProductCategory(p?.category) : p?.category);
   late final _cost = TextEditingController(text: p == null ? '' : moneyInput(p!.costCents));
   late final _price = TextEditingController(text: p == null ? '' : moneyInput(p!.priceCents));
-  late final _qty = TextEditingController(text: p == null ? '' : '${p!.qty}');
+  late final _qty = TextEditingController(text: p == null ? '' : p!.formattedQty);
   late final _low = TextEditingController(text: '${p?.lowStock ?? 2}');
   late bool _track = p?.trackStock ?? true;
   late bool _serialized = false;
@@ -580,7 +580,7 @@ class _ProductDialogState extends ConsumerState<ProductDialog> {
                         await showDialog<void>(context: context, builder: (_) => AddStockDialog(product: p!));
                       },
                       icon: const Icon(Icons.add_box_rounded),
-                      label: Text('إضافة كمية مستلمة (الموجود ${p!.qty})'),
+                      label: Text('إضافة كمية مستلمة (الموجود ${p!.formattedQty})'),
                     ),
                   ),
                 ],
@@ -700,7 +700,7 @@ class _AddStockDialogState extends ConsumerState<AddStockDialog> {
             const Padding(padding: EdgeInsets.symmetric(horizontal: 6), child: Icon(Icons.add_rounded)),
             box('الكمية المستلمة', added == null ? '—' : '$added', brandOrange),
             const Padding(padding: EdgeInsets.symmetric(horizontal: 6), child: Text('=', style: TextStyle(fontSize: 22))),
-            box('سيصبح', '${p.qty + (added ?? 0)}', scheme.primary),
+            box('سيصبح', '${p.qtyMilli / 1000 + (added ?? 0)}', scheme.primary),
           ]),
           const SizedBox(height: 14),
           TextField(
