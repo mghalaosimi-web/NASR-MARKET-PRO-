@@ -252,14 +252,14 @@ class _ProductsScreenState extends ConsumerState<ProductsScreen> {
   }
 }
 
-class _ProductRow extends StatelessWidget {
+class _ProductRow extends ConsumerWidget {
   const _ProductRow({required this.product, required this.showCost, required this.accessories});
   final Product product;
   final bool showCost;
   final bool accessories;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final p = product;
     final scheme = Theme.of(context).colorScheme;
     return Card(
@@ -277,16 +277,29 @@ class _ProductRow extends StatelessWidget {
                     onPressed: () => showDialog<void>(context: context, builder: (_) => AddStockDialog(product: p)),
                   )
                 : null,
-        trailing: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          crossAxisAlignment: CrossAxisAlignment.end,
+        trailing: Row(
+          mainAxisSize: MainAxisSize.min,
           children: [
-            Text(money(p.priceCents), style: TextStyle(color: scheme.primary).bold),
-            if (p.trackStock)
-              Text(
-                p.outOfStock ? 'نفدت الكمية' : 'متاح ${p.formattedQty}',
-                style: TextStyle(fontSize: 12, color: p.isLow ? scheme.error : scheme.onSurfaceVariant).semiBold,
+            IconButton(
+              tooltip: 'وحدات التعبئة والباركود',
+              icon: const Icon(Icons.straighten_rounded),
+              onPressed: () => showDialog<void>(
+                context: context,
+                builder: (_) => ProductUnitsDialog(product: p),
               ),
+            ),
+            Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                Text(money(p.priceCents), style: TextStyle(color: scheme.primary).bold),
+                if (p.trackStock)
+                  Text(
+                    p.outOfStock ? 'نفدت الكمية' : 'متاح ${p.formattedQty}',
+                    style: TextStyle(fontSize: 12, color: p.isLow ? scheme.error : scheme.onSurfaceVariant).semiBold,
+                  ),
+              ],
+            ),
           ],
         ),
         onTap: () => showDialog<void>(
@@ -298,6 +311,190 @@ class _ProductRow extends StatelessWidget {
   }
 }
 
+
+class ProductUnitsDialog extends ConsumerStatefulWidget {
+  const ProductUnitsDialog({super.key, required this.product});
+  final Product product;
+
+  @override
+  ConsumerState<ProductUnitsDialog> createState() => _ProductUnitsDialogState();
+}
+
+class _ProductUnitsDialogState extends ConsumerState<ProductUnitsDialog> {
+  late Future<List<ProductUnit>> _future;
+  bool _busy = false;
+
+  Future<List<ProductUnit>> _load() async {
+    final api = ref.read(sessionProvider).value!.api!;
+    final response = await api.get('/api/products/${widget.product.id}/units');
+    return (response['units'] as List).map((row) => ProductUnit(row as Map<String, dynamic>)).toList();
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _future = _load();
+  }
+
+  void _refresh() => setState(() => _future = _load());
+
+  Future<void> _addUnit(List<ProductUnit> existing) async {
+    final result = await showDialog<Map<String, dynamic>>(
+      context: context,
+      builder: (_) => _AddProductUnitDialog(isFirst: existing.isEmpty),
+    );
+    if (result == null) return;
+    setState(() => _busy = true);
+    try {
+      await ref.read(sessionProvider).value!.api!.post('/api/products/${widget.product.id}/units', result);
+      if (mounted) _refresh();
+    } catch (e) {
+      if (mounted) showMessage(context, errorText(e), error: true);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+        title: Text('وحدات التعبئة • ${widget.product.name}'),
+        content: SizedBox(
+          width: 440,
+          child: FutureBuilder<List<ProductUnit>>(
+            future: _future,
+            builder: (context, snapshot) {
+              if (snapshot.connectionState != ConnectionState.done) return const Center(child: CircularProgressIndicator());
+              if (snapshot.hasError) return ErrorBanner(errorText(snapshot.error!));
+              final units = snapshot.data ?? const <ProductUnit>[];
+              return Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (units.isEmpty)
+                    const Padding(
+                      padding: EdgeInsets.all(16),
+                      child: Text('لم تُعرّف وحدة أساس لهذا الصنف بعد. ابدأ بوحدة الأساس ثم أضف مستويات التعبئة.'),
+                    ),
+                  Flexible(
+                    child: ListView(
+                      shrinkWrap: true,
+                      children: [
+                        for (final unit in units)
+                          ListTile(
+                            leading: Icon(unit.isBase ? Icons.inventory_2_outlined : Icons.all_inbox_outlined),
+                            title: Text(unit.name),
+                            subtitle: Text(
+                              '${unit.isBase ? 'وحدة أساس' : 'كل وحدة = ${unit.factorMilli / 1000} من الأساس'} • ${unit.dimension}'
+                              '${unit.barcode == null ? '' : ' • ${unit.barcode}'}',
+                            ),
+                            trailing: unit.priceCents == null ? null : Text(money(unit.priceCents!)),
+                          ),
+                      ],
+                    ),
+                  ),
+                ],
+              );
+            },
+          ),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context), child: const Text('إغلاق')),
+          FilledButton.icon(
+            onPressed: _busy ? null : () async {
+              final units = await _future;
+              await _addUnit(units);
+            },
+            icon: const Icon(Icons.add),
+            label: Text(_busy ? 'جارٍ الحفظ…' : 'إضافة وحدة'),
+          ),
+        ],
+      );
+}
+
+class _AddProductUnitDialog extends StatefulWidget {
+  const _AddProductUnitDialog({required this.isFirst});
+  final bool isFirst;
+
+  @override
+  State<_AddProductUnitDialog> createState() => _AddProductUnitDialogState();
+}
+
+class _AddProductUnitDialogState extends State<_AddProductUnitDialog> {
+  final _name = TextEditingController();
+  final _factor = TextEditingController(text: '1');
+  final _barcode = TextEditingController();
+  final _price = TextEditingController();
+  String _dimension = 'count';
+
+  @override
+  void dispose() {
+    _name.dispose();
+    _factor.dispose();
+    _barcode.dispose();
+    _price.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+        title: Text(widget.isFirst ? 'تعريف وحدة الأساس' : 'إضافة مستوى تعبئة'),
+        content: SizedBox(
+          width: 380,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(controller: _name, decoration: const InputDecoration(labelText: 'اسم الوحدة')),
+              const SizedBox(height: 8),
+              DropdownButtonFormField<String>(
+                value: _dimension,
+                decoration: const InputDecoration(labelText: 'بُعد الوحدة'),
+                items: const [
+                  DropdownMenuItem(value: 'count', child: Text('عدد')),
+                  DropdownMenuItem(value: 'mass', child: Text('كتلة')),
+                  DropdownMenuItem(value: 'volume', child: Text('حجم')),
+                  DropdownMenuItem(value: 'length', child: Text('طول')),
+                ],
+                onChanged: (value) => setState(() => _dimension = value ?? 'count'),
+              ),
+              if (!widget.isFirst) ...[
+                const SizedBox(height: 8),
+                TextField(
+                  controller: _factor,
+                  keyboardType: TextInputType.number,
+                  decoration: const InputDecoration(labelText: 'معامل التحويل × 1000 (مثال 24000 = 24 حبة)'),
+                ),
+              ],
+              const SizedBox(height: 8),
+              TextField(controller: _barcode, decoration: const InputDecoration(labelText: 'باركود الوحدة (اختياري)')),
+              const SizedBox(height: 8),
+              TextField(controller: _price, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'سعر البيع لهذه الوحدة (هللات) اختياري')),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context), child: const Text('إلغاء')),
+          FilledButton(
+            onPressed: () {
+              final name = _name.text.trim();
+              final factor = widget.isFirst ? 1000 : int.tryParse(latinDigits(_factor.text));
+              final price = _price.text.trim().isEmpty ? null : int.tryParse(latinDigits(_price.text));
+              if (name.isEmpty || factor == null || factor <= 0 || (_price.text.trim().isNotEmpty && (price == null || price < 0))) {
+                showMessage(context, 'تحقق من اسم الوحدة ومعامل التحويل والسعر', error: true);
+                return;
+              }
+              Navigator.pop(context, {
+                'name': name,
+                'dimension': _dimension,
+                'isBase': widget.isFirst,
+                'factorMilli': factor,
+                if (_barcode.text.trim().isNotEmpty) 'barcode': _barcode.text.trim(),
+                if (price != null) 'priceCents': price,
+              });
+            },
+            child: const Text('حفظ الوحدة'),
+          ),
+        ],
+      );
+}
 
 class _ProductImageThumbnail extends ConsumerWidget {
   const _ProductImageThumbnail({required this.fileId, this.size = 64});
