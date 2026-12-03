@@ -508,9 +508,15 @@ extension _PosRoutes on AbdulmalikErpServer {
       for (final l in lines) {
         final p = l['product'] as Map<String, Object?>;
         final unit = l['unit'] as Map<String, Object?>?;
+        final baseQtyMilli = (l['qty'] as int) * 1000;
+        final batchAllocations = unit == null ? _consumeProductBatches(p['id'] as String, baseQtyMilli) : const <Map<String, Object?>>[];
         db.execute(
-          'INSERT INTO sale_items(id, sale_id, product_id, name, qty, qty_milli, unit_price_cents, cost_cents, unit_id) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?)',
-          [_uuid.v4(), id, p['id'], p['name'], l['qty'], (l['qty'] as int) * 1000, l['price'], unit?['cost_cents'] ?? p['cost_cents'], unit?['id']],
+          'INSERT INTO sale_items(id, sale_id, product_id, name, qty, qty_milli, base_qty_milli, batch_allocations, unit_price_cents, cost_cents, unit_id) '
+          'VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+          [
+            _uuid.v4(), id, p['id'], p['name'], l['qty'], baseQtyMilli, baseQtyMilli,
+            jsonEncode(batchAllocations), l['price'], unit?['cost_cents'] ?? p['cost_cents'], unit?['id'],
+          ],
         );
         if (unit != null) {
           db.execute("UPDATE units SET status = 'sold', sale_id = ?, sold_at = ?, updated_at = ? WHERE id = ?", [id, now, now, unit['id']]);
@@ -660,7 +666,11 @@ extension _PosRoutes on AbdulmalikErpServer {
 
     db.transaction(() {
       for (final (item, qty) in plan) {
-        db.execute('UPDATE sale_items SET returned_qty = returned_qty + ? WHERE id = ?', [qty, item['id']]);
+        final returnedBatchAllocations = _restoreProductBatches(item, qty);
+        db.execute(
+          'UPDATE sale_items SET returned_qty = returned_qty + ?, returned_qty_milli = returned_qty_milli + ?, returned_batch_allocations = ? WHERE id = ?',
+          [qty, qty * 1000, returnedBatchAllocations, item['id']],
+        );
         if (item['product_id'] != null) {
           _moveStock(item['product_id'] as String, qty, 'return', refType: 'sale', refId: id, userId: u.id);
         }
