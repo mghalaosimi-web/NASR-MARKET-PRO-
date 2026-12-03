@@ -172,6 +172,8 @@ extension _StockRoutes on AbdulmalikErpServer {
                 'qtyMilli': i['qty_milli'],
                 'baseQtyMilli': i['base_qty_milli'],
                 'baseUnitCostCents': i['base_unit_cost_cents'],
+                'returnedQtyMilli': i['returned_qty_milli'],
+                'returnedBaseQtyMilli': i['returned_base_qty_milli'],
                 'productUnitId': i['product_unit_id'],
                 'batchId': i['batch_id'],
                 'unitCostCents': i['unit_cost_cents'],
