@@ -294,4 +294,35 @@ void main() {
     expect((stored['products'] as List).single['qtyMilli'], 20000);
   });
 
+  test('purchase by package converts fractional quantity and unit cost to base units', () async {
+    final product = await createProduct('أرز');
+    final id = product['id'] as String;
+    await owner.post('/api/products/$id/units', {
+      'name': 'كيلوجرام',
+      'dimension': 'mass',
+      'isBase': true,
+    });
+    final sack = (await owner.post('/api/products/$id/units', {
+      'name': 'شوال 25 كجم',
+      'dimension': 'mass',
+      'factorMilli': 25000,
+    }))['unit'] as Map<String, dynamic>;
+
+    final purchase = await owner.post('/api/purchases', {
+      'items': [{
+        'productId': id,
+        'productUnitId': sack['id'],
+        'quantityMilli': 1500,
+        'unitCostCents': 12500,
+      }],
+      'paidCents': 18750,
+      'method': 'cash',
+    });
+    expect(purchase['purchase']['totalCents'], 18750);
+    final stored = await owner.get('/api/products', query: {'q': 'أرز'});
+    final row = (stored['products'] as List).single;
+    expect(row['qtyMilli'], 37500);
+    expect(row['costCents'], 500);
+  });
+
 }
