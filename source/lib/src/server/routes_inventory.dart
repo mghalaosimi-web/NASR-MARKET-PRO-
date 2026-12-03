@@ -194,7 +194,9 @@ extension _InventoryRoutes on AbdulmalikErpServer {
       if (raw == null || raw == '') return null;
       if (raw is! String) throw ApiError(400, '$label غير صحيح');
       final parsed = DateTime.tryParse(raw);
-      if (!RegExp(r'^\\d{4}-\\d{2}-\\d{2}
+      if (raw.length != 10 || raw[4] != '-' || raw[7] != '-' || parsed == null || parsed.toIso8601String().substring(0, 10) != raw) {
+        throw ApiError(400, label + ' يجب أن يكون بصيغة YYYY-MM-DD');
+      }
       return raw;
     }
     final manufacture = validDate(body['manufactureDate'], 'تاريخ الإنتاج');
