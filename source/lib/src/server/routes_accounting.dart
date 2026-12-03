@@ -8,6 +8,36 @@ extension _AccountingRoutes on AbdulmalikErpServer {
     r.get('/api/accounting/journal/<id>', _authed(_getJournalEntry, only: {'owner'}));
     r.post('/api/accounting/journal/<id>/reverse', _authed(_reverseJournalEntry, only: {'owner'}));
     r.get('/api/accounting/trial-balance', _authed(_trialBalance, only: {'owner'}));
+    r.get('/api/sync/outbox', _authed(_listSyncOutbox, only: {'owner'}));
+  }
+
+  void _recordOutbox(String eventType, String entityId, Map<String, Object?> payload) {
+    final now = nowIso();
+    db.execute(
+      'INSERT INTO sync_outbox(id, event_type, entity_id, payload_json, status, attempts, created_at, updated_at) '
+      "VALUES(?, ?, ?, ?, 'pending', 0, ?, ?) ON CONFLICT(event_type, entity_id) DO NOTHING",
+      [_uuid.v4(), eventType, entityId, jsonEncode(payload), now, now],
+    );
+  }
+
+  Object? _listSyncOutbox(Request req, AuthUser u) {
+    final limit = (int.tryParse(req.url.queryParameters['limit'] ?? '100') ?? 100).clamp(1, 500);
+    final rows = db.select(
+      'SELECT id, event_type, entity_id, status, attempts, last_error, created_at, updated_at, synced_at '
+      'FROM sync_outbox ORDER BY created_at DESC LIMIT ?',
+      [limit],
+    );
+    return {'outbox': rows.map((row) => {
+      'id': row['id'],
+      'eventType': row['event_type'],
+      'entityId': row['entity_id'],
+      'status': row['status'],
+      'attempts': row['attempts'],
+      'lastError': row['last_error'],
+      'createdAt': row['created_at'],
+      'updatedAt': row['updated_at'],
+      'syncedAt': row['synced_at'],
+    }).toList()};
   }
 
   String _paymentAccount(PaymentMethod method) => method.name == 'cash' ? '1100' : '1200';
