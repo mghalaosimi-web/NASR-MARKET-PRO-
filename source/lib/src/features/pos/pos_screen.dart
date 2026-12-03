@@ -393,15 +393,15 @@ class _CartPanel extends ConsumerWidget {
                                 ],
                               ),
                             ),
-                            IconButton(visualDensity: VisualDensity.compact, icon: const Icon(Icons.remove_circle_outline_rounded), onPressed: () => ctrl.setQty(l, l.qty - 1)),
+                            IconButton(visualDensity: VisualDensity.compact, icon: const Icon(Icons.remove_circle_outline_rounded), onPressed: () => ctrl.setQuantityMilli(l, l.quantityMilli - 1000)),
                             InkWell(
                               onTap: () async {
-                                final q = await _askInt(context, 'الكمية', l.qty);
-                                if (q != null) ctrl.setQty(l, q);
+                                final q = await _askQuantityMilli(context, 'الكمية • ${l.productUnit?.name ?? 'وحدة الأساس'}', l.quantityMilli);
+                                if (q != null) ctrl.setQuantityMilli(l, q);
                               },
-                              child: SizedBox(width: 30, child: Text('${l.qty}', textAlign: TextAlign.center, style: text.titleMedium?.bold)),
+                              child: SizedBox(width: 48, child: Text(_formatQuantityMilli(l.quantityMilli), textAlign: TextAlign.center, style: text.titleMedium?.bold)),
                             ),
-                            IconButton(visualDensity: VisualDensity.compact, icon: const Icon(Icons.add_circle_outline_rounded), onPressed: () => ctrl.setQty(l, l.qty + 1)),
+                            IconButton(visualDensity: VisualDensity.compact, icon: const Icon(Icons.add_circle_outline_rounded), onPressed: () => ctrl.setQuantityMilli(l, l.quantityMilli + 1000)),
                             SizedBox(width: 78, child: Text(money(l.totalCents), textAlign: TextAlign.end, style: const TextStyle().semiBold)),
                           ],
                         ),
@@ -481,6 +481,507 @@ Future<int?> _askMoney(BuildContext context, String title, int initial) async {
   return r;
 }
 
+String _formatQuantityMilli(int milli) {
+  final whole = milli ~/ 1000;
+  final fraction = (milli % 1000).toString().padLeft(3, '0').replaceFirst(RegExp(r'0+
+  final c = TextEditingController(text: '$initial');
+  final r = await showDialog<int>(
+    context: context,
+    builder: (context) => AlertDialog(
+      title: Text(title),
+      content: TextField(
+        controller: c,
+        autofocus: true,
+        keyboardType: TextInputType.number,
+        onSubmitted: (v) => Navigator.pop(context, int.tryParse(latinDigits(v))),
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(context), child: const Text('إلغاء')),
+        FilledButton(onPressed: () => Navigator.pop(context, int.tryParse(latinDigits(c.text))), child: const Text('موافق')),
+      ],
+    ),
+  );
+  c.dispose();
+  return r;
+}
+
+/// الدفع: نقداً (مع احتساب المبلغ المتبقي للعميل) أو محفظة أو فيزا، أو جزء والباقي آجل على العميل.
+class _PaymentDialog extends ConsumerStatefulWidget {
+  const _PaymentDialog();
+
+  @override
+  ConsumerState<_PaymentDialog> createState() => _PaymentDialogState();
+}
+
+class _PaymentDialogState extends ConsumerState<_PaymentDialog> {
+  PaymentMethod _method = PaymentMethod.cash;
+  final _received = TextEditingController();
+  bool _credit = false;
+  final _creditPaid = TextEditingController(text: '0');
+  bool _busy = false;
+  String? _error;
+
+  @override
+  void dispose() {
+    _received.dispose();
+    _creditPaid.dispose();
+    super.dispose();
+  }
+
+  Future<void> _confirm() async {
+    final cart = ref.read(cartProvider);
+    final total = cart.totalCents;
+    final paid = _credit ? (parseMoney(_creditPaid.text) ?? 0).clamp(0, total) : total;
+    if (_credit && cart.customer == null) {
+      setState(() => _error = 'يجب ربط البيع الآجل بعميل. أغلق النافذة واختر العميل من أعلى الفاتورة.');
+      return;
+    }
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      final res = await ref.read(sessionProvider).value!.api!.post('/api/sales', {
+        'customerId': cart.customer?.id,
+        'items': [
+          for (final l in cart.lines) {
+            'productId': l.product.id,
+            'quantityMilli': l.quantityMilli,
+            'productUnitId': ?l.productUnit?.id,
+            'unitPriceCents': l.unitPriceCents,
+            'unitId': ?l.unit?.id,
+          },
+        ],
+        'discountCents': cart.discountCents,
+        'payments': [if (paid > 0) {'method': _method.name, 'amountCents': paid}],
+      });
+      if (mounted) Navigator.pop(context, (res['sale'] as Map)['id'] as String);
+    } catch (e) {
+      if (mounted) setState(() => _error = errorText(e));
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final cart = ref.watch(cartProvider);
+    final total = cart.totalCents;
+    final text = Theme.of(context).textTheme;
+    final received = parseMoney(_received.text) ?? 0;
+    final change = received - total;
+
+    return CallbackShortcuts(
+      bindings: {const SingleActivator(LogicalKeyboardKey.enter): () => _busy ? null : _confirm()},
+      child: AlertDialog(
+        title: Text('المطلوب: ${money(total)}', style: text.headlineSmall?.bold),
+        content: SizedBox(
+          width: 440,
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Wrap(spacing: 8, runSpacing: 8, children: [
+                  for (final m in PaymentMethod.values.where((m) => m != PaymentMethod.other))
+                    ChoiceChip(label: Text(m.label), selected: _method == m, onSelected: (_) => setState(() => _method = m)),
+                ]),
+                const SizedBox(height: 16),
+                if (!_credit && _method == PaymentMethod.cash) ...[
+                  MoneyField(controller: _received, label: 'المبلغ المدفوع من العميل (اختياري)', autofocus: true, onChanged: (_) => setState(() {})),
+                  const SizedBox(height: 8),
+                  if (received > 0)
+                    Text(
+                      change >= 0 ? 'الباقي للزبون: ${money(change)}' : 'ناقص ${money(-change)}',
+                      style: text.titleLarge?.bold.copyWith(color: change >= 0 ? const Color(0xFF16A34A) : Theme.of(context).colorScheme.error),
+                    ),
+                ],
+                CheckboxListTile(
+                  contentPadding: EdgeInsets.zero,
+                  controlAffinity: ListTileControlAffinity.leading,
+                  value: _credit,
+                  onChanged: (v) => setState(() => _credit = v ?? false),
+                  title: const Text('آجل (سيدفع العميل جزءاً من المبلغ أو لن يدفع الآن)'),
+                  subtitle: Text(cart.customer == null ? 'يجب اختيار العميل أولاً.' : 'على: ${cart.customer!.name}'),
+                ),
+                if (_credit) ...[
+                  MoneyField(controller: _creditPaid, label: 'المبلغ المدفوع الآن', onChanged: (_) => setState(() {})),
+                  const SizedBox(height: 6),
+                  Text('سيُسجّل على العميل: ${money((total - (parseMoney(_creditPaid.text) ?? 0)).clamp(0, total))}', style: const TextStyle().semiBold),
+                ],
+                if (_error != null) ...[const SizedBox(height: 12), ErrorBanner(_error!)],
+              ],
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(onPressed: _busy ? null : () => Navigator.pop(context), child: const Text('رجوع')),
+          SizedBox(width: 160, child: BusyButton(label: 'تأكيد (Enter)', busy: _busy, onPressed: _confirm)),
+        ],
+      ),
+    );
+  }
+}
+
+/// اختيار عميل (بحث بالاسم أو الرقم) أو إضافة عميل جديد بسرعة.
+class CustomerPickerDialog extends ConsumerStatefulWidget {
+  const CustomerPickerDialog({super.key});
+
+  @override
+  ConsumerState<CustomerPickerDialog> createState() => _CustomerPickerDialogState();
+}
+
+class _CustomerPickerDialogState extends ConsumerState<CustomerPickerDialog> {
+  final _q = TextEditingController();
+  final _name = TextEditingController();
+  List<Customer> _results = [];
+  Timer? _debounce;
+  bool _adding = false;
+  String? _error;
+
+  @override
+  void dispose() {
+    _debounce?.cancel();
+    _q.dispose();
+    _name.dispose();
+    super.dispose();
+  }
+
+  Future<void> _search(String v) async {
+    final res = await ref.read(sessionProvider).value!.api!.get('/api/customers', query: {'q': v, 'limit': '20'});
+    if (mounted) setState(() => _results = (res['customers'] as List).map((j) => Customer.fromJson(j as Map<String, dynamic>)).toList());
+  }
+
+  Future<void> _add() async {
+    setState(() => _error = null);
+    try {
+      final res = await ref.read(sessionProvider).value!.api!.post('/api/customers', {'name': _name.text, 'phone': _q.text});
+      if (mounted) Navigator.pop(context, Customer.fromJson(res['customer'] as Map<String, dynamic>));
+    } catch (e) {
+      setState(() => _error = errorText(e));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('اختيار عميل'),
+      content: SizedBox(
+        width: 420,
+        height: 420,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            TextField(
+              controller: _q,
+              autofocus: true,
+              decoration: const InputDecoration(hintText: 'اسم العميل أو رقم هاتفه', prefixIcon: Icon(Icons.search_rounded)),
+              onChanged: (v) {
+                _debounce?.cancel();
+                _debounce = Timer(const Duration(milliseconds: 300), () => _search(v));
+              },
+            ),
+            const SizedBox(height: 8),
+            Expanded(
+              child: ListView(children: [
+                for (final c in _results)
+                  ListTile(
+                    title: Text(c.name),
+                    subtitle: Text(c.phone),
+                    onTap: () => Navigator.pop(context, c),
+                  ),
+                if (_q.text.trim().isNotEmpty && !_adding)
+                  ListTile(
+                    leading: const Icon(Icons.person_add_alt_1_rounded),
+                    title: const Text('عميل جديد'),
+                    onTap: () => setState(() => _adding = true),
+                  ),
+                if (_adding) ...[
+                  const SizedBox(height: 8),
+                  Text('رقم الهاتف: ${_q.text}', style: const TextStyle().semiBold),
+                  const SizedBox(height: 8),
+                  TextField(controller: _name, autofocus: true, decoration: const InputDecoration(labelText: 'اسم العميل'), onSubmitted: (_) => _add()),
+                  const SizedBox(height: 8),
+                  FilledButton(onPressed: _add, child: const Text('إضافة واختيار')),
+                ],
+                if (_error != null) ...[const SizedBox(height: 8), ErrorBanner(_error!)],
+              ]),
+            ),
+          ],
+        ),
+      ),
+      actions: [TextButton(onPressed: () => Navigator.pop(context), child: const Text('إلغاء'))],
+    );
+  }
+}
+), '');
+  return fraction.isEmpty ? '$whole' : '$whole.$fraction';
+}
+
+int? _parseQuantityMilli(String raw) {
+  final value = latinDigits(raw.trim()).replaceAll(',', '.');
+  if (!RegExp(r'^\\d+(?:\\.\\d{1,3})?
+  final c = TextEditingController(text: '$initial');
+  final r = await showDialog<int>(
+    context: context,
+    builder: (context) => AlertDialog(
+      title: Text(title),
+      content: TextField(
+        controller: c,
+        autofocus: true,
+        keyboardType: TextInputType.number,
+        onSubmitted: (v) => Navigator.pop(context, int.tryParse(latinDigits(v))),
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(context), child: const Text('إلغاء')),
+        FilledButton(onPressed: () => Navigator.pop(context, int.tryParse(latinDigits(c.text))), child: const Text('موافق')),
+      ],
+    ),
+  );
+  c.dispose();
+  return r;
+}
+
+/// الدفع: نقداً (مع احتساب المبلغ المتبقي للعميل) أو محفظة أو فيزا، أو جزء والباقي آجل على العميل.
+class _PaymentDialog extends ConsumerStatefulWidget {
+  const _PaymentDialog();
+
+  @override
+  ConsumerState<_PaymentDialog> createState() => _PaymentDialogState();
+}
+
+class _PaymentDialogState extends ConsumerState<_PaymentDialog> {
+  PaymentMethod _method = PaymentMethod.cash;
+  final _received = TextEditingController();
+  bool _credit = false;
+  final _creditPaid = TextEditingController(text: '0');
+  bool _busy = false;
+  String? _error;
+
+  @override
+  void dispose() {
+    _received.dispose();
+    _creditPaid.dispose();
+    super.dispose();
+  }
+
+  Future<void> _confirm() async {
+    final cart = ref.read(cartProvider);
+    final total = cart.totalCents;
+    final paid = _credit ? (parseMoney(_creditPaid.text) ?? 0).clamp(0, total) : total;
+    if (_credit && cart.customer == null) {
+      setState(() => _error = 'يجب ربط البيع الآجل بعميل. أغلق النافذة واختر العميل من أعلى الفاتورة.');
+      return;
+    }
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      final res = await ref.read(sessionProvider).value!.api!.post('/api/sales', {
+        'customerId': cart.customer?.id,
+        'items': [
+          for (final l in cart.lines) {
+            'productId': l.product.id,
+            'quantityMilli': l.quantityMilli,
+            'productUnitId': ?l.productUnit?.id,
+            'unitPriceCents': l.unitPriceCents,
+            'unitId': ?l.unit?.id,
+          },
+        ],
+        'discountCents': cart.discountCents,
+        'payments': [if (paid > 0) {'method': _method.name, 'amountCents': paid}],
+      });
+      if (mounted) Navigator.pop(context, (res['sale'] as Map)['id'] as String);
+    } catch (e) {
+      if (mounted) setState(() => _error = errorText(e));
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final cart = ref.watch(cartProvider);
+    final total = cart.totalCents;
+    final text = Theme.of(context).textTheme;
+    final received = parseMoney(_received.text) ?? 0;
+    final change = received - total;
+
+    return CallbackShortcuts(
+      bindings: {const SingleActivator(LogicalKeyboardKey.enter): () => _busy ? null : _confirm()},
+      child: AlertDialog(
+        title: Text('المطلوب: ${money(total)}', style: text.headlineSmall?.bold),
+        content: SizedBox(
+          width: 440,
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Wrap(spacing: 8, runSpacing: 8, children: [
+                  for (final m in PaymentMethod.values.where((m) => m != PaymentMethod.other))
+                    ChoiceChip(label: Text(m.label), selected: _method == m, onSelected: (_) => setState(() => _method = m)),
+                ]),
+                const SizedBox(height: 16),
+                if (!_credit && _method == PaymentMethod.cash) ...[
+                  MoneyField(controller: _received, label: 'المبلغ المدفوع من العميل (اختياري)', autofocus: true, onChanged: (_) => setState(() {})),
+                  const SizedBox(height: 8),
+                  if (received > 0)
+                    Text(
+                      change >= 0 ? 'الباقي للزبون: ${money(change)}' : 'ناقص ${money(-change)}',
+                      style: text.titleLarge?.bold.copyWith(color: change >= 0 ? const Color(0xFF16A34A) : Theme.of(context).colorScheme.error),
+                    ),
+                ],
+                CheckboxListTile(
+                  contentPadding: EdgeInsets.zero,
+                  controlAffinity: ListTileControlAffinity.leading,
+                  value: _credit,
+                  onChanged: (v) => setState(() => _credit = v ?? false),
+                  title: const Text('آجل (سيدفع العميل جزءاً من المبلغ أو لن يدفع الآن)'),
+                  subtitle: Text(cart.customer == null ? 'يجب اختيار العميل أولاً.' : 'على: ${cart.customer!.name}'),
+                ),
+                if (_credit) ...[
+                  MoneyField(controller: _creditPaid, label: 'المبلغ المدفوع الآن', onChanged: (_) => setState(() {})),
+                  const SizedBox(height: 6),
+                  Text('سيُسجّل على العميل: ${money((total - (parseMoney(_creditPaid.text) ?? 0)).clamp(0, total))}', style: const TextStyle().semiBold),
+                ],
+                if (_error != null) ...[const SizedBox(height: 12), ErrorBanner(_error!)],
+              ],
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(onPressed: _busy ? null : () => Navigator.pop(context), child: const Text('رجوع')),
+          SizedBox(width: 160, child: BusyButton(label: 'تأكيد (Enter)', busy: _busy, onPressed: _confirm)),
+        ],
+      ),
+    );
+  }
+}
+
+/// اختيار عميل (بحث بالاسم أو الرقم) أو إضافة عميل جديد بسرعة.
+class CustomerPickerDialog extends ConsumerStatefulWidget {
+  const CustomerPickerDialog({super.key});
+
+  @override
+  ConsumerState<CustomerPickerDialog> createState() => _CustomerPickerDialogState();
+}
+
+class _CustomerPickerDialogState extends ConsumerState<CustomerPickerDialog> {
+  final _q = TextEditingController();
+  final _name = TextEditingController();
+  List<Customer> _results = [];
+  Timer? _debounce;
+  bool _adding = false;
+  String? _error;
+
+  @override
+  void dispose() {
+    _debounce?.cancel();
+    _q.dispose();
+    _name.dispose();
+    super.dispose();
+  }
+
+  Future<void> _search(String v) async {
+    final res = await ref.read(sessionProvider).value!.api!.get('/api/customers', query: {'q': v, 'limit': '20'});
+    if (mounted) setState(() => _results = (res['customers'] as List).map((j) => Customer.fromJson(j as Map<String, dynamic>)).toList());
+  }
+
+  Future<void> _add() async {
+    setState(() => _error = null);
+    try {
+      final res = await ref.read(sessionProvider).value!.api!.post('/api/customers', {'name': _name.text, 'phone': _q.text});
+      if (mounted) Navigator.pop(context, Customer.fromJson(res['customer'] as Map<String, dynamic>));
+    } catch (e) {
+      setState(() => _error = errorText(e));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('اختيار عميل'),
+      content: SizedBox(
+        width: 420,
+        height: 420,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            TextField(
+              controller: _q,
+              autofocus: true,
+              decoration: const InputDecoration(hintText: 'اسم العميل أو رقم هاتفه', prefixIcon: Icon(Icons.search_rounded)),
+              onChanged: (v) {
+                _debounce?.cancel();
+                _debounce = Timer(const Duration(milliseconds: 300), () => _search(v));
+              },
+            ),
+            const SizedBox(height: 8),
+            Expanded(
+              child: ListView(children: [
+                for (final c in _results)
+                  ListTile(
+                    title: Text(c.name),
+                    subtitle: Text(c.phone),
+                    onTap: () => Navigator.pop(context, c),
+                  ),
+                if (_q.text.trim().isNotEmpty && !_adding)
+                  ListTile(
+                    leading: const Icon(Icons.person_add_alt_1_rounded),
+                    title: const Text('عميل جديد'),
+                    onTap: () => setState(() => _adding = true),
+                  ),
+                if (_adding) ...[
+                  const SizedBox(height: 8),
+                  Text('رقم الهاتف: ${_q.text}', style: const TextStyle().semiBold),
+                  const SizedBox(height: 8),
+                  TextField(controller: _name, autofocus: true, decoration: const InputDecoration(labelText: 'اسم العميل'), onSubmitted: (_) => _add()),
+                  const SizedBox(height: 8),
+                  FilledButton(onPressed: _add, child: const Text('إضافة واختيار')),
+                ],
+                if (_error != null) ...[const SizedBox(height: 8), ErrorBanner(_error!)],
+              ]),
+            ),
+          ],
+        ),
+      ),
+      actions: [TextButton(onPressed: () => Navigator.pop(context), child: const Text('إلغاء'))],
+    );
+  }
+}
+).hasMatch(value)) return null;
+  final parts = value.split('.');
+  final whole = int.tryParse(parts.first);
+  if (whole == null) return null;
+  final fraction = parts.length == 1 ? 0 : int.parse(parts[1].padRight(3, '0'));
+  return whole * 1000 + fraction;
+}
+
+Future<int?> _askQuantityMilli(BuildContext context, String title, int initialMilli) async {
+  final controller = TextEditingController(text: _formatQuantityMilli(initialMilli));
+  final result = await showDialog<int>(
+    context: context,
+    builder: (context) => AlertDialog(
+      title: Text(title),
+      content: TextField(
+        controller: controller,
+        autofocus: true,
+        keyboardType: const TextInputType.numberWithOptions(decimal: true),
+        decoration: const InputDecoration(hintText: 'مثال: 1.250'),
+        onSubmitted: (value) => Navigator.pop(context, _parseQuantityMilli(value)),
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(context), child: const Text('إلغاء')),
+        FilledButton(onPressed: () => Navigator.pop(context, _parseQuantityMilli(controller.text)), child: const Text('موافق')),
+      ],
+    ),
+  );
+  controller.dispose();
+  return result;
+}
+
 Future<int?> _askInt(BuildContext context, String title, int initial) async {
   final c = TextEditingController(text: '$initial');
   final r = await showDialog<int>(
@@ -542,7 +1043,13 @@ class _PaymentDialogState extends ConsumerState<_PaymentDialog> {
       final res = await ref.read(sessionProvider).value!.api!.post('/api/sales', {
         'customerId': cart.customer?.id,
         'items': [
-          for (final l in cart.lines) {'productId': l.product.id, 'qty': l.qty, 'unitPriceCents': l.unitPriceCents, 'unitId': ?l.unit?.id},
+          for (final l in cart.lines) {
+            'productId': l.product.id,
+            'quantityMilli': l.quantityMilli,
+            'productUnitId': ?l.productUnit?.id,
+            'unitPriceCents': l.unitPriceCents,
+            'unitId': ?l.unit?.id,
+          },
         ],
         'discountCents': cart.discountCents,
         'payments': [if (paid > 0) {'method': _method.name, 'amountCents': paid}],
