@@ -250,12 +250,12 @@ extension _StockRoutes on AbdulmalikErpServer {
         _moveStock(p['id'] as String, line.qty, 'purchase', refType: 'purchase', refId: id, userId: u.id, note: 'فاتورة شراء رقم $number');
         if (updateCost) {
           final current = db.selectOne('SELECT qty_milli, cost_cents FROM products WHERE id = ?', [p['id']])!;
-          final oldQtyMilli = (current['qty_milli'] as int?) ?? 0;
+          final totalQtyMilli = (current['qty_milli'] as int?) ?? 0;
           final incomingQtyMilli = line.qty * 1000;
-          final newQtyMilli = oldQtyMilli + incomingQtyMilli;
+          final oldQtyMilli = (totalQtyMilli - incomingQtyMilli).clamp(0, totalQtyMilli);
           final oldValue = oldQtyMilli * (current['cost_cents'] as int);
           final incomingValue = incomingQtyMilli * line.cost;
-          final weightedAverageCost = newQtyMilli <= 0 ? line.cost : ((oldValue + incomingValue + newQtyMilli ~/ 2) ~/ newQtyMilli);
+          final weightedAverageCost = totalQtyMilli <= 0 ? line.cost : ((oldValue + incomingValue + totalQtyMilli ~/ 2) ~/ totalQtyMilli);
           db.execute('UPDATE products SET cost_cents = ?, updated_at = ? WHERE id = ?', [weightedAverageCost, nowIso(), p['id']]);
         }
       }
