@@ -521,6 +521,20 @@ extension _PosRoutes on AbdulmalikErpServer {
       for (final (method, amount) in payments) {
         _cashMove('sale', amount, method, userId: u.id, refType: 'sale', refId: id, note: 'فاتورة #$number');
       }
+      final costOfGoods = lines.fold<int>(0, (sum, line) {
+        final p = line['product'] as Map<String, Object?>;
+        final unit = line['unit'] as Map<String, Object?>?;
+        final cost = (unit?['cost_cents'] as int?) ?? (p['cost_cents'] as int);
+        return sum + cost * (line['qty'] as int);
+      });
+      final journalLines = <Map<String, Object?>>[
+        if (paid > 0) {'accountCode': '1100', 'debitCents': paid, 'creditCents': 0, 'description': 'المقبوض من فاتورة البيع'},
+        if (total > paid) {'accountCode': '1400', 'debitCents': total - paid, 'creditCents': 0, 'description': 'ذمم العميل'},
+        {'accountCode': '4100', 'debitCents': 0, 'creditCents': total, 'description': 'إيراد المبيعات'},
+        if (costOfGoods > 0) {'accountCode': '5100', 'debitCents': costOfGoods, 'creditCents': 0, 'description': 'تكلفة البضاعة المباعة'},
+        if (costOfGoods > 0) {'accountCode': '1300', 'debitCents': 0, 'creditCents': costOfGoods, 'description': 'تخفيض المخزون'},
+      ];
+      _postJournal(sourceType: 'sale', sourceId: id, description: 'بيع رقم $number', lines: journalLines, userId: u.id);
       return number;
     });
     _audit(u.id, 'sale.create', 'sale', id, '#$number ${_money(total)}${paid < total ? ' (آجل ${_money(total - paid)})' : ''}');
