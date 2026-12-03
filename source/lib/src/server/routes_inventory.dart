@@ -206,27 +206,36 @@ extension _InventoryRoutes on AbdulmalikErpServer {
     }
     final id = _uuid.v4();
     final now = nowIso();
-    db.transaction(() {
-      db.execute(
-        'INSERT INTO product_batches(id, product_id, warehouse_id, batch_number, manufacture_date, expiry_date, received_qty_milli, qty_milli, cost_cents, status, source_type, created_by, created_at, updated_at) '
-        "VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', 'manual_receipt', ?, ?, ?)",
-        [id, productId, warehouseId, batchNumber, manufacture, expiry, qtyMilli, qtyMilli, cost, u.id, now, now],
-      );
-      final currentMilli = product['qty_milli'] as int;
-      final newMilli = currentMilli + qtyMilli;
-      db.execute('UPDATE products SET qty_milli = ?, qty = ?, updated_at = ? WHERE id = ?',
-          [newMilli, newMilli ~/ 1000, now, productId]);
-      db.execute(
-        'INSERT INTO warehouse_stock(warehouse_id, product_id, qty_milli, updated_at) VALUES(?, ?, ?, ?) '
-        'ON CONFLICT(warehouse_id, product_id) DO UPDATE SET qty_milli = qty_milli + excluded.qty_milli, updated_at = excluded.updated_at',
-        [warehouseId, productId, qtyMilli, now],
-      );
-      db.execute(
-        'INSERT INTO stock_moves(product_id, qty_change, qty_after, qty_change_milli, qty_after_milli, warehouse_id, batch_id, reason, ref_type, ref_id, note, user_id, created_at) '
-        'VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-        [productId, qtyMilli ~/ 1000, newMilli ~/ 1000, qtyMilli, newMilli, warehouseId, id, 'purchase', 'batch', id, 'استلام تشغيلة $batchNumber', u.id, now],
-      );
-    });
+    try {
+      db.transaction(() {
+        db.execute(
+          'INSERT INTO product_batches(id, product_id, warehouse_id, batch_number, manufacture_date, expiry_date, received_qty_milli, qty_milli, cost_cents, status, source_type, created_by, created_at, updated_at) '
+          "VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', 'manual_receipt', ?, ?, ?)",
+          [id, productId, warehouseId, batchNumber, manufacture, expiry, qtyMilli, qtyMilli, cost, u.id, now, now],
+        );
+        // Re-read inside BEGIN IMMEDIATE; never calculate the balance from a stale pre-transaction row.
+        final current = db.selectOne('SELECT qty_milli FROM products WHERE id = ?', [productId]);
+        if (current == null) throw ApiError(404, 'الصنف لم يعد موجوداً');
+        final currentMilli = current['qty_milli'] as int;
+        final newMilli = currentMilli + qtyMilli;
+        db.execute('UPDATE products SET qty_milli = ?, qty = ?, updated_at = ? WHERE id = ?',
+            [newMilli, newMilli ~/ 1000, now, productId]);
+        db.execute(
+          'INSERT INTO warehouse_stock(warehouse_id, product_id, qty_milli, updated_at) VALUES(?, ?, ?, ?) '
+          'ON CONFLICT(warehouse_id, product_id) DO UPDATE SET qty_milli = qty_milli + excluded.qty_milli, updated_at = excluded.updated_at',
+          [warehouseId, productId, qtyMilli, now],
+        );
+        db.execute(
+          'INSERT INTO stock_moves(product_id, qty_change, qty_after, qty_change_milli, qty_after_milli, warehouse_id, batch_id, reason, ref_type, ref_id, note, user_id, created_at) '
+          'VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+          [productId, qtyMilli ~/ 1000, newMilli ~/ 1000, qtyMilli, newMilli, warehouseId, id, 'purchase', 'batch', id, 'استلام تشغيلة $batchNumber', u.id, now],
+        );
+      });
+    } on ApiError {
+      rethrow;
+    } catch (_) {
+      throw ApiError(409, 'رقم التشغيلة موجود مسبقاً لهذا الصنف في المستودع');
+    }
     _audit(u.id, 'product.batch.receive', 'product', productId, '$batchNumber: $qtyMilli');
     _broadcast('products');
     _broadcast('stock');
