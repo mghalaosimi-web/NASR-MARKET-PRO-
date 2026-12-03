@@ -8,7 +8,7 @@ void main() {
     final dir = await Directory.systemTemp.createTemp('nasr_inventory_schema');
     final db = AppDb.open('${dir.path}/inventory.db');
     try {
-      expect(db.raw.userVersion, 11);
+      expect(db.raw.userVersion, 12);
       expect(db.selectOne("SELECT code FROM accounts WHERE code = '1300'")!['code'], '1300');
       expect(db.selectOne("SELECT allow_posting FROM accounts WHERE code = '1000'")!['allow_posting'], 0);
       expect(db.selectOne('SELECT COUNT(*) AS n FROM warehouses')!['n'], 1);
