@@ -378,6 +378,17 @@ extension _InventoryRoutes on AbdulmalikErpServer {
         'UPDATE product_batches SET qty_milli = qty_milli - ?, updated_at = ? WHERE id = ? AND qty_milli >= ?',
         [take, now, batch['id'], take],
       );
+      final warehouseBalance = db.selectOne(
+        'SELECT qty_milli FROM warehouse_stock WHERE warehouse_id = ? AND product_id = ?',
+        [batch['warehouse_id'], productId],
+      );
+      if (warehouseBalance == null || (warehouseBalance['qty_milli'] as int) < take) {
+        throw ApiError(409, 'رصيد المستودع لا يطابق رصيد الدفعة؛ أوقف البيع وراجع التسوية');
+      }
+      db.execute(
+        'UPDATE warehouse_stock SET qty_milli = qty_milli - ?, updated_at = ? WHERE warehouse_id = ? AND product_id = ?',
+        [take, now, batch['warehouse_id'], productId],
+      );
       allocations.add({'batchId': batch['id'], 'quantityMilli': take});
       remaining -= take;
     }
@@ -412,9 +423,16 @@ extension _InventoryRoutes on AbdulmalikErpServer {
       final take = canReturn < remaining ? canReturn : remaining;
       final batch = db.selectOne('SELECT status FROM product_batches WHERE id = ?', [batchId]);
       if (batch == null) throw ApiError(409, 'دفعة البيع الأصلية غير موجودة؛ لا يمكن إتمام المرتجع بأمان');
+      final batchDetails = db.selectOne('SELECT warehouse_id FROM product_batches WHERE id = ?', [batchId]);
+      if (batchDetails == null) throw ApiError(409, 'دفعة البيع الأصلية غير موجودة؛ لا يمكن إتمام المرتجع بأمان');
       db.execute(
         'UPDATE product_batches SET qty_milli = qty_milli + ?, updated_at = ? WHERE id = ?',
         [take, now, batchId],
+      );
+      db.execute(
+        'INSERT INTO warehouse_stock(warehouse_id, product_id, qty_milli, updated_at) VALUES(?, ?, ?, ?) '
+        'ON CONFLICT(warehouse_id, product_id) DO UPDATE SET qty_milli = qty_milli + excluded.qty_milli, updated_at = excluded.updated_at',
+        [batchDetails['warehouse_id'], saleItem['product_id'], take, now],
       );
       final index = updated.indexWhere((row) => row['batchId'] == batchId);
       if (index >= 0) {
