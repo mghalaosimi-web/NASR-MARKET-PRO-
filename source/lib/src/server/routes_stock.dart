@@ -382,9 +382,7 @@ extension _StockRoutes on AbdulmalikErpServer {
         throw ApiError(400, p['serialized'] == 1 ? 'سجّل الـ IMEI لكل جهاز من "${p['name']}"' : 'الكمية غير صحيحة');
       }
       final factorMilli = productUnit == null ? 1000 : productUnit['factor_milli'] as int;
-      final converted = qtyMilli * factorMilli;
-      if (converted % 1000 != 0) throw ApiError(400, 'دقة تحويل وحدة الشراء تتجاوز دقة المخزون');
-      final baseQtyMilli = converted ~/ 1000;
+      final baseQtyMilli = _toBaseQuantityMilli(qtyMilli, factorMilli);
       final baseCost = productUnit == null ? cost : ((cost * 1000 + factorMilli ~/ 2) ~/ factorMilli);
       final batchNumberRaw = it['batchNumber'];
       if (batchNumberRaw != null && batchNumberRaw is! String) throw ApiError(400, 'رقم التشغيلة غير صحيح');
