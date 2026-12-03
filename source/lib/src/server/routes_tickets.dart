@@ -57,13 +57,17 @@ extension _TicketRoutes on AbdulmalikErpServer {
       'deliveredToday': count("status = 'delivered' AND delivered_at >= ?", [todayStart]),
       'pickupsToday': count("status <> 'delivered' AND pickup_at >= ? AND pickup_at < ?", [todayStart, _localDayStartUtc(1)]),
     };
-    if (u.role != 'technician') {
+    {
       final sales = db.selectOne(
         'SELECT COUNT(*) AS c, COALESCE(SUM(total_cents - returned_cents), 0) AS s FROM sales WHERE created_at >= ?',
         [todayStart],
       )!;
       result['salesTodayCount'] = sales['c'];
       result['salesTodayCents'] = sales['s'];
+      result['salesCollectedTodayCents'] = db.selectOne(
+        'SELECT COALESCE(SUM(paid_cents - returned_cents), 0) AS s FROM sales WHERE created_at >= ?',
+        [todayStart],
+      )!['s'];
       result['lowStockCount'] = db.selectOne('SELECT COUNT(*) AS c FROM products WHERE active = 1 AND track_stock = 1 AND qty <= low_stock')!['c'];
     }
     if (u.isOwner) {

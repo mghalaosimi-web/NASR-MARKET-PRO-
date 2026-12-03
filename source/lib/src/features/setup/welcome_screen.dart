@@ -25,7 +25,7 @@ class WelcomeScreen extends ConsumerWidget {
         children: [
           const AbdulmalikErpLogo(size: 72),
           const SizedBox(height: 8),
-          Text(ar ? 'نظام إدارة محل صيانة وبيع الهواتف' : 'Phone repair and retail shop management',
+          Text(ar ? 'نظام إدارة السوبر ماركت والمبيعات والمخزون' : 'Supermarket, sales and inventory management',
               textAlign: TextAlign.center, style: text.bodyLarge),
           const SizedBox(height: 18),
           SegmentedButton<String>(

@@ -109,151 +109,82 @@ class _ReportBody extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final r = report;
-    final sales = r['sales'] as Map<String, dynamic>;
-    final repairs = r['repairs'] as Map<String, dynamic>;
-    final services = r['services'] as Map<String, dynamic>;
-    final expenses = r['expenses'] as Map<String, dynamic>;
-    final stock = r['stock'] as Map<String, dynamic>;
-    final receivables = r['receivables'] as Map<String, dynamic>;
-    final payables = r['payables'] as Map<String, dynamic>;
-    final techs = (r['technicians'] as List).cast<Map<String, dynamic>>();
-    final net = r['netProfitCents'] as int;
+    final sales = report['sales'] as Map<String, dynamic>;
+    final expenses = report['expenses'] as Map<String, dynamic>;
+    final stock = report['stock'] as Map<String, dynamic>;
+    final receivables = report['receivables'] as Map<String, dynamic>;
+    final payables = report['payables'] as Map<String, dynamic>;
+    final net = (sales['profitCents'] as int) - (expenses['totalCents'] as int);
     final text = Theme.of(context).textTheme;
     final scheme = Theme.of(context).colorScheme;
 
     return ListView(padding: const EdgeInsets.fromLTRB(20, 8, 20, 32), children: [
-      // الرقم الأهم لوحده
-      Card(
-        child: Padding(
-          padding: const EdgeInsets.all(20),
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text('صافي الربح • $label', style: TextStyle(color: scheme.onSurfaceVariant)),
-            Text(money(net), style: text.displaySmall?.bold.copyWith(color: net >= 0 ? scheme.onSurface : scheme.error)),
-            Text('ربح المبيعات + ربح الصيانة + عمولات المحافظ − المصروفات', style: text.bodySmall?.copyWith(color: scheme.onSurfaceVariant)),
-          ]),
-        ),
-      ),
+      Card(child: Padding(padding: const EdgeInsets.all(20), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text('صافي ربح المبيعات بعد المصروفات • $label', style: TextStyle(color: scheme.onSurfaceVariant)),
+        Text(money(net), style: text.displaySmall?.bold.copyWith(color: net >= 0 ? scheme.onSurface : scheme.error)),
+        Text('ربح المبيعات − المصروفات المسجلة', style: text.bodySmall?.copyWith(color: scheme.onSurfaceVariant)),
+      ]))),
       const SizedBox(height: 12),
       LayoutBuilder(builder: (context, c) {
         final cols = c.maxWidth >= 900 ? 4 : 2;
         final w = (c.maxWidth - (cols - 1) * 12) / cols;
-        Widget tile(String title, int cents, String sub) => SizedBox(
-              width: w,
-              child: Card(
-                child: Padding(
-                  padding: const EdgeInsets.all(14),
-                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    Text(title, style: text.bodySmall),
-                    Text(money(cents), style: text.titleLarge?.bold),
-                    Text(sub, style: text.bodySmall?.copyWith(color: scheme.onSurfaceVariant), maxLines: 2),
-                  ]),
-                ),
-              ),
-            );
+        Widget tile(String title, int cents, String sub) => SizedBox(width: w, child: Card(child: Padding(padding: const EdgeInsets.all(14), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(title, style: text.bodySmall),
+          Text(money(cents), style: text.titleLarge?.bold),
+          Text(sub, style: text.bodySmall?.copyWith(color: scheme.onSurfaceVariant), maxLines: 2),
+        ]))));
         return Wrap(spacing: 12, runSpacing: 12, children: [
-          tile('المبيعات', sales['revenueCents'] as int, 'عدد الفواتير: ${sales['count']} • الربح ${money(sales['profitCents'] as int)}'),
-          tile('الصيانة', repairs['revenueCents'] as int, 'عدد الأجهزة المسلّمة: ${repairs['delivered']} • ربح ${money(repairs['profitCents'] as int)}'),
-          tile('عمولات المحافظ', services['commissionCents'] as int, 'عدد العمليات: ${(services['byWallet'] as List).fold<int>(0, (s, w) => s + (w['count'] as int))}'),
+          tile('إيرادات المبيعات', sales['revenueCents'] as int, 'عدد الفواتير: ${sales['count']}'),
+          tile('ربح الأصناف المباعة', sales['profitCents'] as int, 'بعد خصم تكلفة البضاعة'),
           tile('المصروفات', expenses['totalCents'] as int, 'عدد البنود: ${(expenses['byCategory'] as List).length}'),
+          tile('قيمة المخزون', stock['valueCents'] as int, 'حسب تكلفة الشراء الحالية'),
         ]);
       }),
       const SizedBox(height: 12),
-      SectionCard(title: 'الإيرادات اليومية (المبيعات والصيانة)', icon: Icons.bar_chart_rounded, children: [
-        _DailyBars(days: (r['daily'] as List).cast<Map<String, dynamic>>()),
+      SectionCard(title: 'المبيعات اليومية', icon: Icons.bar_chart_rounded, children: [
+        _DailyBars(days: (report['daily'] as List).cast<Map<String, dynamic>>()),
       ]),
       const SizedBox(height: 12),
       _TableCard(
-        title: 'أكثر الأصناف مبيعاً',
-        icon: Icons.local_mall_rounded,
+        title: 'الأصناف الأكثر مبيعاً', icon: Icons.local_mall_rounded,
         headers: const ['الصنف', 'الكمية', 'المبيعات', 'الربح'],
-        rows: [
-          for (final p in (sales['topProducts'] as List).cast<Map<String, dynamic>>())
-            [p['name'] as String, '${p['qty']}', money(p['revenue'] as int), money(p['profit'] as int)],
-        ],
+        rows: [for (final item in (sales['topProducts'] as List).cast<Map<String, dynamic>>()) [item['name'] as String, '${item['qty']}', money(item['revenue'] as int), money(item['profit'] as int)]],
         empty: 'لا توجد مبيعات خلال هذه الفترة',
       ),
       const SizedBox(height: 12),
       _TableCard(
-        title: 'الفنيون',
-        icon: Icons.engineering_rounded,
-        headers: const ['الفني', 'عدد الأجهزة', 'ربح الصيانة', 'العمولة', 'مرتجعات الضمان', 'متوسط الوقت'],
-        rows: [
-          for (final t in techs)
-            [
-              t['name'] as String,
-              '${t['delivered']}',
-              money(t['laborCents'] as int),
-              t['commissionType'] == 'none' ? '—' : money(t['commissionCents'] as int),
-              '${t['warrantyReturns']}',
-              '${t['avgHours']} ساعة',
-            ],
-        ],
-        empty: 'لا توجد أجهزة سُلّمت خلال هذه الفترة',
-      ),
-      const SizedBox(height: 12),
-      LayoutBuilder(builder: (context, c) {
-        final two = c.maxWidth >= 800;
-        final problems = _TableCard(
-          title: 'الأعطال الأكثر تكراراً',
-          icon: Icons.report_problem_rounded,
-          headers: const ['العطل', 'عدد مرات الحدوث'],
-          rows: [for (final p in (repairs['topProblems'] as List).cast<Map<String, dynamic>>()) [p['name'] as String, '${p['count']}']],
-          empty: '—',
-        );
-        final models = _TableCard(
-          title: 'أكثر الطرازات دخولاً للصيانة',
-          icon: Icons.phone_android_rounded,
-          headers: const ['الطراز', 'عدد مرات الحدوث'],
-          rows: [for (final p in (repairs['topModels'] as List).cast<Map<String, dynamic>>()) [p['name'] as String, '${p['count']}']],
-          empty: '—',
-        );
-        return two
-            ? Row(crossAxisAlignment: CrossAxisAlignment.start, children: [Expanded(child: problems), const SizedBox(width: 12), Expanded(child: models)])
-            : Column(children: [problems, const SizedBox(height: 12), models]);
-      }),
-      const SizedBox(height: 12),
-      _TableCard(
-        title: 'المصروفات',
-        icon: Icons.money_off_rounded,
+        title: 'المصروفات حسب البند', icon: Icons.money_off_rounded,
         headers: const ['البند', 'المبلغ'],
-        rows: [for (final e in (expenses['byCategory'] as List).cast<Map<String, dynamic>>()) [e['name'] as String, money(e['total'] as int)]],
+        rows: [for (final item in (expenses['byCategory'] as List).cast<Map<String, dynamic>>()) [item['name'] as String, money(item['total'] as int)]],
         empty: 'لا توجد مصروفات',
-      ),
-      const SizedBox(height: 12),
-      _TableCard(
-        title: 'عمولات المحافظ',
-        icon: Icons.account_balance_rounded,
-        headers: const ['المحفظة', 'عمليات', 'العمولة'],
-        rows: [for (final w in (services['byWallet'] as List).cast<Map<String, dynamic>>()) [w['name'] as String, '${w['count']}', money(w['commission'] as int)]],
-        empty: 'لا توجد عمليات',
       ),
       const SectionTitle('الأرصدة الحالية'),
       _TableCard(
-        title: 'المبالغ المستحقة على العملاء: ${money(receivables['totalCents'] as int)}',
-        icon: Icons.call_received_rounded,
+        title: 'المبالغ المستحقة من العملاء: ${money(receivables['totalCents'] as int)}', icon: Icons.call_received_rounded,
         headers: const ['العميل', 'رقم الهاتف', 'الرصيد المستحق'],
-        rows: [
-          for (final c in (receivables['customers'] as List).cast<Map<String, dynamic>>())
-            [c['name'] as String, c['phone'] as String? ?? '', money(c['balanceCents'] as int)],
-        ],
+        rows: [for (final item in (receivables['customers'] as List).cast<Map<String, dynamic>>()) [item['name'] as String, item['phone'] as String? ?? '', money(item['balanceCents'] as int)]],
         empty: 'لا توجد مبالغ مستحقة على العملاء',
       ),
       const SizedBox(height: 12),
       _TableCard(
-        title: 'المبالغ المستحقة للموردين: ${money(payables['totalCents'] as int)}',
-        icon: Icons.call_made_rounded,
+        title: 'المبالغ المستحقة للموردين: ${money(payables['totalCents'] as int)}', icon: Icons.call_made_rounded,
         headers: const ['المورد', 'المبلغ المستحق'],
-        rows: [for (final s in (payables['suppliers'] as List).cast<Map<String, dynamic>>()) [s['name'] as String, money(s['balanceCents'] as int)]],
+        rows: [for (final item in (payables['suppliers'] as List).cast<Map<String, dynamic>>()) [item['name'] as String, money(item['balanceCents'] as int)]],
         empty: 'لا توجد مبالغ مستحقة للموردين',
       ),
       const SizedBox(height: 12),
       _TableCard(
-        title: 'المخزون الراكد (أصناف لم تُبع خلال 60 يوماً) • إجمالي قيمة المخزون ${money(stock['valueCents'] as int)}',
-        icon: Icons.inventory_rounded,
+        title: 'المخزون الراكد — بضائع لم تُبع خلال 60 يوماً • القيمة ${money(stock['valueCents'] as int)}', icon: Icons.inventory_rounded,
         headers: const ['الصنف', 'الكمية', 'قيمة المخزون'],
-        rows: [for (final d in (stock['deadStock'] as List).cast<Map<String, dynamic>>()) [d['name'] as String, '${d['qty']}', money(d['value'] as int)]],
-        empty: 'لا توجد بضائع راكدة.',
+        rows: [for (final item in (stock['deadStock'] as List).cast<Map<String, dynamic>>()) [item['name'] as String, '${item['qty']}', money(item['value'] as int)]],
+        empty: 'لا توجد بضائع راكدة',
+      ),
+      const SizedBox(height: 12),
+      _TableCard(
+        title: 'أصناف منخفضة المخزون', icon: Icons.warning_amber_rounded,
+        headers: const ['الصنف', 'الكمية الحالية', 'حد التنبيه'],
+        rows: [for (final item in (stock['lowStock'] as List).cast<Map<String, dynamic>>()) [item['name'] as String, '${item['qty']}', '${item['low_stock']}']],
+        empty: 'لا توجد أصناف منخفضة المخزون',
       ),
     ]);
   }
@@ -275,8 +206,8 @@ class _DailyBarsState extends State<_DailyBars> {
   Widget build(BuildContext context) {
     final days = widget.days;
     final scheme = Theme.of(context).colorScheme;
-    if (days.isEmpty) return Padding(padding: const EdgeInsets.all(20), child: Text('لا توجد إيرادات خلال هذه الفترة', style: TextStyle(color: scheme.onSurfaceVariant)));
-    final values = [for (final d in days) (d['sales'] as int? ?? 0) + (d['repairs'] as int? ?? 0)];
+    if (days.isEmpty) return Padding(padding: const EdgeInsets.all(20), child: Text('لا توجد مبيعات خلال هذه الفترة', style: TextStyle(color: scheme.onSurfaceVariant)));
+    final values = [for (final d in days) d['sales'] as int? ?? 0];
     final maxV = values.fold<int>(1, (m, v) => v > m ? v : m);
     final h = _hover;
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -284,8 +215,8 @@ class _DailyBarsState extends State<_DailyBars> {
         height: 22,
         child: Text(
           h == null
-              ? 'أعلى يوم: ${money(maxV)}'
-              : '${formatDay(DateTime.parse(days[h]['date'] as String))}: ${money(values[h])} (مبيعات ${money(days[h]['sales'] as int? ?? 0)} • صيانة ${money(days[h]['repairs'] as int? ?? 0)})',
+              ? 'أعلى مبيعات يومية: ${money(maxV)}'
+              : '${formatDay(DateTime.parse(days[h]['date'] as String))}: ${money(values[h])} (مبيعات ${money(days[h]['sales'] as int? ?? 0)})',
           style: const TextStyle(fontSize: 13).semiBold,
         ),
       ),

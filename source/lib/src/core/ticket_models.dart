@@ -211,6 +211,7 @@ class DashboardStats {
         pickupsToday = j['pickupsToday'] as int? ?? 0,
         salesTodayCount = j['salesTodayCount'] as int?,
         salesTodayCents = j['salesTodayCents'] as int?,
+        salesCollectedTodayCents = j['salesCollectedTodayCents'] as int? ?? 0,
         lowStockCount = j['lowStockCount'] as int? ?? 0;
 
   final int receivedToday;
@@ -223,5 +224,6 @@ class DashboardStats {
   final int pickupsToday;
   final int? salesTodayCount;
   final int? salesTodayCents;
+  final int salesCollectedTodayCents;
   final int lowStockCount;
 }

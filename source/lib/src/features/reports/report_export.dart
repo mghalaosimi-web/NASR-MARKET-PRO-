@@ -13,85 +13,70 @@ import '../../widgets/common.dart';
 
 double _p(Object? cents) => ((cents as int?) ?? 0) / 100;
 
-/// التقرير كملف Excel: ورقة عمل مستقلة لكل قسم لتسهيل مراجعة البيانات.
+/// تصدير تقرير السوبر ماركت إلى Excel.
 Future<void> exportReportExcel(BuildContext context, Map<String, dynamic> r, String label) async {
   try {
     final sales = r['sales'] as Map<String, dynamic>;
-    final repairs = r['repairs'] as Map<String, dynamic>;
-    final services = r['services'] as Map<String, dynamic>;
     final expenses = r['expenses'] as Map<String, dynamic>;
     final receivables = r['receivables'] as Map<String, dynamic>;
     final payables = r['payables'] as Map<String, dynamic>;
     final stock = r['stock'] as Map<String, dynamic>;
+    final net = (sales['profitCents'] as int) - (expenses['totalCents'] as int);
     final w = XlsxWriter()
       ..addSheet('الملخص', [
-        ['البند', 'القيمة (ر.س)'],
+        ['البند', 'القيمة'],
         ['الفترة', label],
-        ['صافي الربح', _p(r['netProfitCents'])],
-        ['المبيعات', _p(sales['revenueCents'])],
-        ['تكلفة المبيعات', _p(sales['costCents'])],
+        ['صافي ربح المبيعات بعد المصروفات', _p(net)],
+        ['إيرادات المبيعات', _p(sales['revenueCents'])],
+        ['تكلفة البضاعة المباعة', _p(sales['costCents'])],
         ['ربح المبيعات', _p(sales['profitCents'])],
         ['الخصومات', _p(sales['discountCents'])],
         ['المرتجعات', _p(sales['returnsCents'])],
-        ['إيراد الصيانة', _p(repairs['revenueCents'])],
-        ['تكلفة قطع الغيار', _p(repairs['partsCostCents'])],
-        ['ربح الصيانة', _p(repairs['profitCents'])],
-        ['أجهزة سُلّمت للعملاء', repairs['delivered']],
-        ['أجهزة استُلمت للصيانة', repairs['received']],
-        ['مرتجعات الضمان', repairs['warrantyReturns']],
-        ['عمولات المحافظ', _p(services['commissionCents'])],
         ['المصروفات', _p(expenses['totalCents'])],
-        ['فروق الخزنة', _p(r['cashDifferenceCents'])],
         ['قيمة المخزون', _p(stock['valueCents'])],
-        ['إجمالي المبالغ المستحقة على العملاء', _p(receivables['totalCents'])],
-        ['إجمالي المبالغ المستحقة للموردين', _p(payables['totalCents'])],
+        ['مستحقات العملاء', _p(receivables['totalCents'])],
+        ['مستحقات الموردين', _p(payables['totalCents'])],
       ])
-      ..addSheet('البيانات اليومية', [
-        ['التاريخ', 'المبيعات', 'الصيانة', 'المصروفات'],
-        for (final d in (r['daily'] as List).cast<Map<String, dynamic>>()) [d['date'], _p(d['sales']), _p(d['repairs']), _p(d['expenses'])],
+      ..addSheet('المبيعات اليومية', [
+        ['التاريخ', 'المبيعات', 'المصروفات'],
+        for (final day in (r['daily'] as List).cast<Map<String, dynamic>>()) [day['date'], _p(day['sales']), _p(day['expenses'])],
       ])
-      ..addSheet('الأصناف', [
+      ..addSheet('الأصناف الأكثر مبيعاً', [
         ['الصنف', 'الكمية', 'المبيعات', 'الربح'],
-        for (final p in (sales['topProducts'] as List).cast<Map<String, dynamic>>()) [p['name'], p['qty'], _p(p['revenue']), _p(p['profit'])],
-      ])
-      ..addSheet('الفنيون', [
-        ['اسم الفني', 'عدد الأجهزة', 'الإيراد', 'تكلفة قطع الغيار', 'ربح الصيانة', 'العمولة', 'مرتجعات الضمان', 'متوسط مدة الصيانة (ساعة)'],
-        for (final t in (r['technicians'] as List).cast<Map<String, dynamic>>())
-          [t['name'], t['delivered'], _p(t['revenueCents']), _p(t['partsCostCents']), _p(t['laborCents']), _p(t['commissionCents']), t['warrantyReturns'], t['avgHours']],
+        for (final item in (sales['topProducts'] as List).cast<Map<String, dynamic>>()) [item['name'], item['qty'], _p(item['revenue']), _p(item['profit'])],
       ])
       ..addSheet('المصروفات', [
         ['البند', 'المبلغ'],
-        for (final e in (expenses['byCategory'] as List).cast<Map<String, dynamic>>()) [e['name'], _p(e['total'])],
+        for (final item in (expenses['byCategory'] as List).cast<Map<String, dynamic>>()) [item['name'], _p(item['total'])],
       ])
-      ..addSheet('عمولات المحافظ', [
-        ['المحفظة', 'عدد العمليات', 'العمولة'],
-        for (final wallet in (services['byWallet'] as List).cast<Map<String, dynamic>>())
-          [wallet['name'], wallet['count'], _p(wallet['commission'])],
-      ])
-      ..addSheet('المبالغ المستحقة على العملاء', [
+      ..addSheet('أرصدة العملاء', [
         ['العميل', 'رقم الهاتف', 'الرصيد المستحق'],
-        for (final c in (receivables['customers'] as List).cast<Map<String, dynamic>>())
-          [c['name'], c['phone'], _p(c['balanceCents'])],
+        for (final item in (receivables['customers'] as List).cast<Map<String, dynamic>>()) [item['name'], item['phone'], _p(item['balanceCents'])],
       ])
-      ..addSheet('المبالغ المستحقة للموردين', [
+      ..addSheet('أرصدة الموردين', [
         ['المورد', 'الرصيد المستحق'],
-        for (final supplier in (payables['suppliers'] as List).cast<Map<String, dynamic>>())
-          [supplier['name'], _p(supplier['balanceCents'])],
+        for (final item in (payables['suppliers'] as List).cast<Map<String, dynamic>>()) [item['name'], _p(item['balanceCents'])],
       ])
       ..addSheet('المخزون الراكد', [
         ['الصنف', 'الكمية', 'قيمة المخزون'],
-        for (final item in (stock['deadStock'] as List).cast<Map<String, dynamic>>())
-          [item['name'], item['qty'], _p(item['value'])],
+        for (final item in (stock['deadStock'] as List).cast<Map<String, dynamic>>()) [item['name'], item['qty'], _p(item['value'])],
+      ])
+      ..addSheet('أصناف منخفضة المخزون', [
+        ['الصنف', 'الكمية الحالية', 'حد التنبيه'],
+        for (final item in (stock['lowStock'] as List).cast<Map<String, dynamic>>()) [item['name'], item['qty'], item['low_stock']],
       ]);
-    final path = await saveOrShareFile(w.build(), 'تقرير NASR MARKET PRO - ${latinDigits(label).replaceAll(RegExp(r'[\\/:*?"<>|]'), '-')}.xlsx',
-        'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    final path = await saveOrShareFile(
+      w.build(),
+      'تقرير NASR MARKET PRO - ${latinDigits(label).replaceAll(RegExp(r'[\\/:*?"<>|]'), '-')}.xlsx',
+      'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    );
     if (path != null && context.mounted) showMessage(context, 'تم حفظ التقرير في: $path');
   } catch (e) {
     if (context.mounted) showMessage(context, 'تعذّر تصدير التقرير: $e', error: true);
   }
 }
 
-/// التقرير كملف PDF للطباعة أو الإرسال.
+/// تصدير تقرير السوبر ماركت إلى PDF.
 Future<void> exportReportPdf(BuildContext context, WidgetRef ref, Map<String, dynamic> r, String label) async {
   try {
     final shop = await ref.read(shopProvider.future);
@@ -99,30 +84,32 @@ Future<void> exportReportPdf(BuildContext context, WidgetRef ref, Map<String, dy
     final bold = pw.Font.ttf(await rootBundle.load('assets/fonts/Cairo-Bold.ttf'));
     final doc = pw.Document(theme: pw.ThemeData.withFont(base: regular, bold: bold), title: 'تقرير $label');
     final sales = r['sales'] as Map<String, dynamic>;
-    final repairs = r['repairs'] as Map<String, dynamic>;
-    final services = r['services'] as Map<String, dynamic>;
     final expenses = r['expenses'] as Map<String, dynamic>;
     final receivables = r['receivables'] as Map<String, dynamic>;
     final payables = r['payables'] as Map<String, dynamic>;
     final stock = r['stock'] as Map<String, dynamic>;
+    final net = (sales['profitCents'] as int) - (expenses['totalCents'] as int);
 
-    pw.Widget table(String title, List<String> headers, List<List<String>> rows) => pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.stretch, children: [
-          pw.SizedBox(height: 12),
-          pw.Text(title, style: pw.TextStyle(fontSize: 12, fontWeight: pw.FontWeight.bold)),
-          pw.SizedBox(height: 4),
-          if (rows.isEmpty)
-            pw.Text('—')
-          else
-            pw.TableHelper.fromTextArray(
-              headers: headers,
-              data: rows,
-              headerStyle: pw.TextStyle(fontWeight: pw.FontWeight.bold, fontSize: 9),
-              cellStyle: const pw.TextStyle(fontSize: 9),
-              headerDecoration: const pw.BoxDecoration(color: PdfColors.grey200),
-              cellAlignment: pw.Alignment.centerRight,
-              border: pw.TableBorder.all(color: PdfColors.grey400, width: 0.5),
-            ),
-        ]);
+    pw.Widget table(String title, List<String> headers, List<List<String>> rows) => pw.Column(
+      crossAxisAlignment: pw.CrossAxisAlignment.stretch,
+      children: [
+        pw.SizedBox(height: 12),
+        pw.Text(title, style: pw.TextStyle(fontSize: 12, fontWeight: pw.FontWeight.bold)),
+        pw.SizedBox(height: 4),
+        if (rows.isEmpty)
+          pw.Text('—')
+        else
+          pw.TableHelper.fromTextArray(
+            headers: headers,
+            data: rows,
+            headerStyle: pw.TextStyle(fontWeight: pw.FontWeight.bold, fontSize: 9),
+            cellStyle: const pw.TextStyle(fontSize: 9),
+            headerDecoration: const pw.BoxDecoration(color: PdfColors.grey200),
+            cellAlignment: pw.Alignment.centerRight,
+            border: pw.TableBorder.all(color: PdfColors.grey400, width: 0.5),
+          ),
+      ],
+    );
 
     doc.addPage(pw.MultiPage(
       pageFormat: PdfPageFormat.a4,
@@ -139,62 +126,48 @@ Future<void> exportReportPdf(BuildContext context, WidgetRef ref, Map<String, dy
           padding: const pw.EdgeInsets.all(12),
           decoration: pw.BoxDecoration(border: pw.Border.all(color: PdfColors.grey400), borderRadius: pw.BorderRadius.circular(6)),
           child: pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
-            pw.Text('صافي الربح', style: const pw.TextStyle(fontSize: 10)),
-            pw.Text(money(r['netProfitCents'] as int), style: pw.TextStyle(fontSize: 22, fontWeight: pw.FontWeight.bold)),
+            pw.Text('صافي ربح المبيعات بعد المصروفات', style: const pw.TextStyle(fontSize: 10)),
+            pw.Text(money(net), style: pw.TextStyle(fontSize: 22, fontWeight: pw.FontWeight.bold)),
           ]),
         ),
         table('الملخص', ['البند', 'القيمة'], [
           ['إيرادات المبيعات', money(sales['revenueCents'] as int)],
           ['عدد فواتير المبيعات', '${sales['count']}'],
+          ['تكلفة البضاعة المباعة', money(sales['costCents'] as int)],
           ['ربح المبيعات', money(sales['profitCents'] as int)],
-          ['إيرادات الصيانة', money(repairs['revenueCents'] as int)],
-          ['عدد الأجهزة المسلّمة للعملاء', '${repairs['delivered']}'],
-          ['عدد الأجهزة المستلمة للصيانة', '${repairs['received']}'],
-          ['ربح الصيانة (بعد قطع الغيار)', money(repairs['profitCents'] as int)],
-          ['عمولات المحافظ', money(services['commissionCents'] as int)],
+          ['الخصومات', money(sales['discountCents'] as int)],
+          ['المرتجعات', money(sales['returnsCents'] as int)],
           ['المصروفات', money(expenses['totalCents'] as int)],
-          ['فروق الخزنة', money(r['cashDifferenceCents'] as int)],
           ['قيمة المخزون', money(stock['valueCents'] as int)],
-          ['إجمالي المبالغ المستحقة على العملاء', money(receivables['totalCents'] as int)],
-          ['إجمالي المبالغ المستحقة للموردين', money(payables['totalCents'] as int)],
-          ['مرتجعات الضمان', '${repairs['warrantyReturns']}'],
-          ['متوسط وقت الصيانة', '${repairs['avgHours']} ساعة'],
+          ['مستحقات العملاء', money(receivables['totalCents'] as int)],
+          ['مستحقات الموردين', money(payables['totalCents'] as int)],
         ]),
-        table('الأصناف الأعلى مبيعاً', ['الصنف', 'الكمية', 'المبيعات', 'الربح'], [
-          for (final p in (sales['topProducts'] as List).cast<Map<String, dynamic>>())
-            [p['name'] as String, '${p['qty']}', money(p['revenue'] as int), money(p['profit'] as int)],
+        table('الأصناف الأكثر مبيعاً', ['الصنف', 'الكمية', 'المبيعات', 'الربح'], [
+          for (final item in (sales['topProducts'] as List).cast<Map<String, dynamic>>())
+            [item['name'] as String, '${item['qty']}', money(item['revenue'] as int), money(item['profit'] as int)],
         ]),
-        table('الفنيون', ['اسم الفني', 'عدد الأجهزة', 'ربح الصيانة', 'العمولة', 'مرتجعات الضمان'], [
-          for (final t in (r['technicians'] as List).cast<Map<String, dynamic>>())
-            [t['name'] as String, '${t['delivered']}', money(t['laborCents'] as int), money(t['commissionCents'] as int), '${t['warrantyReturns']}'],
+        table('المصروفات حسب البند', ['البند', 'المبلغ'], [
+          for (final item in (expenses['byCategory'] as List).cast<Map<String, dynamic>>()) [item['name'] as String, money(item['total'] as int)],
         ]),
-        table('المصروفات', ['البند', 'المبلغ'], [
-          for (final e in (expenses['byCategory'] as List).cast<Map<String, dynamic>>()) [e['name'] as String, money(e['total'] as int)],
-        ]),
-        table('البيانات اليومية', ['التاريخ', 'المبيعات', 'الصيانة', 'المصروفات'], [
+        table('المبيعات اليومية', ['التاريخ', 'المبيعات', 'المصروفات'], [
           for (final day in (r['daily'] as List).cast<Map<String, dynamic>>())
-            [
-              formatDate(DateTime.parse(day['date'] as String)),
-              money(day['sales'] as int? ?? 0),
-              money(day['repairs'] as int? ?? 0),
-              money(day['expenses'] as int? ?? 0),
-            ],
+            [formatDate(DateTime.parse(day['date'] as String)), money(day['sales'] as int? ?? 0), money(day['expenses'] as int? ?? 0)],
         ]),
-        table('عمولات المحافظ', ['المحفظة', 'عدد العمليات', 'العمولة'], [
-          for (final wallet in (services['byWallet'] as List).cast<Map<String, dynamic>>())
-            [wallet['name'] as String, '${wallet['count']}', money(wallet['commission'] as int)],
-        ]),
-        table('المبالغ المستحقة على العملاء', ['العميل', 'رقم الهاتف', 'الرصيد المستحق'], [
-          for (final c in (receivables['customers'] as List).cast<Map<String, dynamic>>())
-            [c['name'] as String, c['phone'] as String? ?? '', money(c['balanceCents'] as int)],
+        table('المبالغ المستحقة من العملاء', ['العميل', 'رقم الهاتف', 'الرصيد المستحق'], [
+          for (final item in (receivables['customers'] as List).cast<Map<String, dynamic>>())
+            [item['name'] as String, item['phone'] as String? ?? '', money(item['balanceCents'] as int)],
         ]),
         table('المبالغ المستحقة للموردين', ['المورد', 'الرصيد المستحق'], [
-          for (final supplier in (payables['suppliers'] as List).cast<Map<String, dynamic>>())
-            [supplier['name'] as String, money(supplier['balanceCents'] as int)],
+          for (final item in (payables['suppliers'] as List).cast<Map<String, dynamic>>())
+            [item['name'] as String, money(item['balanceCents'] as int)],
         ]),
         table('المخزون الراكد', ['الصنف', 'الكمية', 'قيمة المخزون'], [
           for (final item in (stock['deadStock'] as List).cast<Map<String, dynamic>>())
             [item['name'] as String, '${item['qty']}', money(item['value'] as int)],
+        ]),
+        table('أصناف منخفضة المخزون', ['الصنف', 'الكمية الحالية', 'حد التنبيه'], [
+          for (final item in (stock['lowStock'] as List).cast<Map<String, dynamic>>())
+            [item['name'] as String, '${item['qty']}', '${item['low_stock']}'],
         ]),
       ],
     ));
