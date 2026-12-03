@@ -489,4 +489,33 @@ void main() {
     }
   });
 
+  test('supplier purchase return reduces stock and payable with balanced variance journal', () async {
+    final product = await createProduct('مرتجع مورد');
+    final id = product['id'] as String;
+    final purchase = await owner.post('/api/purchases', {
+      'items': [{'productId': id, 'qty': 10, 'unitCostCents': 2000}],
+      'paidCents': 0,
+      'method': 'cash',
+    });
+    final purchaseId = purchase['purchase']['id'] as String;
+    final detail = await owner.get('/api/purchases/$purchaseId');
+    final itemId = (detail['items'] as List).single['id'] as String;
+
+    final returned = await owner.post('/api/purchases/$purchaseId/return', {
+      'items': [{'purchaseItemId': itemId, 'quantityMilli': 5000}],
+      'note': 'إرجاع للمورد',
+    });
+    expect(returned['return']['totalCents'], 10000);
+
+    final stored = await owner.get('/api/products', query: {'q': 'مرتجع مورد'});
+    expect((stored['products'] as List).single['qtyMilli'], 5000);
+    final afterPurchase = await owner.get('/api/purchases/$purchaseId');
+    expect(afterPurchase['purchase']['dueCents'], 10000);
+    expect((afterPurchase['items'] as List).single['returnedQtyMilli'], 5000);
+
+    final journal = await owner.get('/api/accounting/journal');
+    final returnEntry = (journal['entries'] as List).singleWhere((e) => e['sourceType'] == 'purchase_return');
+    expect(returnEntry['debitCents'], returnEntry['creditCents']);
+  });
+
 }
