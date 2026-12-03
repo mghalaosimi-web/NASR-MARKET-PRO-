@@ -69,6 +69,15 @@ void main() {
     expect(res['purchase']['totalCents'], 2 * 1450000 + 20 * 1800);
     expect(res['purchase']['dueCents'], 2 * 1450000 + 20 * 1800 - 2000000);
 
+    final journal = await owner.get('/api/accounting/journal');
+    expect((journal['entries'] as List).length, 1);
+    final purchaseEntry = (journal['entries'] as List).single as Map<String, dynamic>;
+    expect(purchaseEntry['sourceType'], 'purchase');
+    expect(purchaseEntry['debitCents'], purchaseEntry['creditCents']);
+    final purchaseDetail = await owner.get('/api/accounting/journal/${purchaseEntry['id']}');
+    final purchaseCodes = (purchaseDetail['lines'] as List).map((line) => line['accountCode']).toSet();
+    expect(purchaseCodes, containsAll(['1300', '1100', '2100']));
+
     final units = await cashier.get('/api/units', query: {'productId': model['id']});
     expect((units['units'] as List).length, 2);
     final products = await owner.get('/api/products', query: {'q': 'Galaxy'});
