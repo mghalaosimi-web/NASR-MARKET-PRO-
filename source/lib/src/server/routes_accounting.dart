@@ -10,6 +10,8 @@ extension _AccountingRoutes on AbdulmalikErpServer {
     r.get('/api/accounting/trial-balance', _authed(_trialBalance, only: {'owner'}));
   }
 
+  String _paymentAccount(PaymentMethod method) => method.name == 'cash' ? '1100' : '1200';
+
   /// Creates one balanced, immutable journal entry. Must be called inside the
   /// same SQLite transaction as the originating commercial document.
   String _postJournal({
