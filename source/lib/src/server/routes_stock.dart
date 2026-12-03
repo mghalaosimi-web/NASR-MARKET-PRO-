@@ -132,7 +132,7 @@ extension _StockRoutes on AbdulmalikErpServer {
 
   static const _purchaseSelect = '''
     SELECT p.*, s.name AS supplier_name, u.name AS user_name,
-           (SELECT COALESCE(SUM(qty), 0) FROM purchase_items i WHERE i.purchase_id = p.id) AS items_count
+           (SELECT COALESCE(SUM(qty_milli), 0) / 1000.0 FROM purchase_items i WHERE i.purchase_id = p.id) AS items_count
     FROM purchases p LEFT JOIN suppliers s ON s.id = p.supplier_id LEFT JOIN users u ON u.id = p.user_id''';
 
   Map<String, Object?> _purchaseSummary(Map<String, Object?> p) => {
@@ -166,6 +166,11 @@ extension _StockRoutes on AbdulmalikErpServer {
                 'productId': i['product_id'],
                 'name': i['name'],
                 'qty': i['qty'],
+                'qtyMilli': i['qty_milli'],
+                'baseQtyMilli': i['base_qty_milli'],
+                'baseUnitCostCents': i['base_unit_cost_cents'],
+                'productUnitId': i['product_unit_id'],
+                'batchId': i['batch_id'],
                 'unitCostCents': i['unit_cost_cents'],
                 'imeis': units.where((x) => x['product_id'] == i['product_id']).map((x) => x['imei']).toList(),
               })
