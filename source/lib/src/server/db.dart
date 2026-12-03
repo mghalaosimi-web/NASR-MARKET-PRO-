@@ -737,4 +737,27 @@ const _migrations = <String>[
   UPDATE sale_items SET returned_base_qty_milli = returned_qty * 1000;
   ''',
 
+  // v14: idempotency keys and durable local outbox for commercial operations.
+  '''
+  ALTER TABLE sales ADD COLUMN idempotency_key TEXT;
+  CREATE UNIQUE INDEX idx_sales_idempotency ON sales(idempotency_key) WHERE idempotency_key IS NOT NULL;
+  ALTER TABLE purchases ADD COLUMN idempotency_key TEXT;
+  CREATE UNIQUE INDEX idx_purchases_idempotency ON purchases(idempotency_key) WHERE idempotency_key IS NOT NULL;
+
+  CREATE TABLE sync_outbox (
+    id              TEXT PRIMARY KEY,
+    event_type      TEXT NOT NULL,
+    entity_id       TEXT NOT NULL,
+    payload_json    TEXT NOT NULL,
+    status          TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'processing', 'synced', 'failed')),
+    attempts        INTEGER NOT NULL DEFAULT 0,
+    last_error      TEXT,
+    created_at      TEXT NOT NULL,
+    updated_at      TEXT NOT NULL,
+    synced_at       TEXT,
+    UNIQUE(event_type, entity_id)
+  );
+  CREATE INDEX idx_sync_outbox_pending ON sync_outbox(status, created_at);
+  ''',
+
 ];
