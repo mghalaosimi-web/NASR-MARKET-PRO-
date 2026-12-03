@@ -350,4 +350,83 @@ extension _InventoryRoutes on AbdulmalikErpServer {
       'batches': rows.map((row) => {..._batchJson(row), 'productName': row['product_name']}).toList(),
     };
   }
+
+  /// Allocate the sold base quantity using FEFO. An empty batch list means
+  /// this is a legacy, non-batch-tracked product.
+  List<Map<String, Object?>> _consumeProductBatches(String productId, int baseQtyMilli) {
+    final count = db.selectOne('SELECT COUNT(*) AS n FROM product_batches WHERE product_id = ?', [productId])!['n'] as int;
+    if (count == 0) return const [];
+    final today = DateTime.now().toIso8601String().substring(0, 10);
+    final batches = db.select(
+      "SELECT * FROM product_batches WHERE product_id = ? AND status = 'active' AND qty_milli > 0 "
+      'AND (expiry_date IS NULL OR expiry_date >= ?) '
+      'ORDER BY CASE WHEN expiry_date IS NULL THEN 1 ELSE 0 END, expiry_date, created_at, id',
+      [productId, today],
+    );
+    final available = batches.fold<int>(0, (sum, batch) => sum + (batch['qty_milli'] as int));
+    if (available < baseQtyMilli) {
+      throw ApiError(409, 'الكمية المتاحة في الدفعات السارية لا تكفي للبيع؛ راجع الصلاحية ورصيد التشغيلات');
+    }
+    var remaining = baseQtyMilli;
+    final allocations = <Map<String, Object?>>[];
+    final now = nowIso();
+    for (final batch in batches) {
+      if (remaining == 0) break;
+      final current = batch['qty_milli'] as int;
+      final take = current < remaining ? current : remaining;
+      db.execute(
+        'UPDATE product_batches SET qty_milli = qty_milli - ?, updated_at = ? WHERE id = ? AND qty_milli >= ?',
+        [take, now, batch['id'], take],
+      );
+      allocations.add({'batchId': batch['id'], 'quantityMilli': take});
+      remaining -= take;
+    }
+    if (remaining != 0) throw ApiError(409, 'تغير رصيد الدفعات أثناء البيع؛ أعد المحاولة');
+    return allocations;
+  }
+
+  /// Restore returned quantities to their original batches, never to a newer
+  /// lot. Returns are quarantined if the source batch is no longer active.
+  String _restoreProductBatches(Map<String, Object?> saleItem, int returnQty) {
+    final raw = saleItem['batch_allocations'] as String? ?? '[]';
+    final original = (jsonDecode(raw) as List).whereType<Map>().toList();
+    if (original.isEmpty) return saleItem['returned_batch_allocations'] as String? ?? '[]';
+    final returnedRaw = saleItem['returned_batch_allocations'] as String? ?? '[]';
+    final returnedRows = (jsonDecode(returnedRaw) as List).whereType<Map>().toList();
+    final returnedByBatch = <String, int>{
+      for (final row in returnedRows) row['batchId'] as String: row['quantityMilli'] as int,
+    };
+    var remaining = returnQty * 1000;
+    final updated = <Map<String, Object?>>[
+      for (final row in returnedRows)
+        {'batchId': row['batchId'], 'quantityMilli': row['quantityMilli']},
+    ];
+    final now = nowIso();
+    for (final allocation in original) {
+      if (remaining == 0) break;
+      final batchId = allocation['batchId'] as String;
+      final soldFromBatch = allocation['quantityMilli'] as int;
+      final alreadyReturned = returnedByBatch[batchId] ?? 0;
+      final canReturn = soldFromBatch - alreadyReturned;
+      if (canReturn <= 0) continue;
+      final take = canReturn < remaining ? canReturn : remaining;
+      final batch = db.selectOne('SELECT status FROM product_batches WHERE id = ?', [batchId]);
+      if (batch == null) throw ApiError(409, 'دفعة البيع الأصلية غير موجودة؛ لا يمكن إتمام المرتجع بأمان');
+      db.execute(
+        'UPDATE product_batches SET qty_milli = qty_milli + ?, updated_at = ? WHERE id = ?',
+        [take, now, batchId],
+      );
+      final index = updated.indexWhere((row) => row['batchId'] == batchId);
+      if (index >= 0) {
+        updated[index] = {'batchId': batchId, 'quantityMilli': (updated[index]['quantityMilli'] as int) + take};
+      } else {
+        updated.add({'batchId': batchId, 'quantityMilli': take});
+      }
+      returnedByBatch[batchId] = alreadyReturned + take;
+      remaining -= take;
+    }
+    if (remaining != 0) throw ApiError(409, 'كمية المرتجع تتجاوز الكمية المسجلة على دفعات الفاتورة');
+    return jsonEncode(updated);
+  }
+
 }
