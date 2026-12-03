@@ -834,7 +834,7 @@ extension _PosRoutes on AbdulmalikErpServer {
     if (plan.isEmpty) throw ApiError(400, 'يُرجى تحديد الأصناف المراد إرجاعها');
     // الخصم بيتوزع على الأصناف بالنسبة، فالمرتجع بيتحسب بعد الخصم
     final subtotal = s['subtotal_cents'] as int;
-    if ((s['discount_cents'] as int) > 0 && subtotal > 0) value = (value * (s['total_cents'] as int) / subtotal).round();
+    if ((s['discount_cents'] as int) > 0 && subtotal > 0) value = (value * (s['total_cents'] as int) + subtotal ~/ 2) ~/ subtotal;
 
     // المرتجع بيقلل الآجل الأول، والباقي بيرجع للعميل فلوس
     final due = (s['total_cents'] as int) - (s['returned_cents'] as int) - (s['paid_cents'] as int);
