@@ -383,7 +383,8 @@ class _ProductUnitsDialogState extends ConsumerState<ProductUnitsDialog> {
                       padding: EdgeInsets.all(16),
                       child: Text('لم تُعرّف وحدة أساس لهذا الصنف بعد. ابدأ بوحدة الأساس ثم أضف مستويات التعبئة.'),
                     ),
-                  Flexible(
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(maxHeight: 320),
                     child: ListView(
                       shrinkWrap: true,
                       children: [
