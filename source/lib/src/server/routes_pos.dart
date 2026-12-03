@@ -579,15 +579,15 @@ extension _PosRoutes on AbdulmalikErpServer {
           updateWarehouseStock: batchAllocations.isEmpty,
         );
       }
-      if (lines.any((l) => l['unit'] != null)) _broadcast('units');
+      if (lines.any((l) => l['serializedUnit'] != null)) _broadcast('units');
       for (final (method, amount) in payments) {
         _cashMove('sale', amount, method, userId: u.id, refType: 'sale', refId: id, note: 'فاتورة #$number');
       }
       final costOfGoods = lines.fold<int>(0, (sum, line) {
         final p = line['product'] as Map<String, Object?>;
-        final unit = line['unit'] as Map<String, Object?>?;
+        final unit = line['serializedUnit'] as Map<String, Object?>?;
         final cost = (unit?['cost_cents'] as int?) ?? (p['cost_cents'] as int);
-        return sum + cost * (line['qty'] as int);
+        return sum + (cost * (line['baseQtyMilli'] as int) / 1000).round();
       });
       final journalLines = <Map<String, Object?>>[
         for (final payment in payments) {'accountCode': _paymentAccount(payment.$1), 'debitCents': payment.$2, 'creditCents': 0, 'description': 'المقبوض من فاتورة البيع'},
@@ -676,8 +676,13 @@ extension _PosRoutes on AbdulmalikErpServer {
                 'productId': i['product_id'],
                 'name': i['name'],
                 'qty': i['qty'],
-                'unitPriceCents': i['unit_price_cents'],
+                'qtyMilli': i['qty_milli'],
+                'baseQtyMilli': i['base_qty_milli'],
                 'returnedQty': i['returned_qty'],
+                'returnedQtyMilli': i['returned_qty_milli'],
+                'returnedBaseQtyMilli': i['returned_base_qty_milli'],
+                'productUnitId': i['product_unit_id'],
+                'unitPriceCents': i['unit_price_cents'],
                 'unitId': i['unit_id'],
                 'imei': i['imei'],
                 'condition': i['condition'],
