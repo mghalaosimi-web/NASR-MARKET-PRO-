@@ -385,4 +385,60 @@ void main() {
     expect(adjustment['creditCents'], 750);
   });
 
+  test('warehouse transfer moves non-batch stock without changing global quantity', () async {
+    final product = (await owner.post('/api/products', {
+      'name': 'تحويل مستودع',
+      'category': 'مواد غذائية',
+      'costCents': 1000,
+      'priceCents': 1500,
+      'qty': 10,
+    }))['product'] as Map<String, dynamic>;
+    final warehouse = (await owner.post('/api/warehouses', {
+      'name': 'مستودع فرعي',
+      'code': 'BRANCH-01',
+    }))['warehouse'] as Map<String, dynamic>;
+
+    await owner.post('/api/inventory/transfers', {
+      'fromWarehouseId': 'default-warehouse',
+      'toWarehouseId': warehouse['id'],
+      'items': [{'productId': product['id'], 'quantityMilli': 3000}],
+      'note': 'تغذية المستودع الفرعي',
+    });
+
+    final stored = await owner.get('/api/products', query: {'q': 'تحويل مستودع'});
+    expect((stored['products'] as List).single['qtyMilli'], 10000);
+    final source = await owner.get('/api/warehouses/default-warehouse/stock');
+    final destination = await owner.get('/api/warehouses/${warehouse['id']}/stock');
+    expect((source['items'] as List).single['quantityMilli'], 7000);
+    expect((destination['items'] as List).single['quantityMilli'], 3000);
+    final transfers = await owner.get('/api/inventory/transfers');
+    expect((transfers['transfers'] as List).length, 1);
+  });
+
+  test('warehouse transfer preserves batch number expiry and batch quantity', () async {
+    final product = await createProduct('تحويل دفعة');
+    final id = product['id'] as String;
+    final warehouse = (await owner.post('/api/warehouses', {
+      'name': 'مستودع تبريد',
+      'code': 'COLD-01',
+    }))['warehouse'] as Map<String, dynamic>;
+    await owner.post('/api/products/$id/batches', {
+      'batchNumber': 'COLD-LOT-01',
+      'expiryDate': '2027-09-01',
+      'quantityMilli': 5000,
+      'costCents': 750,
+    });
+    await owner.post('/api/inventory/transfers', {
+      'fromWarehouseId': 'default-warehouse',
+      'toWarehouseId': warehouse['id'],
+      'items': [{'productId': id, 'quantityMilli': 2000}],
+    });
+
+    final sourceBatches = (await owner.get('/api/products/$id/batches'))['batches'] as List;
+    expect(sourceBatches.singleWhere((b) => b['warehouseId'] == 'default-warehouse')['qtyMilli'], 3000);
+    expect(sourceBatches.singleWhere((b) => b['warehouseId'] == warehouse['id'])['qtyMilli'], 2000);
+    final destinationStock = await owner.get('/api/warehouses/${warehouse['id']}/stock');
+    expect((destinationStock['items'] as List).single['quantityMilli'], 2000);
+  });
+
 }
