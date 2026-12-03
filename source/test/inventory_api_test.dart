@@ -149,4 +149,42 @@ void main() {
     final batches = await owner.get('/api/products/$id/batches');
     expect((batches['batches'] as List).length, 1);
   });
+  test('sales consume earliest-expiry batches and returns restore the source batch', () async {
+    final product = await createProduct('بسكويت دفعات');
+    final id = product['id'] as String;
+    await owner.post('/api/products/$id/batches', {
+      'batchNumber': 'COOKIE-EARLY',
+      'expiryDate': '2027-01-01',
+      'quantityMilli': 2000,
+      'costCents': 1000,
+    });
+    await owner.post('/api/products/$id/batches', {
+      'batchNumber': 'COOKIE-LATE',
+      'expiryDate': '2027-06-01',
+      'quantityMilli': 2000,
+      'costCents': 1100,
+    });
+
+    final sale = await cashier.post('/api/sales', {
+      'items': [{'productId': id, 'qty': 3}],
+      'payments': [{'method': 'cash', 'amountCents': 4500}],
+    });
+    final saleId = sale['sale']['id'] as String;
+    final saleItemId = (sale['items'] as List).single['id'] as String;
+
+    var batches = (await owner.get('/api/products/$id/batches'))['batches'] as List;
+    final early = batches.singleWhere((b) => b['batchNumber'] == 'COOKIE-EARLY');
+    final late = batches.singleWhere((b) => b['batchNumber'] == 'COOKIE-LATE');
+    expect(early['qtyMilli'], 0);
+    expect(late['qtyMilli'], 1000);
+
+    await cashier.post('/api/sales/$saleId/return', {
+      'items': [{'saleItemId': saleItemId, 'qty': 1}],
+      'method': 'cash',
+    });
+    batches = (await owner.get('/api/products/$id/batches'))['batches'] as List;
+    expect(batches.singleWhere((b) => b['batchNumber'] == 'COOKIE-EARLY')['qtyMilli'], 1000);
+    expect(batches.singleWhere((b) => b['batchNumber'] == 'COOKIE-LATE')['qtyMilli'], 1000);
+  });
+
 }
