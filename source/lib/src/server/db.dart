@@ -550,7 +550,7 @@ const _migrations = <String>[
   WHERE (length(phone_norm) = 14 AND substr(phone_norm, 1, 5) = '00966')
      OR (length(phone_norm) = 12 AND substr(phone_norm, 1, 3) = '966')
      OR (length(phone_norm) = 9 AND substr(phone_norm, 1, 1) = '5');
-  ''',,
+  ''',
 
   // v10: أساس الوحدات المتعددة والدفعات والمستودعات مع ترحيل آمن للأرصدة القديمة.
   '''
