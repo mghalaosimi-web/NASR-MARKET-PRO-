@@ -676,7 +676,7 @@ extension _InventoryRoutes on AbdulmalikErpServer {
         'VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
         [productId, -(quantityMilli ~/ 1000), remainingProduct ~/ 1000, -quantityMilli, remainingProduct, warehouseId, batchId, reason, 'batch_disposal', journalSourceId, note, u.id, now],
       );
-      final disposedCost = ((quantityMilli * (batch['cost_cents'] as int)) / 1000).round();
+      final disposedCost = (quantityMilli * (batch['cost_cents'] as int) + 500) ~/ 1000;
       if (disposedCost > 0) {
         _postJournal(
           sourceType: 'inventory_disposal',
