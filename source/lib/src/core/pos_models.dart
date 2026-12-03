@@ -35,17 +35,47 @@ class Product {
   bool get outOfStock => trackStock && qty <= 0;
 }
 
+class ProductUnit {
+  ProductUnit(Map<String, dynamic> j)
+      : id = j['id'] as String,
+        productId = j['productId'] as String,
+        name = j['name'] as String,
+        dimension = j['dimension'] as String,
+        factorMilli = j['factorMilli'] as int,
+        barcode = j['barcode'] as String?,
+        priceCents = j['priceCents'] as int?,
+        isBase = j['isBase'] as bool? ?? false;
+
+  final String id;
+  final String productId;
+  final String name;
+  final String dimension;
+  final int factorMilli;
+  final String? barcode;
+  final int? priceCents;
+  final bool isBase;
+
+  bool get isFractionalDimension => dimension == 'mass' || dimension == 'volume';
+}
+
 class CartLine {
-  CartLine(this.product, {this.qty = 1, int? unitPriceCents, this.unit}) : unitPriceCents = unitPriceCents ?? unit?.priceCents ?? product.priceCents;
+  CartLine(this.product, {this.qty = 1, int? unitPriceCents, this.unit, this.productUnit})
+      : quantityMilli = qty * 1000,
+        unitPriceCents = unitPriceCents ?? unit?.priceCents ?? productUnit?.priceCents ?? product.priceCents;
 
   final Product product;
 
   /// الجهاز نفسه (لو الصنف هاتف محمول بـ IMEI).
   final PhoneUnit? unit;
-  int qty;
+
+  /// مستوى التعبئة الذي اختاره الكاشير (كرتون/عبوة/كيلو...).
+  final ProductUnit? productUnit;
+  int quantityMilli;
+  int get qty => quantityMilli ~/ 1000;
+  set qty(int value) => quantityMilli = value * 1000;
   int unitPriceCents;
 
-  int get totalCents => qty * unitPriceCents;
+  int get totalCents => (quantityMilli * unitPriceCents / 1000).round();
 }
 
 class SaleSummary {
