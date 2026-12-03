@@ -187,4 +187,55 @@ void main() {
     expect(batches.singleWhere((b) => b['batchNumber'] == 'COOKIE-LATE')['qtyMilli'], 1000);
   });
 
+  test('fractional package sales convert to base mass and fractional returns restore exact stock', () async {
+    final product = await createProduct('دقيق');
+    final id = product['id'] as String;
+    await owner.post('/api/products/$id/units', {
+      'name': 'كيلوجرام',
+      'dimension': 'mass',
+      'isBase': true,
+      'barcode': 'FLOUR-KG-BASE',
+    });
+    final sack = (await owner.post('/api/products/$id/units', {
+      'name': 'شوال 50 كجم',
+      'dimension': 'mass',
+      'factorMilli': 50000,
+      'barcode': 'FLOUR-SACK-50',
+      'priceCents': 30000,
+    }))['unit'] as Map<String, dynamic>;
+
+    await owner.post('/api/products/$id/batches', {
+      'batchNumber': 'FLOUR-LOT-01',
+      'expiryDate': '2027-12-01',
+      'quantityMilli': 100000,
+      'costCents': 500,
+    });
+
+    final sale = await cashier.post('/api/sales', {
+      'items': [{'productId': id, 'productUnitId': sack['id'], 'quantityMilli': 1500}],
+      'payments': [{'method': 'cash', 'amountCents': 45000}],
+    });
+    expect(sale['sale']['totalCents'], 45000);
+    final saleId = sale['sale']['id'] as String;
+    final saleItemId = (sale['items'] as List).single['id'] as String;
+    expect((sale['items'] as List).single['qtyMilli'], 1500);
+    expect((sale['items'] as List).single['baseQtyMilli'], 75000);
+
+    var stored = await owner.get('/api/products', query: {'q': 'دقيق'});
+    expect((stored['products'] as List).single['qtyMilli'], 25000);
+
+    await cashier.post('/api/sales/$saleId/return', {
+      'items': [{'saleItemId': saleItemId, 'quantityMilli': 500}],
+      'method': 'cash',
+    });
+    stored = await owner.get('/api/products', query: {'q': 'دقيق'});
+    expect((stored['products'] as List).single['qtyMilli'], 50000);
+    final batches = (await owner.get('/api/products/$id/batches'))['batches'] as List;
+    expect(batches.single['qtyMilli'], 50000);
+
+    final trial = await owner.get('/api/accounting/trial-balance');
+    expect(trial['balanced'], true);
+    expect(trial['totalDebitCents'], trial['totalCreditCents']);
+  });
+
 }
