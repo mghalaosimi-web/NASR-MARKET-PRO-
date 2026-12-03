@@ -128,6 +128,15 @@ extension _PosRoutes on AbdulmalikErpServer {
     if (code.isEmpty) return {'product': null};
     final p = db.selectOne('SELECT * FROM products WHERE barcode = ? AND active = 1', [code]);
     if (p != null) return {'product': _productJson(p)};
+    final productUnit = db.selectOne(
+      'SELECT pu.* FROM product_units pu JOIN products p ON p.id = pu.product_id '
+      'WHERE pu.barcode = ? AND pu.active = 1 AND p.active = 1',
+      [code],
+    );
+    if (productUnit != null) {
+      final product = db.selectOne('SELECT * FROM products WHERE id = ?', [productUnit['product_id']])!;
+      return {'product': _productJson(product), 'productUnit': _productUnitJson(productUnit)};
+    }
     final unit = db.selectOne("${_StockRoutes._unitSelect} WHERE (x.imei = ? OR x.imei2 = ?) AND x.status = 'in_stock'", [code, code]);
     if (unit == null) return {'product': null};
     return {
@@ -152,6 +161,9 @@ extension _PosRoutes on AbdulmalikErpServer {
     if (v.length > 64) throw ApiError(400, 'الرمز الشريطي طويل جداً');
     final other = db.selectOne('SELECT id, name FROM products WHERE barcode = ?', [v]);
     if (other != null && other['id'] != exceptId) throw ApiError(409, 'الرمز الشريطي مسجل لصنف آخر: ${other['name']}');
+    if (db.selectOne('SELECT id FROM product_units WHERE barcode = ?', [v]) != null) {
+      throw ApiError(409, 'الرمز الشريطي مستخدم لوحدة تعبئة لصنف آخر');
+    }
     return v;
   }
 
