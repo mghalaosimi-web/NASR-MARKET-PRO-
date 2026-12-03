@@ -822,7 +822,7 @@ extension _InventoryRoutes on AbdulmalikErpServer {
         'UPDATE warehouse_stock SET qty_milli = qty_milli - ?, updated_at = ? WHERE warehouse_id = ? AND product_id = ?',
         [take, now, batch['warehouse_id'], productId],
       );
-      allocations.add({'batchId': batch['id'], 'quantityMilli': take});
+      allocations.add({'batchId': batch['id'], 'warehouseId': batch['warehouse_id'], 'quantityMilli': take});
       remaining -= take;
     }
     if (remaining != 0) throw ApiError(409, 'تغير رصيد الدفعات أثناء البيع؛ أعد المحاولة');
@@ -843,7 +843,7 @@ extension _InventoryRoutes on AbdulmalikErpServer {
     var remaining = returnBaseQtyMilli;
     final updated = <Map<String, Object?>>[
       for (final row in returnedRows)
-        {'batchId': row['batchId'], 'quantityMilli': row['quantityMilli']},
+        {'batchId': row['batchId'], 'warehouseId': row['warehouseId'], 'quantityMilli': row['quantityMilli']},
     ];
     final now = nowIso();
     for (final allocation in original) {
@@ -869,9 +869,9 @@ extension _InventoryRoutes on AbdulmalikErpServer {
       );
       final index = updated.indexWhere((row) => row['batchId'] == batchId);
       if (index >= 0) {
-        updated[index] = {'batchId': batchId, 'quantityMilli': (updated[index]['quantityMilli'] as int) + take};
+        updated[index] = {'batchId': batchId, 'warehouseId': batchDetails['warehouse_id'], 'quantityMilli': (updated[index]['quantityMilli'] as int) + take};
       } else {
-        updated.add({'batchId': batchId, 'quantityMilli': take});
+        updated.add({'batchId': batchId, 'warehouseId': batchDetails['warehouse_id'], 'quantityMilli': take});
       }
       returnedByBatch[batchId] = alreadyReturned + take;
       remaining -= take;
