@@ -252,6 +252,31 @@ extension _InventoryRoutes on AbdulmalikErpServer {
     if (!const {'active', 'quarantined', 'damaged', 'expired', 'closed'}.contains(status)) {
       throw ApiError(400, 'حالة الدفعة غير صحيحة');
 
+    }
+    if (status != 'active' && (row['qty_milli'] as int) > 0) {
+      throw ApiError(409, 'لا يمكن إيقاف دفعة تحتوي على رصيد؛ سجّل تسوية أو إتلافاً موثقاً أولاً');
+    }
+    db.execute('UPDATE product_batches SET status = ?, updated_at = ? WHERE id = ?', [status, nowIso(), batchId]);
+    _audit(u.id, 'product.batch.status', 'product', productId, '$batchId => $status');
+    _broadcast('stock');
+    return {'batch': _batchJson(db.selectOne('SELECT * FROM product_batches WHERE id = ?', [batchId])!)};
+  }
+
+  Object? _expiryOverview(Request req, AuthUser u) {
+    final days = (int.tryParse(req.url.queryParameters['days'] ?? '30') ?? 30).clamp(1, 365);
+    final cutoff = DateTime.now().add(Duration(days: days)).toIso8601String().substring(0, 10);
+    final rows = db.select(
+      'SELECT b.*, p.name AS product_name FROM product_batches b JOIN products p ON p.id = b.product_id '
+      "WHERE b.status = 'active' AND b.qty_milli > 0 AND b.expiry_date IS NOT NULL AND b.expiry_date <= ? "
+      'ORDER BY b.expiry_date, p.name',
+      [cutoff],
+    );
+    return {
+      'days': days,
+      'batches': rows.map((row) => {..._batchJson(row), 'productName': row['product_name']}).toList(),
+    };
+  }
+
   /// Allocate the sold base quantity using FEFO. An empty batch list means
   /// this is a legacy, non-batch-tracked product.
   List<Map<String, Object?>> _consumeProductBatches(String productId, int baseQtyMilli) {
