@@ -559,4 +559,43 @@ void main() {
     }
   });
 
+  test('extreme package conversion is rejected before signed integer overflow', () async {
+    final product = await createProduct('وحدة تحويل ضخمة');
+    final id = product['id'] as String;
+    await owner.post('/api/products/$id/units', {
+      'name': 'وحدة أساس',
+      'dimension': 'count',
+      'isBase': true,
+    });
+    final huge = (await owner.post('/api/products/$id/units', {
+      'name': 'حزمة غير واقعية',
+      'dimension': 'count',
+      'factorMilli': 1000000000000,
+    }))['unit'] as Map<String, dynamic>;
+    await expectApiError(
+      owner.post('/api/purchases', {
+        'items': [{
+          'productId': id,
+          'productUnitId': huge['id'],
+          'quantityMilli': 100000000000,
+          'unitCostCents': 100,
+        }],
+      }),
+      400,
+    );
+    await expectApiError(
+      owner.post('/api/sales', {
+        'items': [{
+          'productId': id,
+          'productUnitId': huge['id'],
+          'quantityMilli': 100000000000,
+        }],
+        'payments': [],
+      }),
+      400,
+    );
+    final stored = await owner.get('/api/products', query: {'q': 'وحدة تحويل ضخمة'});
+    expect((stored['products'] as List).single['qtyMilli'], 0);
+  });
+
 }
