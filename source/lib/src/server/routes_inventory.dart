@@ -580,8 +580,10 @@ extension _InventoryRoutes on AbdulmalikErpServer {
         if (current == null) throw ApiError(404, 'الصنف لم يعد موجوداً');
         final currentMilli = current['qty_milli'] as int;
         final newMilli = currentMilli + qtyMilli;
-        db.execute('UPDATE products SET qty_milli = ?, qty = ?, updated_at = ? WHERE id = ?',
-            [newMilli, newMilli ~/ 1000, now, productId]);
+        final oldCost = product['cost_cents'] as int;
+        final weightedCost = newMilli <= 0 ? cost : ((currentMilli * oldCost + qtyMilli * cost + newMilli ~/ 2) ~/ newMilli);
+        db.execute('UPDATE products SET qty_milli = ?, qty = ?, cost_cents = ?, updated_at = ? WHERE id = ?',
+            [newMilli, newMilli ~/ 1000, weightedCost, now, productId]);
         db.execute(
           'INSERT INTO warehouse_stock(warehouse_id, product_id, qty_milli, updated_at) VALUES(?, ?, ?, ?) '
           'ON CONFLICT(warehouse_id, product_id) DO UPDATE SET qty_milli = qty_milli + excluded.qty_milli, updated_at = excluded.updated_at',
@@ -592,6 +594,27 @@ extension _InventoryRoutes on AbdulmalikErpServer {
           'VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
           [productId, qtyMilli ~/ 1000, newMilli ~/ 1000, qtyMilli, newMilli, warehouseId, id, 'purchase', 'batch', id, 'استلام تشغيلة $batchNumber', u.id, now],
         );
+        final receiptValue = (qtyMilli * cost + 500) ~/ 1000;
+        if (receiptValue > 0) {
+          _postJournal(
+            sourceType: 'batch_receipt',
+            sourceId: id,
+            description: 'استلام دفعة $batchNumber',
+            lines: [
+              {'accountCode': '1300', 'debitCents': receiptValue, 'creditCents': 0, 'description': 'إضافة دفعة إلى المخزون'},
+              {'accountCode': '4200', 'debitCents': 0, 'creditCents': receiptValue, 'description': 'تسوية مخزون واردة'},
+            ],
+            userId: u.id,
+          );
+        }
+        _recordOutbox('inventory.batch.received', id, {
+          'productId': productId,
+          'warehouseId': warehouseId,
+          'batchNumber': batchNumber,
+          'quantityMilli': qtyMilli,
+          'costCents': cost,
+          'expiryDate': expiry,
+        });
       });
     } on ApiError {
       rethrow;
