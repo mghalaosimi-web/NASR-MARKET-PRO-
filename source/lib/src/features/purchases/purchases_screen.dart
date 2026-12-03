@@ -329,7 +329,7 @@ class _NewPurchaseScreenState extends ConsumerState<NewPurchaseScreen> {
             {
               'productId': l.product.id,
               'quantityMilli': l.quantityMilli,
-              'productUnitId': ?l.productUnit?.id,
+              'productUnitId': l.productUnit?.id,
               'unitCostCents': l.cost,
               if (l.batchNumber?.trim().isNotEmpty == true) 'batchNumber': l.batchNumber!.trim(),
               if (l.manufactureDate?.trim().isNotEmpty == true) 'manufactureDate': l.manufactureDate!.trim(),
