@@ -177,8 +177,8 @@ extension _AccountingRoutes on AbdulmalikErpServer {
     final rows = db.select(
       'SELECT a.id, a.code, a.name, a.account_type, a.normal_balance, '
       'COALESCE(SUM(l.debit_cents), 0) AS debit_cents, COALESCE(SUM(l.credit_cents), 0) AS credit_cents '
-      'FROM accounts a LEFT JOIN journal_lines l ON l.account_id = a.id '
-      'LEFT JOIN journal_entries e ON e.id = l.entry_id AND e.status = \'posted\' '
+      "FROM accounts a LEFT JOIN journal_entries e ON e.status = 'posted' "
+      'LEFT JOIN journal_lines l ON l.entry_id = e.id AND l.account_id = a.id '
       'GROUP BY a.id ORDER BY a.code',
     );
     final debit = rows.fold<int>(0, (s, a) => s + (a['debit_cents'] as int));
