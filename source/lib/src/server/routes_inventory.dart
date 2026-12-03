@@ -324,7 +324,7 @@ extension _InventoryRoutes on AbdulmalikErpServer {
 
   /// Restore returned quantities to their original batches, never to a newer
   /// lot. Returns are quarantined if the source batch is no longer active.
-  String _restoreProductBatches(Map<String, Object?> saleItem, int returnQty) {
+  String _restoreProductBatches(Map<String, Object?> saleItem, int returnBaseQtyMilli) {
     final raw = saleItem['batch_allocations'] as String? ?? '[]';
     final original = (jsonDecode(raw) as List).whereType<Map>().toList();
     if (original.isEmpty) return saleItem['returned_batch_allocations'] as String? ?? '[]';
@@ -333,7 +333,7 @@ extension _InventoryRoutes on AbdulmalikErpServer {
     final returnedByBatch = <String, int>{
       for (final row in returnedRows) row['batchId'] as String: row['quantityMilli'] as int,
     };
-    var remaining = returnQty * 1000;
+    var remaining = returnBaseQtyMilli;
     final updated = <Map<String, Object?>>[
       for (final row in returnedRows)
         {'batchId': row['batchId'], 'quantityMilli': row['quantityMilli']},
