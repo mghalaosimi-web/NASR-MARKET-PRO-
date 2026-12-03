@@ -62,6 +62,7 @@ extension _PosRoutes on AbdulmalikErpServer {
         'costCents': p['cost_cents'],
         'priceCents': p['price_cents'],
         'qty': p['qty'],
+        'qtyMilli': p['qty_milli'] ?? ((p['qty'] as int) * 1000),
         'lowStock': p['low_stock'],
         'trackStock': p['track_stock'] == 1,
         'serialized': p['serialized'] == 1,
@@ -302,6 +303,8 @@ extension _PosRoutes on AbdulmalikErpServer {
           .map((m) => {
                 'change': m['qty_change'],
                 'after': m['qty_after'],
+                'changeMilli': m['qty_change_milli'] ?? ((m['qty_change'] as int) * 1000),
+                'afterMilli': m['qty_after_milli'] ?? ((m['qty_after'] as int) * 1000),
                 'reason': m['reason'],
                 'refType': m['ref_type'],
                 'refId': m['ref_id'],
