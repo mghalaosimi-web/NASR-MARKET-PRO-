@@ -103,15 +103,16 @@ extension _StockRoutes on AbdulmalikErpServer {
     final amount = _cents(body['amountCents'], 'المبلغ');
     if (amount <= 0) throw ApiError(400, 'يُرجى إدخال المبلغ');
     final method = PaymentMethod.parse(body['method'] as String?);
+    final paymentId = _uuid.v4();
     db.transaction(() {
       db.execute(
         'INSERT INTO supplier_payments(id, supplier_id, amount_cents, method, note, user_id, created_at) VALUES(?, ?, ?, ?, ?, ?, ?)',
-        [_uuid.v4(), id, amount, method.name, _optionalText(body, 'note'), u.id, nowIso()],
+        [paymentId, id, amount, method.name, _optionalText(body, 'note'), u.id, nowIso()],
       );
       _cashMove('supplier_payment', -amount, method, userId: u.id, refType: 'supplier', refId: id, note: s['name'] as String);
       _postJournal(
         sourceType: 'supplier_payment',
-        sourceId: _uuid.v4(),
+        sourceId: paymentId,
         description: 'دفعة إلى المورد ${s['name']}',
         lines: [
           {'accountCode': '2100', 'debitCents': amount, 'creditCents': 0, 'description': 'تخفيض رصيد المورد'},
