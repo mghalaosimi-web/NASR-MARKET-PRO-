@@ -485,6 +485,7 @@ extension _StockRoutes on AbdulmalikErpServer {
           userId: u.id,
           note: 'فاتورة شراء رقم $number',
           updateWarehouseStock: batchId == null,
+          batchId: batchId,
         );
         if (updateCost) {
           final current = db.selectOne('SELECT qty_milli, cost_cents FROM products WHERE id = ?', [p['id']])!;
