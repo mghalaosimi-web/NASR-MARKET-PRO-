@@ -263,7 +263,7 @@ extension _InventoryRoutes on AbdulmalikErpServer {
   }
 
   Object? _expiryOverview(Request req, AuthUser u) {
-    final days = (int.tryParse(req.url.queryParameters['days'] ?? '30') ?? 30).clamp(1, 365);
+    final days = ((int.tryParse(req.url.queryParameters['days'] ?? '30') ?? 30).clamp(1, 365)).toInt();
     final cutoff = DateTime.now().add(Duration(days: days)).toIso8601String().substring(0, 10);
     final rows = db.select(
       'SELECT b.*, p.name AS product_name FROM product_batches b JOIN products p ON p.id = b.product_id '
