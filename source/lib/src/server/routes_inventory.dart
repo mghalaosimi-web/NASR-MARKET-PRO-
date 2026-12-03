@@ -12,6 +12,7 @@ extension _InventoryRoutes on AbdulmalikErpServer {
     r.get('/api/products/<id>/batches', _authed(_listProductBatches));
     r.post('/api/products/<id>/batches', _authed(_receiveProductBatch, only: {'owner', 'reception'}));
     r.post('/api/products/<id>/batches/<batchId>/status', _authed(_changeBatchStatus, only: {'owner'}));
+    r.post('/api/products/<id>/batches/<batchId>/dispose', _authed(_disposeBatch, only: {'owner'}));
     r.get('/api/inventory/expiry', _authed(_expiryOverview, only: {'owner', 'reception'}));
   }
 
@@ -256,13 +257,93 @@ extension _InventoryRoutes on AbdulmalikErpServer {
       throw ApiError(400, 'حالة الدفعة غير صحيحة');
 
     }
-    if (status != 'active' && (row['qty_milli'] as int) > 0) {
+    if (const {'damaged', 'expired', 'closed'}.contains(status) && (row['qty_milli'] as int) > 0) {
       throw ApiError(409, 'لا يمكن إيقاف دفعة تحتوي على رصيد؛ سجّل تسوية أو إتلافاً موثقاً أولاً');
     }
     db.execute('UPDATE product_batches SET status = ?, updated_at = ? WHERE id = ?', [status, nowIso(), batchId]);
     _audit(u.id, 'product.batch.status', 'product', productId, '$batchId => $status');
     _broadcast('stock');
     return {'batch': _batchJson(db.selectOne('SELECT * FROM product_batches WHERE id = ?', [batchId])!)};
+  }
+
+  Future<Object?> _disposeBatch(Request req, AuthUser u) async {
+    final productId = req.params['id']!;
+    final batchId = req.params['batchId']!;
+    final body = await _body(req);
+    final quantityMilli = body['quantityMilli'];
+    if (quantityMilli is! int || quantityMilli <= 0) throw ApiError(400, 'كمية الإتلاف غير صحيحة');
+    final reason = body['reason'];
+    if (!const {'damage', 'loss', 'expiry'}.contains(reason)) throw ApiError(400, 'سبب التسوية غير صحيح');
+    final note = _optionalText(body, 'note');
+    final now = nowIso();
+    final journalSourceId = _uuid.v4();
+    final disposedCost = db.transaction(() {
+      final batch = db.selectOne(
+        'SELECT * FROM product_batches WHERE id = ? AND product_id = ?',
+        [batchId, productId],
+      );
+      if (batch == null) throw ApiError(404, 'الدفعة غير موجودة');
+      if (batch['status'] == 'damaged' || batch['status'] == 'expired' || batch['status'] == 'closed') {
+        throw ApiError(409, 'الدفعة موقوفة ولا تقبل تسوية إضافية');
+      }
+      final available = batch['qty_milli'] as int;
+      if (quantityMilli > available) throw ApiError(409, 'كمية التسوية تتجاوز رصيد الدفعة');
+      final product = db.selectOne('SELECT qty_milli FROM products WHERE id = ?', [productId])!;
+      final productQty = product['qty_milli'] as int;
+      if (quantityMilli > productQty) throw ApiError(409, 'رصيد المنتج أقل من رصيد الدفعة؛ أوقف التسوية وراجع المخزون');
+      final warehouseId = batch['warehouse_id'] as String;
+      final warehouse = db.selectOne(
+        'SELECT qty_milli FROM warehouse_stock WHERE warehouse_id = ? AND product_id = ?',
+        [warehouseId, productId],
+      );
+      if (warehouse == null || (warehouse['qty_milli'] as int) < quantityMilli) {
+        throw ApiError(409, 'رصيد المستودع لا يطابق رصيد الدفعة');
+      }
+      final remainingBatch = available - quantityMilli;
+      final remainingProduct = productQty - quantityMilli;
+      db.execute(
+        'UPDATE product_batches SET qty_milli = ?, status = ?, updated_at = ? WHERE id = ?',
+        [remainingBatch, remainingBatch == 0 && reason == 'expiry' ? 'expired' : (remainingBatch == 0 && reason == 'damage' ? 'damaged' : batch['status']), now, batchId],
+      );
+      db.execute(
+        'UPDATE products SET qty_milli = ?, qty = ?, updated_at = ? WHERE id = ?',
+        [remainingProduct, remainingProduct ~/ 1000, now, productId],
+      );
+      db.execute(
+        'UPDATE warehouse_stock SET qty_milli = qty_milli - ?, updated_at = ? WHERE warehouse_id = ? AND product_id = ?',
+        [quantityMilli, now, warehouseId, productId],
+      );
+      db.execute(
+        'INSERT INTO stock_moves(product_id, qty_change, qty_after, qty_change_milli, qty_after_milli, warehouse_id, batch_id, reason, ref_type, ref_id, note, user_id, created_at) '
+        'VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+        [productId, -(quantityMilli ~/ 1000), remainingProduct ~/ 1000, -quantityMilli, remainingProduct, warehouseId, batchId, reason, 'batch_disposal', journalSourceId, note, u.id, now],
+      );
+      return ((quantityMilli * (batch['cost_cents'] as int)) / 1000).round();
+    });
+    if (disposedCost > 0) {
+      _postJournal(
+        sourceType: 'inventory_disposal',
+        sourceId: journalSourceId,
+        description: 'تسوية مخزون دفعة $batchId',
+        lines: [
+          {'accountCode': '6900', 'debitCents': disposedCost, 'creditCents': 0, 'description': 'تالف/فاقد مخزون'},
+          {'accountCode': '1300', 'debitCents': 0, 'creditCents': disposedCost, 'description': 'استبعاد من المخزون'},
+        ],
+        userId: u.id,
+      );
+    }
+    _recordOutbox('inventory.batch.disposed', journalSourceId, {
+      'productId': productId,
+      'batchId': batchId,
+      'quantityMilli': quantityMilli,
+      'reason': reason,
+      'costCents': disposedCost,
+      'note': note,
+    });
+    _audit(u.id, 'product.batch.dispose', 'product', productId, '$batchId • $reason • $quantityMilli');
+    _broadcast('products');
+    _broadcast('stock');
+    return {'disposedCostCents': disposedCost, 'batch': _batchJson(db.selectOne('SELECT * FROM product_batches WHERE id = ?', [batchId])!)};
   }
 
   Object? _expiryOverview(Request req, AuthUser u) {
