@@ -538,7 +538,7 @@ void main() {
     });
     final second = await createProduct('صنف بوحدة');
     try {
-      await owner.post('/api/products/${second['product']['id']}/units', {
+      await owner.post('/api/products/${second['id']}/units', {
         'name': 'باكت',
         'dimension': 'count',
         'factorMilli': 6000,
@@ -549,7 +549,7 @@ void main() {
       expect(e.status, 409);
     }
 
-    await owner.post('/api/products/${second['product']['id']}/units', {
+    await owner.post('/api/products/${second['id']}/units', {
       'name': 'باكت',
       'dimension': 'count',
       'factorMilli': 6000,
