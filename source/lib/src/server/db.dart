@@ -646,4 +646,79 @@ const _migrations = <String>[
   CREATE INDEX idx_warehouse_stock_product ON warehouse_stock(product_id, warehouse_id);
   ''',
 
+  // v11: دليل الحسابات ودفتر اليومية المزدوج غير القابل للتعديل.
+  '''
+  CREATE TABLE accounts (
+    id              TEXT PRIMARY KEY,
+    code            TEXT NOT NULL UNIQUE,
+    name            TEXT NOT NULL,
+    parent_id       TEXT REFERENCES accounts(id) ON DELETE RESTRICT,
+    account_type    TEXT NOT NULL CHECK (account_type IN ('asset', 'liability', 'equity', 'revenue', 'contra_revenue', 'cogs', 'expense')),
+    normal_balance  TEXT NOT NULL CHECK (normal_balance IN ('debit', 'credit')),
+    is_active       INTEGER NOT NULL DEFAULT 1 CHECK (is_active IN (0, 1)),
+    allow_posting   INTEGER NOT NULL DEFAULT 1 CHECK (allow_posting IN (0, 1)),
+    created_at      TEXT NOT NULL,
+    updated_at      TEXT NOT NULL
+  );
+  CREATE INDEX idx_accounts_parent ON accounts(parent_id, code);
+
+  CREATE TABLE journal_entries (
+    id              TEXT PRIMARY KEY,
+    entry_no        INTEGER NOT NULL UNIQUE,
+    entry_date      TEXT NOT NULL,
+    description     TEXT NOT NULL,
+    source_type     TEXT NOT NULL,
+    source_id       TEXT NOT NULL,
+    status          TEXT NOT NULL DEFAULT 'posted' CHECK (status IN ('posted', 'reversed')),
+    reversal_of     TEXT REFERENCES journal_entries(id),
+    user_id         TEXT REFERENCES users(id),
+    created_at      TEXT NOT NULL,
+    UNIQUE(source_type, source_id)
+  );
+  CREATE INDEX idx_journal_entries_date ON journal_entries(entry_date, entry_no);
+  CREATE INDEX idx_journal_entries_source ON journal_entries(source_type, source_id);
+
+  CREATE TABLE journal_lines (
+    id              TEXT PRIMARY KEY,
+    entry_id        TEXT NOT NULL REFERENCES journal_entries(id) ON DELETE RESTRICT,
+    line_no         INTEGER NOT NULL,
+    account_id      TEXT NOT NULL REFERENCES accounts(id) ON DELETE RESTRICT,
+    description     TEXT,
+    debit_cents     INTEGER NOT NULL DEFAULT 0 CHECK (debit_cents >= 0),
+    credit_cents    INTEGER NOT NULL DEFAULT 0 CHECK (credit_cents >= 0),
+    CHECK ((debit_cents > 0 AND credit_cents = 0) OR (credit_cents > 0 AND debit_cents = 0)),
+    UNIQUE(entry_id, line_no)
+  );
+  CREATE INDEX idx_journal_lines_account ON journal_lines(account_id, entry_id);
+
+  INSERT INTO accounts(id, code, name, parent_id, account_type, normal_balance, allow_posting, created_at, updated_at) VALUES
+    ('acc-1000', '1000', 'الأصول', NULL, 'asset', 'debit', 0, datetime('now'), datetime('now')),
+    ('acc-1100', '1100', 'الصندوق', 'acc-1000', 'asset', 'debit', 1, datetime('now'), datetime('now')),
+    ('acc-1200', '1200', 'البنوك', 'acc-1000', 'asset', 'debit', 1, datetime('now'), datetime('now')),
+    ('acc-1300', '1300', 'المخزون', 'acc-1000', 'asset', 'debit', 1, datetime('now'), datetime('now')),
+    ('acc-1400', '1400', 'العملاء', 'acc-1000', 'asset', 'debit', 1, datetime('now'), datetime('now')),
+    ('acc-1500', '1500', 'موردون مدفوع لهم مقدماً', 'acc-1000', 'asset', 'debit', 1, datetime('now'), datetime('now')),
+    ('acc-1600', '1600', 'الأصول الثابتة', 'acc-1000', 'asset', 'debit', 1, datetime('now'), datetime('now')),
+    ('acc-2000', '2000', 'الالتزامات', NULL, 'liability', 'credit', 0, datetime('now'), datetime('now')),
+    ('acc-2100', '2100', 'الموردون', 'acc-2000', 'liability', 'credit', 1, datetime('now'), datetime('now')),
+    ('acc-2200', '2200', 'مصروفات مستحقة', 'acc-2000', 'liability', 'credit', 1, datetime('now'), datetime('now')),
+    ('acc-3000', '3000', 'حقوق الملكية', NULL, 'equity', 'credit', 0, datetime('now'), datetime('now')),
+    ('acc-3100', '3100', 'رأس المال', 'acc-3000', 'equity', 'credit', 1, datetime('now'), datetime('now')),
+    ('acc-3200', '3200', 'الأرباح المحتجزة', 'acc-3000', 'equity', 'credit', 1, datetime('now'), datetime('now')),
+    ('acc-3300', '3300', 'نتيجة الفترة', 'acc-3000', 'equity', 'credit', 1, datetime('now'), datetime('now')),
+    ('acc-4000', '4000', 'الإيرادات', NULL, 'revenue', 'credit', 0, datetime('now'), datetime('now')),
+    ('acc-4100', '4100', 'مبيعات التجزئة', 'acc-4000', 'revenue', 'credit', 1, datetime('now'), datetime('now')),
+    ('acc-4200', '4200', 'إيرادات أخرى', 'acc-4000', 'revenue', 'credit', 1, datetime('now'), datetime('now')),
+    ('acc-4300', '4300', 'مردودات المبيعات', 'acc-4000', 'contra_revenue', 'debit', 1, datetime('now'), datetime('now')),
+    ('acc-5000', '5000', 'تكلفة المبيعات', NULL, 'cogs', 'debit', 0, datetime('now'), datetime('now')),
+    ('acc-5100', '5100', 'تكلفة البضاعة المباعة', 'acc-5000', 'cogs', 'debit', 1, datetime('now'), datetime('now')),
+    ('acc-6000', '6000', 'المصروفات', NULL, 'expense', 'debit', 0, datetime('now'), datetime('now')),
+    ('acc-6100', '6100', 'الإيجار', 'acc-6000', 'expense', 'debit', 1, datetime('now'), datetime('now')),
+    ('acc-6200', '6200', 'الرواتب', 'acc-6000', 'expense', 'debit', 1, datetime('now'), datetime('now')),
+    ('acc-6300', '6300', 'الكهرباء', 'acc-6000', 'expense', 'debit', 1, datetime('now'), datetime('now')),
+    ('acc-6400', '6400', 'النقل', 'acc-6000', 'expense', 'debit', 1, datetime('now'), datetime('now')),
+    ('acc-6500', '6500', 'الصيانة', 'acc-6000', 'expense', 'debit', 1, datetime('now'), datetime('now')),
+    ('acc-6900', '6900', 'مصروفات تشغيلية أخرى', 'acc-6000', 'expense', 'debit', 1, datetime('now'), datetime('now'));
+  ''',
+
 ];
