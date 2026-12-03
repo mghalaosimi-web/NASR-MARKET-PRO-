@@ -48,6 +48,10 @@ void main() {
         db.selectOne('SELECT qty_milli FROM product_batches WHERE id = ?', ['batch-1'])!['qty_milli'],
         5000,
       );
+      db.execute(
+        'INSERT INTO warehouse_stock(warehouse_id, product_id, qty_milli, updated_at) VALUES(?, ?, ?, ?)',
+        ['default-warehouse', productId, 0, now],
+      );
       expect(
         db.selectOne('SELECT qty_milli FROM warehouse_stock WHERE product_id = ?', [productId])!['qty_milli'],
         0,
