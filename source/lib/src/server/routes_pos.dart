@@ -677,7 +677,7 @@ extension _PosRoutes on AbdulmalikErpServer {
           recordLedger: batchAllocations.isEmpty,
         );
         if (batchAllocations.isNotEmpty) {
-          var runningGlobal = db.selectOne('SELECT qty_milli FROM products WHERE id = ?', [p['id']])!['qty_milli'] as int + baseQtyMilli;
+          var runningGlobal = db.selectOne('SELECT qty_milli FROM products WHERE id = ?', [p['id']])!['qty_milli'] as int) + baseQtyMilli;
           for (final allocation in batchAllocations) {
             final allocated = allocation['quantityMilli'] as int;
             runningGlobal -= allocated;
