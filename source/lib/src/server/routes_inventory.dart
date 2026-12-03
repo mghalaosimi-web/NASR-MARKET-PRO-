@@ -188,7 +188,7 @@ extension _InventoryRoutes on AbdulmalikErpServer {
           'VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
           [productId, delta ~/ 1000, newGlobal ~/ 1000, delta, newGlobal, count['warehouse_id'], 'count', 'inventory_count', id, 'اعتماد الجرد رقم ${count['count_no']}', u.id, now],
         );
-        final value = ((delta.abs() * (line['cost_cents'] as int)) / 1000).round();
+        final value = (delta.abs() * (line['cost_cents'] as int) + 500) ~/ 1000;
         if (delta > 0) positiveValue += value; else negativeValue += value;
       }
       final journalLines = <Map<String, Object?>>[
@@ -233,7 +233,7 @@ extension _InventoryRoutes on AbdulmalikErpServer {
         'name': row['name'],
         'barcode': row['barcode'],
         'quantityMilli': row['qty_milli'],
-        'costValueCents': (((row['qty_milli'] as int) * (row['cost_cents'] as int)) / 1000).round(),
+        'costValueCents': ((row['qty_milli'] as int) * (row['cost_cents'] as int) + 500) ~/ 1000,
         'priceCents': row['price_cents'],
       }).toList(),
     };
