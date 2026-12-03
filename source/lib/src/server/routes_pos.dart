@@ -323,16 +323,19 @@ extension _PosRoutes on AbdulmalikErpServer {
     if (!u.isOwner && (reason != 'purchase' || changeMilli <= 0)) {
       throw ApiError(403, 'لا يمكن تعديل الجرد إلا من قِبل مالك المحل. يمكنك إضافة كمية واردة');
     }
-    final unitCost = u.isOwner && body['costCents'] is int && (body['costCents'] as int) > 0 && changeMilli > 0
+    // costCents in a manual receipt is the total value of the incoming quantity,
+    // preserving the legacy API contract; derive its per-base-unit cost precisely.
+    final incomingTotalCost = u.isOwner && body['costCents'] is int && (body['costCents'] as int) > 0 && changeMilli > 0
         ? body['costCents'] as int
         : null;
+    final unitCost = incomingTotalCost == null ? null : ((incomingTotalCost * 1000 + changeMilli ~/ 2) ~/ changeMilli);
     final adjustmentId = _uuid.v4();
     final amount = (changeMilli.abs() * (p['cost_cents'] as int) + 500) ~/ 1000;
     db.transaction(() {
       if (unitCost != null) {
         final newQtyMilli = currentMilli + changeMilli;
         final oldValue = currentMilli * (p['cost_cents'] as int);
-        final incomingValue = changeMilli * unitCost;
+        final incomingValue = incomingTotalCost! * 1000;
         final weightedAverage = newQtyMilli <= 0 ? unitCost : ((oldValue + incomingValue + newQtyMilli ~/ 2) ~/ newQtyMilli);
         db.execute('UPDATE products SET cost_cents = ?, updated_at = ? WHERE id = ?', [weightedAverage, nowIso(), id]);
       }
