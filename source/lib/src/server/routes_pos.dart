@@ -266,7 +266,8 @@ extension _PosRoutes on AbdulmalikErpServer {
       _moveStockMilli(productId, change * 1000, reason, refType: refType, refId: refId, note: note, userId: userId, updateWarehouseStock: updateWarehouseStock);
 
   int _moveStockMilli(String productId, int changeMilli, String reason,
-      {String? refType, String? refId, String? note, String? userId, bool updateWarehouseStock = true}) {
+      {String? refType, String? refId, String? note, String? userId, bool updateWarehouseStock = true,
+      bool recordLedger = true, String warehouseId = 'default-warehouse', String? batchId}) {
     final p = db.selectOne('SELECT qty, qty_milli, track_stock, name FROM products WHERE id = ?', [productId]);
     if (p == null) throw ApiError(400, 'الصنف غير موجود');
     if (p['track_stock'] != 1) return p['qty'] as int;
@@ -283,14 +284,16 @@ extension _PosRoutes on AbdulmalikErpServer {
       db.execute(
         'INSERT INTO warehouse_stock(warehouse_id, product_id, qty_milli, updated_at) VALUES(?, ?, ?, ?) '
         'ON CONFLICT(warehouse_id, product_id) DO UPDATE SET qty_milli = warehouse_stock.qty_milli + excluded.qty_milli, updated_at = excluded.updated_at',
-        ['default-warehouse', productId, changeMilli, now],
+        [warehouseId, productId, changeMilli, now],
       );
     }
-    db.execute(
-      'INSERT INTO stock_moves(product_id, qty_change, qty_after, qty_change_milli, qty_after_milli, warehouse_id, reason, ref_type, ref_id, note, user_id, created_at) '
-      'VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-      [productId, changeMilli ~/ 1000, after, changeMilli, afterMilli, 'default-warehouse', reason, refType, refId, note, userId, now],
-    );
+    if (recordLedger) {
+      db.execute(
+        'INSERT INTO stock_moves(product_id, qty_change, qty_after, qty_change_milli, qty_after_milli, warehouse_id, batch_id, reason, ref_type, ref_id, note, user_id, created_at) '
+        'VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+        [productId, changeMilli ~/ 1000, after, changeMilli, afterMilli, warehouseId, batchId, reason, refType, refId, note, userId, now],
+      );
+    }
     return after;
   }
 
