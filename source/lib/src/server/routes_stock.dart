@@ -252,7 +252,7 @@ extension _StockRoutes on AbdulmalikErpServer {
           final current = db.selectOne('SELECT qty_milli, cost_cents FROM products WHERE id = ?', [p['id']])!;
           final totalQtyMilli = (current['qty_milli'] as int?) ?? 0;
           final incomingQtyMilli = line.qty * 1000;
-          final oldQtyMilli = (totalQtyMilli - incomingQtyMilli).clamp(0, totalQtyMilli);
+          final oldQtyMilli = (totalQtyMilli - incomingQtyMilli).clamp(0, totalQtyMilli).toInt();
           final oldValue = oldQtyMilli * (current['cost_cents'] as int);
           final incomingValue = incomingQtyMilli * line.cost;
           final weightedAverageCost = totalQtyMilli <= 0 ? line.cost : ((oldValue + incomingValue + totalQtyMilli ~/ 2) ~/ totalQtyMilli);
