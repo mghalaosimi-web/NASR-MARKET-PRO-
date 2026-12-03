@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:uuid/uuid.dart';
 
 import '../../core/format.dart';
 import '../../core/pos_models.dart';
@@ -564,6 +565,7 @@ class _PaymentDialogState extends ConsumerState<_PaymentDialog> {
   final _creditPaid = TextEditingController(text: '0');
   bool _busy = false;
   String? _error;
+  String? _idempotencyKey;
 
   @override
   void dispose() {
@@ -599,6 +601,7 @@ class _PaymentDialogState extends ConsumerState<_PaymentDialog> {
         'discountCents': cart.discountCents,
         'payments': [if (paid > 0) {'method': _method.name, 'amountCents': paid}],
       });
+      _idempotencyKey = null;
       if (mounted) Navigator.pop(context, (res['sale'] as Map)['id'] as String);
     } catch (e) {
       if (mounted) setState(() => _error = errorText(e));
