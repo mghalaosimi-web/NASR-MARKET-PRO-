@@ -54,6 +54,20 @@ class ApiError implements Exception {
   String toString() => 'ApiError($status): $message';
 }
 
+/// Converts a quantity expressed in a packaging unit to milli-base-units
+/// without allowing signed 64-bit integer overflow.
+int _toBaseQuantityMilli(int quantityMilli, int factorMilli) {
+  if (quantityMilli <= 0 || factorMilli <= 0 ||
+      quantityMilli > 0x7fffffffffffffff ~/ factorMilli) {
+    throw ApiError(400, 'الكمية أو معامل التحويل يتجاوز الحد الحسابي الآمن');
+  }
+  final converted = quantityMilli * factorMilli;
+  if (converted % 1000 != 0) {
+    throw ApiError(400, 'دقة تحويل وحدة التعبئة تتجاوز دقة المخزون المسموح بها');
+  }
+  return converted ~/ 1000;
+}
+
 class AuthUser {
   AuthUser(this.row, this.tokenHash);
   final Map<String, Object?> row;
