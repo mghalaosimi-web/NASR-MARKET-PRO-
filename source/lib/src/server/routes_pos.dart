@@ -92,7 +92,7 @@ extension _PosRoutes on AbdulmalikErpServer {
     } else if (qp['section'] == 'general') {
       where.add("(category IS NULL OR category NOT LIKE 'الأكسسوارات::%')");
     }
-    if (qp['low'] == '1') where.add('track_stock = 1 AND qty <= low_stock');
+    if (qp['low'] == '1') where.add('track_stock = 1 AND qty_milli <= low_stock * 1000');
     if (qp['inactive'] == '1') where[0] = 'active = 0';
     final limit = (int.tryParse(qp['limit'] ?? '') ?? 100).clamp(1, 500);
     final offset = int.tryParse(qp['offset'] ?? '') ?? 0;
@@ -110,8 +110,8 @@ extension _PosRoutes on AbdulmalikErpServer {
       summaryWhere.add("(category IS NULL OR category NOT LIKE 'الأكسسوارات::%')");
     }
     final totals = db.selectOne(
-      'SELECT COUNT(*) AS c, COALESCE(SUM(CASE WHEN track_stock = 1 AND qty > 0 THEN qty * cost_cents ELSE 0 END), 0) AS value, '
-      'COALESCE(SUM(CASE WHEN track_stock = 1 AND qty <= low_stock THEN 1 ELSE 0 END), 0) AS low '
+      'SELECT COUNT(*) AS c, COALESCE(SUM(CASE WHEN track_stock = 1 AND qty_milli > 0 THEN CAST((qty_milli * cost_cents + 500) / 1000 AS INTEGER) ELSE 0 END), 0) AS value, '
+      'COALESCE(SUM(CASE WHEN track_stock = 1 AND qty_milli <= low_stock * 1000 THEN 1 ELSE 0 END), 0) AS low '
       'FROM products WHERE ${summaryWhere.join(' AND ')}',
     )!;
     return {
@@ -237,15 +237,16 @@ extension _PosRoutes on AbdulmalikErpServer {
     final p = db.selectOne('SELECT qty, track_stock, name FROM products WHERE id = ?', [productId]);
     if (p == null) throw ApiError(400, 'الصنف غير موجود');
     if (p['track_stock'] != 1) return p['qty'] as int;
-    final after = (p['qty'] as int) + change;
+    final currentMilli = (p['qty_milli'] as int?) ?? ((p['qty'] as int) * 1000);
+    final afterMilli = currentMilli + change * 1000;
+    final after = afterMilli ~/ 1000;
     // فحص الرصيد هنا داخل معاملة البيع، وليس في مرحلة تجهيز السلة فقط.
     // BEGIN IMMEDIATE يجعل الطلبات المتزامنة تتسلسل؛ لذلك لا تستطيع عمليتا بيع
     // استهلاك آخر كمية نفسها حتى لو قرأتا الرصيد القديم قبل بدء المعاملة.
-    if (reason == 'sale' && after < 0 && db.setting('allow_negative_stock') == '0') {
+    if (reason == 'sale' && afterMilli < 0 && db.setting('allow_negative_stock') == '0') {
       throw ApiError(409, 'نفدت كمية "${p['name']}" أثناء تنفيذ البيع. حدّث السلة ثم أعد المحاولة.');
     }
     final now = nowIso();
-    final afterMilli = after * 1000;
     db.execute('UPDATE products SET qty = ?, qty_milli = ?, updated_at = ? WHERE id = ?', [after, afterMilli, now, productId]);
     if (updateWarehouseStock) {
       db.execute(
