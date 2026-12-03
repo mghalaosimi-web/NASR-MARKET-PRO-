@@ -219,9 +219,9 @@ extension _StockRoutes on AbdulmalikErpServer {
       final converted = qtyMilli * purchasedBase;
       if (converted % purchasedQtyMilli != 0) throw ApiError(400, 'كمية المرتجع لا تتوافق مع دقة وحدة الشراء');
       final baseQtyMilli = converted ~/ purchasedQtyMilli;
-      final supplierValue = ((baseQtyMilli * (item['base_unit_cost_cents'] as int)) / 1000).round();
+      final supplierValue = (baseQtyMilli * (item['base_unit_cost_cents'] as int) + 500) ~/ 1000;
       final product = db.selectOne('SELECT cost_cents FROM products WHERE id = ?', [item['product_id']])!;
-      final invValue = ((baseQtyMilli * (product['cost_cents'] as int)) / 1000).round();
+      final invValue = (baseQtyMilli * (product['cost_cents'] as int) + 500) ~/ 1000;
       if (item['batch_id'] != null) {
         final batch = db.selectOne('SELECT qty_milli FROM product_batches WHERE id = ?', [item['batch_id']]);
         if (batch == null || (batch['qty_milli'] as int) < baseQtyMilli) {
@@ -426,7 +426,7 @@ extension _StockRoutes on AbdulmalikErpServer {
         expiryDate: expiryDate,
         units: units,
       ));
-      total += (cost * qtyMilli / 1000).round();
+      total += (cost * qtyMilli + 500) ~/ 1000;
     }
     final paid = body['paidCents'] == null ? total : _cents(body['paidCents'], 'المدفوع');
     if (paid > total) throw ApiError(400, 'المدفوع أكبر من الفاتورة');
