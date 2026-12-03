@@ -362,4 +362,27 @@ void main() {
     expect((stored['products'] as List).single['qtyMilli'], 20000);
   });
 
+  test('fractional stock adjustment updates ledger and balanced write-off journal', () async {
+    final product = (await owner.post('/api/products', {
+      'name': 'جرد دقيق',
+      'category': 'مواد غذائية',
+      'costCents': 500,
+      'priceCents': 1000,
+      'qty': 10,
+    }))['product'] as Map<String, dynamic>;
+    await owner.post('/api/products/${product['id']}/adjust', {
+      'qtyChangeMilli': -1500,
+      'reason': 'damaged',
+      'note': 'تالف أثناء الجرد',
+    });
+    final stored = await owner.get('/api/products', query: {'q': 'جرد دقيق'});
+    expect((stored['products'] as List).single['qtyMilli'], 8500);
+    final moves = await owner.get('/api/products/${product['id']}/moves');
+    expect((moves['moves'] as List).first['changeMilli'], -1500);
+    final journal = await owner.get('/api/accounting/journal');
+    final adjustment = (journal['entries'] as List).singleWhere((e) => e['sourceType'] == 'inventory_adjustment');
+    expect(adjustment['debitCents'], 750);
+    expect(adjustment['creditCents'], 750);
+  });
+
 }
