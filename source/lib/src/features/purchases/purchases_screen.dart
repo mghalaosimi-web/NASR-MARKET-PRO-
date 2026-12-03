@@ -225,13 +225,20 @@ class _SupplierPayDialogState extends ConsumerState<_SupplierPayDialog> {
 }
 
 class _PurchaseLine {
-  _PurchaseLine(this.product) : cost = product.costCents;
+  _PurchaseLine(this.product, {this.productUnit})
+      : cost = productUnit == null
+            ? product.costCents
+            : ((product.costCents * productUnit.factorMilli + 500) ~/ 1000);
   final Product product;
-  int qty = 1;
+  final ProductUnit? productUnit;
+  int quantityMilli = 1000;
+  int get qty => quantityMilli ~/ 1000;
+  set qty(int value) => quantityMilli = value * 1000;
   int cost;
   final imeis = <String>[];
 
   int get count => product.serialized ? imeis.length : qty;
+  int get totalCents => product.serialized ? imeis.length * cost : (quantityMilli * cost / 1000).round();
 }
 
 /// فاتورة شراء جديدة: المورد، والأصناف مع الكميات وأسعار الشراء، والأجهزة مع أرقام IMEI.
@@ -255,7 +262,7 @@ class _NewPurchaseScreenState extends ConsumerState<NewPurchaseScreen> {
   String? _error;
   String? _idempotencyKey;
 
-  int get _total => _lines.fold(0, (s, l) => s + l.count * l.cost);
+  int get _total => _lines.fold(0, (s, l) => s + l.totalCents);
 
   @override
   void dispose() {
@@ -271,9 +278,31 @@ class _NewPurchaseScreenState extends ConsumerState<NewPurchaseScreen> {
     if (mounted) setState(() => _results = (res['products'] as List).map((j) => Product(j as Map<String, dynamic>)).toList());
   }
 
-  void _add(Product p) {
+  Future<void> _add(Product p) async {
+    ProductUnit? productUnit;
+    if (!p.serialized) {
+      try {
+        final response = await ref.read(sessionProvider).value!.api!.get('/api/products/${p.id}/units');
+        final units = (response['units'] as List).map((j) => ProductUnit(j as Map<String, dynamic>)).toList();
+        if (units.length == 1) {
+          productUnit = units.single;
+        } else if (units.length > 1) {
+          productUnit = await showDialog<ProductUnit>(
+            context: context,
+            builder: (_) => _PurchaseUnitPickerDialog(product: p, units: units),
+          );
+          if (productUnit == null) return;
+        }
+      } catch (e) {
+        if (mounted) showMessage(context, errorText(e), error: true);
+        return;
+      }
+    }
+    if (!mounted) return;
     setState(() {
-      if (!_lines.any((l) => l.product.id == p.id)) _lines.add(_PurchaseLine(p));
+      if (!_lines.any((l) => l.product.id == p.id && l.productUnit?.id == productUnit?.id)) {
+        _lines.add(_PurchaseLine(p, productUnit: productUnit));
+      }
       _results = [];
       _search.clear();
       if (!_paidEdited) _paid.text = moneyInput(_total);
@@ -296,7 +325,8 @@ class _NewPurchaseScreenState extends ConsumerState<NewPurchaseScreen> {
           for (final l in _lines)
             {
               'productId': l.product.id,
-              'qty': l.qty,
+              'quantityMilli': l.quantityMilli,
+              'productUnitId': ?l.productUnit?.id,
               'unitCostCents': l.cost,
               if (l.product.serialized) 'units': [for (final i in l.imeis) {'imei': i}],
             },
@@ -409,6 +439,50 @@ class _NewPurchaseScreenState extends ConsumerState<NewPurchaseScreen> {
       ]),
     );
   }
+}
+
+class _PurchaseUnitPickerDialog extends StatelessWidget {
+  const _PurchaseUnitPickerDialog({required this.product, required this.units});
+  final Product product;
+  final List<ProductUnit> units;
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+        title: Text('اختر وحدة الشراء • ${product.name}'),
+        content: SizedBox(
+          width: 360,
+          child: ListView(
+            shrinkWrap: true,
+            children: [
+              for (final unit in units)
+                ListTile(
+                  title: Text(unit.name),
+                  subtitle: Text('كل وحدة = ${unit.factorMilli / 1000} من وحدة الأساس'),
+                  onTap: () => Navigator.pop(context, unit),
+                ),
+            ],
+          ),
+        ),
+        actions: [TextButton(onPressed: () => Navigator.pop(context), child: const Text('إلغاء'))],
+      );
+}
+
+int? _parsePurchaseQuantityMilli(String raw) {
+  final value = latinDigits(raw.trim()).replaceAll(',', '.');
+  final parts = value.split('.');
+  bool digitsOnly(String text) => text.isNotEmpty && text.codeUnits.every((code) => code >= 48 && code <= 57);
+  if (parts.length > 2 || !digitsOnly(parts.first)) return null;
+  if (parts.length == 2 && (parts[1].length > 3 || !digitsOnly(parts[1]))) return null;
+  final whole = int.tryParse(parts.first);
+  if (whole == null) return null;
+  return whole * 1000 + (parts.length == 1 ? 0 : int.parse(parts[1].padRight(3, '0')));
+}
+
+String _formatPurchaseQuantityMilli(int milli) {
+  final whole = milli ~/ 1000;
+  var fraction = (milli % 1000).toString().padLeft(3, '0');
+  while (fraction.endsWith('0')) { fraction = fraction.substring(0, fraction.length - 1); }
+  return fraction.isEmpty ? whole.toString() : whole.toString() + '.' + fraction;
 }
 
 class _LineEditor extends StatefulWidget {
