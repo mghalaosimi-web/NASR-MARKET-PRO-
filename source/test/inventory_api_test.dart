@@ -276,4 +276,22 @@ void main() {
     expect(disposalEntry['creditCents'], 1600);
   });
 
+  test('purchase receipt recalculates weighted-average base unit cost', () async {
+    final product = (await owner.post('/api/products', {
+      'name': 'متوسط تكلفة',
+      'category': 'مواد غذائية',
+      'costCents': 1000,
+      'priceCents': 2000,
+      'qty': 10,
+    }))['product'] as Map<String, dynamic>;
+    await owner.post('/api/purchases', {
+      'items': [{'productId': product['id'], 'qty': 10, 'unitCostCents': 2000}],
+      'paidCents': 20000,
+      'method': 'cash',
+    });
+    final stored = await owner.get('/api/products', query: {'q': 'متوسط تكلفة'});
+    expect((stored['products'] as List).single['costCents'], 1500);
+    expect((stored['products'] as List).single['qtyMilli'], 20000);
+  });
+
 }
