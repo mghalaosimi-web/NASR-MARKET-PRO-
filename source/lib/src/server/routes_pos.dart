@@ -675,6 +675,8 @@ extension _PosRoutes on AbdulmalikErpServer {
     // المرتجع بيقلل الآجل الأول، والباقي بيرجع للعميل فلوس
     final due = (s['total_cents'] as int) - (s['returned_cents'] as int) - (s['paid_cents'] as int);
     final cashBack = (value - (due > 0 ? due : 0)).clamp(0, value);
+    final returnId = _uuid.v4();
+    final returnedCost = plan.fold<int>(0, (sum, entry) => sum + (entry.$1['cost_cents'] as int) * entry.$2);
 
     db.transaction(() {
       for (final (item, qty) in plan) {
@@ -697,6 +699,20 @@ extension _PosRoutes on AbdulmalikErpServer {
       if (cashBack > 0) {
         _cashMove('sale_refund', -cashBack, method, userId: u.id, refType: 'sale', refId: id, note: 'مرتجع فاتورة #${s['number']}');
       }
+      final journalLines = <Map<String, Object?>>[
+        if (value > 0) {'accountCode': '4300', 'debitCents': value, 'creditCents': 0, 'description': 'مردودات المبيعات'},
+        if (cashBack > 0) {'accountCode': _paymentAccount(method), 'debitCents': 0, 'creditCents': cashBack, 'description': 'المبلغ المعاد للعميل'},
+        if (value > cashBack) {'accountCode': '1400', 'debitCents': 0, 'creditCents': value - cashBack, 'description': 'تخفيض ذمم العميل'},
+        if (returnedCost > 0) {'accountCode': '1300', 'debitCents': returnedCost, 'creditCents': 0, 'description': 'إعادة البضاعة للمخزون'},
+        if (returnedCost > 0) {'accountCode': '5100', 'debitCents': 0, 'creditCents': returnedCost, 'description': 'عكس تكلفة البضاعة المباعة'},
+      ];
+      _postJournal(
+        sourceType: 'sale_return',
+        sourceId: returnId,
+        description: 'مرتجع فاتورة #${s['number']}',
+        lines: journalLines,
+        userId: u.id,
+      );
     });
     _audit(u.id, 'sale.return', 'sale', id, '#${s['number']} ${_money(value)}');
     _broadcast('products');
