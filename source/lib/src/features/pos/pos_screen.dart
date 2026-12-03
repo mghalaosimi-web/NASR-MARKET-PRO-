@@ -376,6 +376,8 @@ class _CartPanel extends ConsumerWidget {
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
                                   Text(l.product.name, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle().semiBold),
+                                  if (l.productUnit != null)
+                                    Text('الوحدة: ${l.productUnit!.name}', style: TextStyle(fontSize: 11, color: scheme.onSurfaceVariant)),
                                   if (l.unit != null)
                                     Text('IMEI ${l.unit!.imei}${l.unit!.details.isNotEmpty ? ' • ${l.unit!.details}' : ''}', style: TextStyle(fontSize: 11, color: scheme.onSurfaceVariant)),
                                   InkWell(
