@@ -441,4 +441,52 @@ void main() {
     expect((destinationStock['items'] as List).single['quantityMilli'], 2000);
   });
 
+  test('inventory count approval posts exact stock difference and balanced journal', () async {
+    final product = (await owner.post('/api/products', {
+      'name': 'جرد المستودع',
+      'category': 'مواد غذائية',
+      'costCents': 400,
+      'priceCents': 700,
+      'qty': 10,
+    }))['product'] as Map<String, dynamic>;
+    final created = await owner.post('/api/inventory/counts', {
+      'warehouseId': 'default-warehouse',
+      'note': 'جرد نهاية اليوم',
+    });
+    final countId = created['count']['id'] as String;
+    await owner.post('/api/inventory/counts/$countId/items', {
+      'items': [{'productId': product['id'], 'actualQtyMilli': 8500}],
+    });
+    final approved = await owner.post('/api/inventory/counts/$countId/approve', {});
+    expect(approved['count']['negativeAdjustmentCents'], 600);
+    final stored = await owner.get('/api/products', query: {'q': 'جرد المستودع'});
+    expect((stored['products'] as List).single['qtyMilli'], 8500);
+    final journal = await owner.get('/api/accounting/journal');
+    final countEntry = (journal['entries'] as List).singleWhere((e) => e['sourceType'] == 'inventory_count');
+    expect(countEntry['debitCents'], 600);
+    expect(countEntry['creditCents'], 600);
+  });
+
+  test('inventory count approval rejects stale snapshot after stock movement', () async {
+    final product = (await owner.post('/api/products', {
+      'name': 'جرد متغير',
+      'category': 'مواد غذائية',
+      'costCents': 400,
+      'priceCents': 700,
+      'qty': 5,
+    }))['product'] as Map<String, dynamic>;
+    final created = await owner.post('/api/inventory/counts', {'warehouseId': 'default-warehouse'});
+    final countId = created['count']['id'] as String;
+    await owner.post('/api/products/${product['id']}/adjust', {'qtyChange': -1, 'reason': 'other'});
+    await owner.post('/api/inventory/counts/$countId/items', {
+      'items': [{'productId': product['id'], 'actualQtyMilli': 4000}],
+    });
+    try {
+      await owner.post('/api/inventory/counts/$countId/approve', {});
+      fail('A count based on stale stock must not be approved');
+    } on ApiException catch (e) {
+      expect(e.status, 409);
+    }
+  });
+
 }
