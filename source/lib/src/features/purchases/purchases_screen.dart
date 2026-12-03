@@ -235,6 +235,9 @@ class _PurchaseLine {
   int get qty => quantityMilli ~/ 1000;
   set qty(int value) => quantityMilli = value * 1000;
   int cost;
+  String? batchNumber;
+  String? manufactureDate;
+  String? expiryDate;
   final imeis = <String>[];
 
   int get count => product.serialized ? imeis.length : qty;
@@ -328,6 +331,9 @@ class _NewPurchaseScreenState extends ConsumerState<NewPurchaseScreen> {
               'quantityMilli': l.quantityMilli,
               'productUnitId': ?l.productUnit?.id,
               'unitCostCents': l.cost,
+              if (l.batchNumber?.trim().isNotEmpty == true) 'batchNumber': l.batchNumber!.trim(),
+              if (l.manufactureDate?.trim().isNotEmpty == true) 'manufactureDate': l.manufactureDate!.trim(),
+              if (l.expiryDate?.trim().isNotEmpty == true) 'expiryDate': l.expiryDate!.trim(),
               if (l.product.serialized) 'units': [for (final i in l.imeis) {'imei': i}],
             },
         ],
@@ -499,12 +505,18 @@ class _LineEditorState extends State<_LineEditor> {
   late final _cost = TextEditingController(text: moneyInput(widget.line.cost));
   late final _qty = TextEditingController(text: _formatPurchaseQuantityMilli(widget.line.quantityMilli));
   final _imei = TextEditingController();
+  final _batch = TextEditingController(text: widget.line.batchNumber);
+  final _manufacture = TextEditingController(text: widget.line.manufactureDate);
+  final _expiry = TextEditingController(text: widget.line.expiryDate);
 
   @override
   void dispose() {
     _cost.dispose();
     _qty.dispose();
     _imei.dispose();
+    _batch.dispose();
+    _manufacture.dispose();
+    _expiry.dispose();
     super.dispose();
   }
 
@@ -556,6 +568,32 @@ class _LineEditorState extends State<_LineEditor> {
               ),
             ),
           ]),
+          if (!l.product.serialized) ...[
+            const SizedBox(height: 8),
+            TextField(
+              controller: _batch,
+              decoration: const InputDecoration(labelText: 'رقم التشغيلة (اختياري)'),
+              onChanged: (v) => l.batchNumber = v,
+            ),
+            const SizedBox(height: 8),
+            Row(children: [
+              Expanded(
+                child: TextField(
+                  controller: _manufacture,
+                  decoration: const InputDecoration(labelText: 'تاريخ الإنتاج YYYY-MM-DD'),
+                  onChanged: (v) => l.manufactureDate = v,
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: TextField(
+                  controller: _expiry,
+                  decoration: const InputDecoration(labelText: 'تاريخ الانتهاء YYYY-MM-DD'),
+                  onChanged: (v) => l.expiryDate = v,
+                ),
+              ),
+            ]),
+          ],
           if (l.product.serialized) ...[
             const SizedBox(height: 8),
             TextField(
