@@ -4,6 +4,15 @@ import 'package:abdulmalik_erp/src/core/api_client.dart';
 import 'package:abdulmalik_erp/src/server/api_server.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+Future<void> expectApiError(Future<dynamic> action, int status) async {
+  try {
+    await action;
+    fail('Expected API status $status');
+  } on ApiException catch (error) {
+    expect(error.status, status);
+  }
+}
+
 void main() {
   late Directory dir;
   late AbdulmalikErpServer server;
