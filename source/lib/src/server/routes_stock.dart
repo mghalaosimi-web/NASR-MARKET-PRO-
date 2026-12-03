@@ -281,21 +281,25 @@ extension _StockRoutes on AbdulmalikErpServer {
       for (final line in plan) {
         final p = line.product;
         db.execute(
-          'INSERT INTO purchase_items(id, purchase_id, product_id, name, qty, qty_milli, unit_cost_cents) VALUES(?, ?, ?, ?, ?, ?, ?)',
-          [_uuid.v4(), id, p['id'], p['name'], line.qty, line.qty * 1000, line.cost],
+          'INSERT INTO purchase_items(id, purchase_id, product_id, name, qty, qty_milli, base_qty_milli, base_unit_cost_cents, unit_cost_cents, product_unit_id) '
+          'VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+          [
+            _uuid.v4(), id, p['id'], p['name'], line.qty, line.qtyMilli, line.baseQtyMilli,
+            line.baseCost, line.cost, line.productUnitId,
+          ],
         );
         for (final unit in line.units) {
           _insertUnit(p, unit, cost: line.cost, source: 'supplier', purchaseId: id, supplierId: supplierId, userId: u.id);
         }
-        _moveStock(p['id'] as String, line.qty, 'purchase', refType: 'purchase', refId: id, userId: u.id, note: 'فاتورة شراء رقم $number');
+        _moveStockMilli(p['id'] as String, line.baseQtyMilli, 'purchase', refType: 'purchase', refId: id, userId: u.id, note: 'فاتورة شراء رقم $number');
         if (updateCost) {
           final current = db.selectOne('SELECT qty_milli, cost_cents FROM products WHERE id = ?', [p['id']])!;
           final totalQtyMilli = (current['qty_milli'] as int?) ?? 0;
-          final incomingQtyMilli = line.qty * 1000;
+          final incomingQtyMilli = line.baseQtyMilli;
           final oldQtyMilli = (totalQtyMilli - incomingQtyMilli).clamp(0, totalQtyMilli).toInt();
           final oldValue = oldQtyMilli * (current['cost_cents'] as int);
-          final incomingValue = incomingQtyMilli * line.cost;
-          final weightedAverageCost = totalQtyMilli <= 0 ? line.cost : ((oldValue + incomingValue + totalQtyMilli ~/ 2) ~/ totalQtyMilli);
+          final incomingValue = incomingQtyMilli * line.baseCost;
+          final weightedAverageCost = totalQtyMilli <= 0 ? line.baseCost : ((oldValue + incomingValue + totalQtyMilli ~/ 2) ~/ totalQtyMilli);
           db.execute('UPDATE products SET cost_cents = ?, updated_at = ? WHERE id = ?', [weightedAverageCost, nowIso(), p['id']]);
         }
       }
@@ -324,8 +328,11 @@ extension _StockRoutes on AbdulmalikErpServer {
         'items': [
           for (final line in plan) {
             'productId': line.product['id'],
-            'quantity': line.qty,
+            'quantityMilli': line.qtyMilli,
+            'baseQuantityMilli': line.baseQtyMilli,
+            'productUnitId': line.productUnitId,
             'unitCostCents': line.cost,
+            'baseUnitCostCents': line.baseCost,
           },
         ],
       });
