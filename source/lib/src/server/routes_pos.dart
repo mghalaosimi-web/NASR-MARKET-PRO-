@@ -706,17 +706,27 @@ extension _PosRoutes on AbdulmalikErpServer {
     final method = PaymentMethod.parse(body['method'] as String?);
 
     var value = 0;
-    final plan = <(Map<String, Object?>, int)>[];
+    final plan = <({Map<String, Object?> item, int qtyMilli, int baseQtyMilli})>[];
     for (final w in wanted) {
       if (w is! Map) continue;
       final item = db.selectOne('SELECT * FROM sale_items WHERE id = ? AND sale_id = ?', [w['saleItemId'], id]);
       if (item == null) throw ApiError(400, 'الصنف غير مدرج في هذه الفاتورة');
-      final qty = w['qty'] is int ? w['qty'] as int : 0;
-      final left = (item['qty'] as int) - (item['returned_qty'] as int);
-      if (qty <= 0) continue;
-      if (qty > left) throw ApiError(400, 'لا يمكن إرجاع كمية تتجاوز $left من "${item['name']}"');
-      plan.add((item, qty));
-      value += qty * (item['unit_price_cents'] as int);
+      final qtyMilli = w['quantityMilli'] is int
+          ? w['quantityMilli'] as int
+          : (w['qty'] is int ? (w['qty'] as int) * 1000 : 0);
+      final soldQtyMilli = (item['qty_milli'] as int?) ?? ((item['qty'] as int) * 1000);
+      final returnedQtyMilli = (item['returned_qty_milli'] as int?) ?? ((item['returned_qty'] as int) * 1000);
+      final leftMilli = soldQtyMilli - returnedQtyMilli;
+      if (qtyMilli <= 0) continue;
+      if (qtyMilli > leftMilli) {
+        throw ApiError(400, 'لا يمكن إرجاع كمية تتجاوز الكمية المباعة من "${item['name']}"');
+      }
+      final soldBaseQtyMilli = (item['base_qty_milli'] as int?) ?? soldQtyMilli;
+      final convertedBase = qtyMilli * soldBaseQtyMilli;
+      if (convertedBase % soldQtyMilli != 0) throw ApiError(400, 'كمية المرتجع لا تتوافق مع دقة وحدة البيع');
+      final baseQtyMilli = convertedBase ~/ soldQtyMilli;
+      plan.add((item: item, qtyMilli: qtyMilli, baseQtyMilli: baseQtyMilli));
+      value += ((qtyMilli * (item['unit_price_cents'] as int)) / 1000).round();
     }
     if (plan.isEmpty) throw ApiError(400, 'يُرجى تحديد الأصناف المراد إرجاعها');
     // الخصم بيتوزع على الأصناف بالنسبة، فالمرتجع بيتحسب بعد الخصم
@@ -727,19 +737,25 @@ extension _PosRoutes on AbdulmalikErpServer {
     final due = (s['total_cents'] as int) - (s['returned_cents'] as int) - (s['paid_cents'] as int);
     final cashBack = (value - (due > 0 ? due : 0)).clamp(0, value);
     final returnId = _uuid.v4();
-    final returnedCost = plan.fold<int>(0, (sum, entry) => sum + (entry.$1['cost_cents'] as int) * entry.$2);
+    final returnedCost = plan.fold<int>(0, (sum, entry) =>
+        sum + ((entry.item['cost_cents'] as int) * entry.baseQtyMilli / 1000).round());
 
     db.transaction(() {
-      for (final (item, qty) in plan) {
+      for (final entry in plan) {
+        final item = entry.item;
+        final qtyMilli = entry.qtyMilli;
+        final baseQtyMilli = entry.baseQtyMilli;
         final originalBatchAllocations = item['batch_allocations'] as String? ?? '[]';
         final hasBatchAllocations = (jsonDecode(originalBatchAllocations) as List).isNotEmpty;
-        final returnedBatchAllocations = _restoreProductBatches(item, qty);
+        final returnedBatchAllocations = _restoreProductBatches(item, baseQtyMilli);
         db.execute(
-          'UPDATE sale_items SET returned_qty = returned_qty + ?, returned_qty_milli = returned_qty_milli + ?, returned_batch_allocations = ? WHERE id = ?',
-          [qty, qty * 1000, returnedBatchAllocations, item['id']],
+          'UPDATE sale_items SET returned_qty = (returned_qty_milli + ?) / 1000, '
+          'returned_qty_milli = returned_qty_milli + ?, returned_base_qty_milli = returned_base_qty_milli + ?, '
+          'returned_batch_allocations = ? WHERE id = ?',
+          [qtyMilli, qtyMilli, baseQtyMilli, returnedBatchAllocations, item['id']],
         );
         if (item['product_id'] != null) {
-          _moveStock(item['product_id'] as String, qty, 'return', refType: 'sale', refId: id, userId: u.id, updateWarehouseStock: !hasBatchAllocations);
+          _moveStockMilli(item['product_id'] as String, baseQtyMilli, 'return', refType: 'sale', refId: id, userId: u.id, updateWarehouseStock: !hasBatchAllocations);
         }
         if (item['unit_id'] != null) {
           db.execute("UPDATE units SET status = 'in_stock', sale_id = NULL, sold_at = NULL, updated_at = ? WHERE id = ?", [nowIso(), item['unit_id']]);
