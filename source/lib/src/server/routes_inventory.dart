@@ -130,6 +130,13 @@ extension _InventoryRoutes on AbdulmalikErpServer {
         final product = db.selectOne('SELECT id, qty_milli, name FROM products WHERE id = ? AND active = 1', [item.productId]);
         if (product == null) throw ApiError(404, 'أحد أصناف التحويل غير موجود');
         final globalQty = product['qty_milli'] as int;
+        final sourceBalanceAtStart = db.selectOne(
+          'SELECT qty_milli FROM warehouse_stock WHERE warehouse_id = ? AND product_id = ?',
+          [fromId, item.productId],
+        );
+        if (sourceBalanceAtStart == null || (sourceBalanceAtStart['qty_milli'] as int) < item.quantityMilli) {
+          throw ApiError(409, 'رصيد المستودع المصدر لا يكفي للصنف ${product['name']}');
+        }
         final batchCount = db.selectOne('SELECT COUNT(*) AS n FROM product_batches WHERE product_id = ?', [item.productId])!['n'] as int;
         var remaining = item.quantityMilli;
         if (batchCount > 0) {
@@ -159,8 +166,10 @@ extension _InventoryRoutes on AbdulmalikErpServer {
                 [destinationBatchId, item.productId, toId, source['batch_number'], source['manufacture_date'], source['expiry_date'], take, take, source['cost_cents'], transferId, u.id, now, now],
               );
             } else {
-              if (destination['expiry_date'] != source['expiry_date'] || destination['cost_cents'] != source['cost_cents']) {
-                throw ApiError(409, 'بيانات التشغيلة في المستودع الوجهة لا تطابق بيانات المصدر');
+              if (destination['status'] != 'active' ||
+                  destination['expiry_date'] != source['expiry_date'] ||
+                  destination['cost_cents'] != source['cost_cents']) {
+                throw ApiError(409, 'دفعة الوجهة موقوفة أو بياناتها لا تطابق بيانات دفعة المصدر');
               }
               destinationBatchId = destination['id'] as String;
               db.execute(
