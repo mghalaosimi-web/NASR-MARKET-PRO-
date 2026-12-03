@@ -120,6 +120,7 @@ extension _StockRoutes on AbdulmalikErpServer {
         ],
         userId: u.id,
       );
+      _recordOutbox('supplier.payment', paymentId, {'supplierId': id, 'amountCents': amount, 'method': method.name});
     });
     _audit(u.id, 'supplier.payment', 'supplier', id, '${s['name']}: ${_money(amount)}');
     _broadcast('suppliers');
