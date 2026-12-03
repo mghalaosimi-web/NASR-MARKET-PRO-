@@ -548,11 +548,13 @@ extension _PosRoutes on AbdulmalikErpServer {
       final journalLines = <Map<String, Object?>>[
         if (paid > 0) {'accountCode': '1100', 'debitCents': paid, 'creditCents': 0, 'description': 'المقبوض من فاتورة البيع'},
         if (total > paid) {'accountCode': '1400', 'debitCents': total - paid, 'creditCents': 0, 'description': 'ذمم العميل'},
-        {'accountCode': '4100', 'debitCents': 0, 'creditCents': total, 'description': 'إيراد المبيعات'},
+        if (total > 0) {'accountCode': '4100', 'debitCents': 0, 'creditCents': total, 'description': 'إيراد المبيعات'},
         if (costOfGoods > 0) {'accountCode': '5100', 'debitCents': costOfGoods, 'creditCents': 0, 'description': 'تكلفة البضاعة المباعة'},
         if (costOfGoods > 0) {'accountCode': '1300', 'debitCents': 0, 'creditCents': costOfGoods, 'description': 'تخفيض المخزون'},
       ];
-      _postJournal(sourceType: 'sale', sourceId: id, description: 'بيع رقم $number', lines: journalLines, userId: u.id);
+      if (journalLines.isNotEmpty) {
+        _postJournal(sourceType: 'sale', sourceId: id, description: 'بيع رقم $number', lines: journalLines, userId: u.id);
+      }
       return number;
     });
     _audit(u.id, 'sale.create', 'sale', id, '#$number ${_money(total)}${paid < total ? ' (آجل ${_money(total - paid)})' : ''}');
@@ -706,7 +708,7 @@ extension _PosRoutes on AbdulmalikErpServer {
         if (returnedCost > 0) {'accountCode': '1300', 'debitCents': returnedCost, 'creditCents': 0, 'description': 'إعادة البضاعة للمخزون'},
         if (returnedCost > 0) {'accountCode': '5100', 'debitCents': 0, 'creditCents': returnedCost, 'description': 'عكس تكلفة البضاعة المباعة'},
       ];
-      _postJournal(
+      if (journalLines.isNotEmpty) _postJournal(
         sourceType: 'sale_return',
         sourceId: returnId,
         description: 'مرتجع فاتورة #${s['number']}',
