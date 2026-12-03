@@ -518,4 +518,43 @@ void main() {
     expect(returnEntry['debitCents'], returnEntry['creditCents']);
   });
 
+  test('product and packaging barcodes are unique across both tables', () async {
+    final first = await owner.post('/api/products', {
+      'name': 'باركود رئيسي',
+      'barcode': 'BARCODE-CROSS-001',
+      'priceCents': 1000,
+      'costCents': 500,
+    });
+    final second = await createProduct('صنف بوحدة');
+    try {
+      await owner.post('/api/products/${second['product']['id']}/units', {
+        'name': 'باكت',
+        'dimension': 'count',
+        'factorMilli': 6000,
+        'barcode': 'BARCODE-CROSS-001',
+      });
+      fail('A package unit must not reuse a product barcode');
+    } on ApiException catch (e) {
+      expect(e.status, 409);
+    }
+
+    await owner.post('/api/products/${second['product']['id']}/units', {
+      'name': 'باكت',
+      'dimension': 'count',
+      'factorMilli': 6000,
+      'barcode': 'BARCODE-CROSS-002',
+    });
+    try {
+      await owner.post('/api/products', {
+        'name': 'تكرار باركود وحدة',
+        'barcode': 'BARCODE-CROSS-002',
+        'priceCents': 1000,
+        'costCents': 500,
+      });
+      fail('A product must not reuse a package barcode');
+    } on ApiException catch (e) {
+      expect(e.status, 409);
+    }
+  });
+
 }
