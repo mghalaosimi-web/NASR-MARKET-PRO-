@@ -136,6 +136,15 @@ void main() {
     final cash = await cashier.get('/api/cash/current');
     expect(cash['session']['byMethod']['cash'], 50000);
     expect(cash['session']['expectedCashCents'], 50000);
+
+    final journal = await owner.get('/api/accounting/journal');
+    expect((journal['entries'] as List).length, 1);
+    final entry = (journal['entries'] as List).single as Map<String, dynamic>;
+    expect(entry['sourceType'], 'sale');
+    expect(entry['debitCents'], entry['creditCents']);
+    final detail = await owner.get('/api/accounting/journal/${entry['id']}');
+    final accountCodes = (detail['lines'] as List).map((line) => line['accountCode']).toSet();
+    expect(accountCodes, containsAll(['1100', '4100', '5100', '1300']));
   });
 
   test('credit sale requires a customer and shows in their balance; collecting reduces it', () async {
