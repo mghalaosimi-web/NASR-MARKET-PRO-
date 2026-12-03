@@ -5,6 +5,9 @@ part of 'api_server.dart';
 extension _InventoryRoutes on AbdulmalikErpServer {
   void _registerInventoryRoutes(Router r) {
     r.get('/api/warehouses', _authed(_listWarehouses));
+    r.get('/api/warehouses/<id>/stock', _authed(_warehouseStock));
+    r.get('/api/inventory/transfers', _authed(_listTransfers, only: {'owner'}));
+    r.post('/api/inventory/transfers', _authed(_createTransfer, only: {'owner', 'reception'}));
     r.post('/api/warehouses', _authed(_createWarehouse, only: {'owner'}));
     r.get('/api/products/<id>/units', _authed(_listProductUnits));
     r.post('/api/products/<id>/units', _authed(_createProductUnit, only: {'owner'}));
@@ -48,6 +51,191 @@ extension _InventoryRoutes on AbdulmalikErpServer {
     }
     _audit(u.id, 'warehouse.create', 'warehouse', id, '$name ($code)');
     return {'warehouse': _warehouseJson(db.selectOne('SELECT * FROM warehouses WHERE id = ?', [id])!)};
+  }
+
+  Object? _warehouseStock(Request req, AuthUser u) {
+    final warehouseId = req.params['id']!;
+    if (db.selectOne('SELECT id FROM warehouses WHERE id = ?', [warehouseId]) == null) {
+      throw ApiError(404, 'المستودع غير موجود');
+    }
+    final rows = db.select(
+      'SELECT ws.product_id, ws.qty_milli, p.name, p.barcode, p.cost_cents, p.price_cents '
+      'FROM warehouse_stock ws JOIN products p ON p.id = ws.product_id '
+      'WHERE ws.warehouse_id = ? ORDER BY p.name',
+      [warehouseId],
+    );
+    return {
+      'warehouseId': warehouseId,
+      'items': rows.map((row) => {
+        'productId': row['product_id'],
+        'name': row['name'],
+        'barcode': row['barcode'],
+        'quantityMilli': row['qty_milli'],
+        'costValueCents': (((row['qty_milli'] as int) * (row['cost_cents'] as int)) / 1000).round(),
+        'priceCents': row['price_cents'],
+      }).toList(),
+    };
+  }
+
+  Object? _listTransfers(Request req, AuthUser u) {
+    final rows = db.select(
+      'SELECT t.*, f.name AS from_name, d.name AS to_name, COUNT(i.id) AS line_count '
+      'FROM inventory_transfers t JOIN warehouses f ON f.id = t.from_warehouse_id '
+      'JOIN warehouses d ON d.id = t.to_warehouse_id LEFT JOIN inventory_transfer_items i ON i.transfer_id = t.id '
+      'GROUP BY t.id ORDER BY t.transfer_no DESC LIMIT 100',
+    );
+    return {'transfers': rows.map((row) => {
+      'id': row['id'],
+      'number': row['transfer_no'],
+      'fromWarehouseId': row['from_warehouse_id'],
+      'fromWarehouseName': row['from_name'],
+      'toWarehouseId': row['to_warehouse_id'],
+      'toWarehouseName': row['to_name'],
+      'status': row['status'],
+      'note': row['note'],
+      'lineCount': row['line_count'],
+      'createdAt': row['created_at'],
+    }).toList()};
+  }
+
+  Future<Object?> _createTransfer(Request req, AuthUser u) async {
+    final body = await _body(req);
+    final fromId = body['fromWarehouseId'] as String?;
+    final toId = body['toWarehouseId'] as String?;
+    if (fromId == null || toId == null || fromId == toId) throw ApiError(400, 'اختر مستودعين مختلفين للتحويل');
+    for (final id in [fromId, toId]) {
+      if (db.selectOne('SELECT id FROM warehouses WHERE id = ? AND active = 1', [id]) == null) {
+        throw ApiError(400, 'أحد المستودعين غير موجود أو موقوف');
+      }
+    }
+    final rawItems = body['items'];
+    if (rawItems is! List || rawItems.isEmpty) throw ApiError(400, 'أضف صنفاً واحداً على الأقل للتحويل');
+    final items = <({String productId, int quantityMilli})>[];
+    for (final raw in rawItems) {
+      if (raw is! Map || raw['productId'] is! String || raw['quantityMilli'] is! int || (raw['quantityMilli'] as int) <= 0) {
+        throw ApiError(400, 'بيانات أحد أصناف التحويل غير صحيحة');
+      }
+      items.add((productId: raw['productId'] as String, quantityMilli: raw['quantityMilli'] as int));
+    }
+    final transferId = _uuid.v4();
+    final now = nowIso();
+    final transferNo = db.transaction(() {
+      final number = (db.selectOne('SELECT COALESCE(MAX(transfer_no), 0) + 1 AS n FROM inventory_transfers')!['n'] as int);
+      db.execute(
+        'INSERT INTO inventory_transfers(id, transfer_no, from_warehouse_id, to_warehouse_id, status, note, user_id, created_at) '
+        "VALUES(?, ?, ?, ?, 'posted', ?, ?, ?)",
+        [transferId, number, fromId, toId, _optionalText(body, 'note'), u.id, now],
+      );
+      for (final item in items) {
+        final product = db.selectOne('SELECT id, qty_milli, name FROM products WHERE id = ? AND active = 1', [item.productId]);
+        if (product == null) throw ApiError(404, 'أحد أصناف التحويل غير موجود');
+        final globalQty = product['qty_milli'] as int;
+        final batchCount = db.selectOne('SELECT COUNT(*) AS n FROM product_batches WHERE product_id = ?', [item.productId])!['n'] as int;
+        var remaining = item.quantityMilli;
+        if (batchCount > 0) {
+          final today = DateTime.now().toIso8601String().substring(0, 10);
+          final batches = db.select(
+            "SELECT * FROM product_batches WHERE product_id = ? AND warehouse_id = ? AND status = 'active' AND qty_milli > 0 "
+            'AND (expiry_date IS NULL OR expiry_date >= ?) '
+            'ORDER BY CASE WHEN expiry_date IS NULL THEN 1 ELSE 0 END, expiry_date, created_at, id',
+            [item.productId, fromId, today],
+          );
+          final available = batches.fold<int>(0, (sum, batch) => sum + (batch['qty_milli'] as int));
+          if (available < remaining) throw ApiError(409, 'رصيد الدفعات السارية في المستودع المصدر لا يكفي للصنف ${product['name']}');
+          for (final source in batches) {
+            if (remaining == 0) break;
+            final sourceQty = source['qty_milli'] as int;
+            final take = sourceQty < remaining ? sourceQty : remaining;
+            final destination = db.selectOne(
+              'SELECT * FROM product_batches WHERE product_id = ? AND warehouse_id = ? AND batch_number = ?',
+              [item.productId, toId, source['batch_number']],
+            );
+            String destinationBatchId;
+            if (destination == null) {
+              destinationBatchId = _uuid.v4();
+              db.execute(
+                'INSERT INTO product_batches(id, product_id, warehouse_id, batch_number, manufacture_date, expiry_date, received_qty_milli, qty_milli, cost_cents, status, source_type, source_id, created_by, created_at, updated_at) '
+                "VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', 'transfer', ?, ?, ?, ?)",
+                [destinationBatchId, item.productId, toId, source['batch_number'], source['manufacture_date'], source['expiry_date'], take, take, source['cost_cents'], transferId, u.id, now, now],
+              );
+            } else {
+              if (destination['expiry_date'] != source['expiry_date'] || destination['cost_cents'] != source['cost_cents']) {
+                throw ApiError(409, 'بيانات التشغيلة في المستودع الوجهة لا تطابق بيانات المصدر');
+              }
+              destinationBatchId = destination['id'] as String;
+              db.execute(
+                "UPDATE product_batches SET qty_milli = qty_milli + ?, received_qty_milli = received_qty_milli + ?, status = 'active', updated_at = ? WHERE id = ?",
+                [take, take, now, destinationBatchId],
+              );
+            }
+            final sourceRemaining = sourceQty - take;
+            db.execute(
+              'UPDATE product_batches SET qty_milli = ?, status = ?, updated_at = ? WHERE id = ?',
+              [sourceRemaining, sourceRemaining == 0 ? 'closed' : 'active', now, source['id']],
+            );
+            db.execute(
+              'INSERT INTO inventory_transfer_items(id, transfer_id, product_id, source_batch_id, destination_batch_id, quantity_milli) VALUES(?, ?, ?, ?, ?, ?)',
+              [_uuid.v4(), transferId, item.productId, source['id'], destinationBatchId, take],
+            );
+            remaining -= take;
+          }
+        } else {
+          final sourceBalance = db.selectOne(
+            'SELECT qty_milli FROM warehouse_stock WHERE warehouse_id = ? AND product_id = ?',
+            [fromId, item.productId],
+          );
+          if (sourceBalance == null || (sourceBalance['qty_milli'] as int) < remaining) {
+            throw ApiError(409, 'رصيد المستودع المصدر لا يكفي للصنف ${product['name']}');
+          }
+          db.execute(
+            'UPDATE warehouse_stock SET qty_milli = qty_milli - ?, updated_at = ? WHERE warehouse_id = ? AND product_id = ?',
+            [remaining, now, fromId, item.productId],
+          );
+          db.execute(
+            'INSERT INTO warehouse_stock(warehouse_id, product_id, qty_milli, updated_at) VALUES(?, ?, ?, ?) '
+            'ON CONFLICT(warehouse_id, product_id) DO UPDATE SET qty_milli = warehouse_stock.qty_milli + excluded.qty_milli, updated_at = excluded.updated_at',
+            [toId, item.productId, remaining, now],
+          );
+          db.execute(
+            'INSERT INTO inventory_transfer_items(id, transfer_id, product_id, quantity_milli) VALUES(?, ?, ?, ?)',
+            [_uuid.v4(), transferId, item.productId, remaining],
+          );
+        }
+        if (batchCount > 0) {
+          db.execute(
+            'UPDATE warehouse_stock SET qty_milli = qty_milli - ?, updated_at = ? WHERE warehouse_id = ? AND product_id = ?',
+            [item.quantityMilli, now, fromId, item.productId],
+          );
+          db.execute(
+            'INSERT INTO warehouse_stock(warehouse_id, product_id, qty_milli, updated_at) VALUES(?, ?, ?, ?) '
+            'ON CONFLICT(warehouse_id, product_id) DO UPDATE SET qty_milli = warehouse_stock.qty_milli + excluded.qty_milli, updated_at = excluded.updated_at',
+            [toId, item.productId, item.quantityMilli, now],
+          );
+        }
+        final fromAfter = db.selectOne('SELECT qty_milli FROM warehouse_stock WHERE warehouse_id = ? AND product_id = ?', [fromId, item.productId])?['qty_milli'] as int? ?? 0;
+        final toAfter = db.selectOne('SELECT qty_milli FROM warehouse_stock WHERE warehouse_id = ? AND product_id = ?', [toId, item.productId])?['qty_milli'] as int? ?? 0;
+        db.execute(
+          'INSERT INTO stock_moves(product_id, qty_change, qty_after, qty_change_milli, qty_after_milli, warehouse_id, reason, ref_type, ref_id, note, user_id, created_at) '
+          'VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+          [item.productId, -(item.quantityMilli ~/ 1000), globalQty ~/ 1000, -item.quantityMilli, globalQty, fromId, 'transfer_out', 'transfer', transferId, _optionalText(body, 'note'), u.id, now],
+        );
+        db.execute(
+          'INSERT INTO stock_moves(product_id, qty_change, qty_after, qty_change_milli, qty_after_milli, warehouse_id, reason, ref_type, ref_id, note, user_id, created_at) '
+          'VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+          [item.productId, item.quantityMilli ~/ 1000, globalQty ~/ 1000, item.quantityMilli, globalQty, toId, 'transfer_in', 'transfer', transferId, _optionalText(body, 'note'), u.id, now],
+        );
+      }
+      _recordOutbox('inventory.transfer.created', transferId, {
+        'fromWarehouseId': fromId,
+        'toWarehouseId': toId,
+        'items': [for (final item in items) {'productId': item.productId, 'quantityMilli': item.quantityMilli}],
+      });
+      return number;
+    });
+    _audit(u.id, 'inventory.transfer', 'inventory_transfer', transferId, 'تحويل رقم $transferNo');
+    _broadcast('stock');
+    _broadcast('products');
+    return {'transfer': {'id': transferId, 'number': transferNo, 'fromWarehouseId': fromId, 'toWarehouseId': toId, 'status': 'posted'}};
   }
 
   Map<String, Object?> _productUnitJson(Map<String, Object?> row) => {
