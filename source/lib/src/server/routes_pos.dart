@@ -674,7 +674,20 @@ extension _PosRoutes on AbdulmalikErpServer {
           userId: u.id,
           note: serializedUnit == null ? null : 'IMEI ${serializedUnit['imei']}',
           updateWarehouseStock: batchAllocations.isEmpty,
+          recordLedger: batchAllocations.isEmpty,
         );
+        if (batchAllocations.isNotEmpty) {
+          var runningGlobal = db.selectOne('SELECT qty_milli FROM products WHERE id = ?', [p['id']])!['qty_milli'] as int + baseQtyMilli;
+          for (final allocation in batchAllocations) {
+            final allocated = allocation['quantityMilli'] as int;
+            runningGlobal -= allocated;
+            db.execute(
+              'INSERT INTO stock_moves(product_id, qty_change, qty_after, qty_change_milli, qty_after_milli, warehouse_id, batch_id, reason, ref_type, ref_id, note, user_id, created_at) '
+              'VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+              [p['id'], -(allocated ~/ 1000), runningGlobal ~/ 1000, -allocated, runningGlobal, allocation['warehouseId'], allocation['batchId'], 'sale', 'sale', id, 'صرف FEFO', u.id, now],
+            );
+          }
+        }
       }
       if (lines.any((l) => l['serializedUnit'] != null)) _broadcast('units');
       for (final (method, amount) in payments) {
@@ -872,7 +885,29 @@ extension _PosRoutes on AbdulmalikErpServer {
           [qtyMilli, qtyMilli, baseQtyMilli, returnedBatchAllocations, item['id']],
         );
         if (item['product_id'] != null) {
-          _moveStockMilli(item['product_id'] as String, baseQtyMilli, 'return', refType: 'sale', refId: id, userId: u.id, updateWarehouseStock: !hasBatchAllocations);
+          _moveStockMilli(
+            item['product_id'] as String,
+            baseQtyMilli,
+            'return',
+            refType: 'sale',
+            refId: id,
+            userId: u.id,
+            updateWarehouseStock: !hasBatchAllocations,
+            recordLedger: !hasBatchAllocations,
+          );
+          if (hasBatchAllocations) {
+            final allocations = (jsonDecode(returnedBatchAllocations) as List).whereType<Map>().toList();
+            var runningGlobal = (db.selectOne('SELECT qty_milli FROM products WHERE id = ?', [item['product_id']])!['qty_milli'] as int) - baseQtyMilli;
+            for (final allocation in allocations) {
+              final allocated = allocation['quantityMilli'] as int;
+              runningGlobal += allocated;
+              db.execute(
+                'INSERT INTO stock_moves(product_id, qty_change, qty_after, qty_change_milli, qty_after_milli, warehouse_id, batch_id, reason, ref_type, ref_id, note, user_id, created_at) '
+                'VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+                [item['product_id'], allocated ~/ 1000, runningGlobal ~/ 1000, allocated, runningGlobal, allocation['warehouseId'], allocation['batchId'], 'return', 'sale', id, 'إرجاع إلى الدفعة الأصلية', u.id, nowIso()],
+              );
+            }
+          }
         }
         if (item['unit_id'] != null) {
           db.execute("UPDATE units SET status = 'in_stock', sale_id = NULL, sold_at = NULL, updated_at = ? WHERE id = ?", [nowIso(), item['unit_id']]);
