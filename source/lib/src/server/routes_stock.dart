@@ -240,7 +240,7 @@ extension _StockRoutes on AbdulmalikErpServer {
           description: 'شراء رقم $number',
           lines: [
             {'accountCode': '1300', 'debitCents': total, 'creditCents': 0, 'description': 'إضافة المخزون من فاتورة الشراء'},
-            if (paid > 0) {'accountCode': '1100', 'debitCents': 0, 'creditCents': paid, 'description': 'المدفوع نقداً للمورد'},
+            if (paid > 0) {'accountCode': _paymentAccount(method), 'debitCents': 0, 'creditCents': paid, 'description': 'المدفوع للمورد'},
             if (total > paid) {'accountCode': '2100', 'debitCents': 0, 'creditCents': total - paid, 'description': 'رصيد المورد المستحق'},
           ],
           userId: u.id,
