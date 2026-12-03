@@ -573,9 +573,9 @@ class _PaymentDialogState extends ConsumerState<_PaymentDialog> {
           for (final l in cart.lines) {
             'productId': l.product.id,
             'quantityMilli': l.quantityMilli,
-            'productUnitId': ?l.productUnit?.id,
+            'productUnitId': l.productUnit?.id,
             'unitPriceCents': l.unitPriceCents,
-            'unitId': ?l.unit?.id,
+            'unitId': l.unit?.id,
           },
         ],
         'discountCents': cart.discountCents,
