@@ -690,7 +690,7 @@ void main() {
         {'productId': id, 'productUnitId': sack['id'], 'quantityMilli': 5000},
         {'productId': id, 'productUnitId': kg['id'], 'quantityMilli': 12000},
       ],
-      'payments': [{'method': 'cash', 'amountCents': 390000}],
+      'payments': [{'method': 'cash', 'amountCents': 393000}],
     });
     final stored = await owner.get('/api/products', query: {'q': 'سكر أكياس'});
     final row = (stored['products'] as List).single as Map<String, dynamic>;
