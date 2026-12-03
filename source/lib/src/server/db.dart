@@ -760,4 +760,13 @@ const _migrations = <String>[
   CREATE INDEX idx_sync_outbox_pending ON sync_outbox(status, created_at);
   ''',
 
+  // v15: حفظ كمية الأساس وتكلفة الأساس في كل بند شراء متعدد الوحدات.
+  '''
+  ALTER TABLE purchase_items ADD COLUMN base_qty_milli INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE purchase_items ADD COLUMN base_unit_cost_cents INTEGER NOT NULL DEFAULT 0;
+  UPDATE purchase_items
+  SET base_qty_milli = qty * 1000,
+      base_unit_cost_cents = unit_cost_cents;
+  ''',
+
 ];
