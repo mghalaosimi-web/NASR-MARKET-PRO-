@@ -576,11 +576,11 @@ extension _InventoryRoutes on AbdulmalikErpServer {
           [id, productId, warehouseId, batchNumber, manufacture, expiry, qtyMilli, qtyMilli, cost, u.id, now, now],
         );
         // Re-read inside BEGIN IMMEDIATE; never calculate the balance from a stale pre-transaction row.
-        final current = db.selectOne('SELECT qty_milli FROM products WHERE id = ?', [productId]);
+        final current = db.selectOne('SELECT qty_milli, cost_cents FROM products WHERE id = ?', [productId]);
         if (current == null) throw ApiError(404, 'الصنف لم يعد موجوداً');
         final currentMilli = current['qty_milli'] as int;
         final newMilli = currentMilli + qtyMilli;
-        final oldCost = product['cost_cents'] as int;
+        final oldCost = current['cost_cents'] as int;
         final weightedCost = newMilli <= 0 ? cost : ((currentMilli * oldCost + qtyMilli * cost + newMilli ~/ 2) ~/ newMilli);
         db.execute('UPDATE products SET qty_milli = ?, qty = ?, cost_cents = ?, updated_at = ? WHERE id = ?',
             [newMilli, newMilli ~/ 1000, weightedCost, now, productId]);
