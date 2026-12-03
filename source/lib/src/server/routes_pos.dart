@@ -243,10 +243,18 @@ extension _PosRoutes on AbdulmalikErpServer {
     if (reason == 'sale' && after < 0 && db.setting('allow_negative_stock') == '0') {
       throw ApiError(409, 'نفدت كمية "${p['name']}" أثناء تنفيذ البيع. حدّث السلة ثم أعد المحاولة.');
     }
-    db.execute('UPDATE products SET qty = ?, updated_at = ? WHERE id = ?', [after, nowIso(), productId]);
+    final now = nowIso();
+    final afterMilli = after * 1000;
+    db.execute('UPDATE products SET qty = ?, qty_milli = ?, updated_at = ? WHERE id = ?', [after, afterMilli, now, productId]);
     db.execute(
-      'INSERT INTO stock_moves(product_id, qty_change, qty_after, reason, ref_type, ref_id, note, user_id, created_at) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?)',
-      [productId, change, after, reason, refType, refId, note, userId, nowIso()],
+      'INSERT INTO warehouse_stock(warehouse_id, product_id, qty_milli, updated_at) VALUES(?, ?, ?, ?) '
+      'ON CONFLICT(warehouse_id, product_id) DO UPDATE SET qty_milli = excluded.qty_milli, updated_at = excluded.updated_at',
+      ['default-warehouse', productId, afterMilli, now],
+    );
+    db.execute(
+      'INSERT INTO stock_moves(product_id, qty_change, qty_after, qty_change_milli, qty_after_milli, warehouse_id, reason, ref_type, ref_id, note, user_id, created_at) '
+      'VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      [productId, change, after, change * 1000, afterMilli, 'default-warehouse', reason, refType, refId, note, userId, now],
     );
     return after;
   }
