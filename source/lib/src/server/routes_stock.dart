@@ -228,8 +228,13 @@ extension _StockRoutes on AbdulmalikErpServer {
           throw ApiError(409, 'رصيد دفعة الشراء لا يكفي لمرتجع المورد');
         }
       } else {
-        final stock = db.selectOne('SELECT qty_milli FROM products WHERE id = ?', [item['product_id']])!['qty_milli'] as int;
-        if (stock < baseQtyMilli) throw ApiError(409, 'المخزون المتاح أقل من كمية المرتجع');
+        final stock = db.selectOne(
+          'SELECT qty_milli FROM warehouse_stock WHERE warehouse_id = ? AND product_id = ?',
+          ['default-warehouse', item['product_id']],
+        );
+        if (stock == null || (stock['qty_milli'] as int) < baseQtyMilli) {
+          throw ApiError(409, 'رصيد المستودع الرئيسي أقل من كمية المرتجع؛ انقل الكمية أولاً إلى المستودع الرئيسي');
+        }
       }
       plan.add((item: item, qtyMilli: qtyMilli, baseQtyMilli: baseQtyMilli, supplierValue: supplierValue, inventoryValue: invValue));
       total += supplierValue;
