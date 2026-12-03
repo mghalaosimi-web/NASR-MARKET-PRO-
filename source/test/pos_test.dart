@@ -270,4 +270,33 @@ void main() {
     expect(old['priceCents'], 1500);
     expect(old['qty'], 4);
   });
+  test('concurrent sales cannot sell the same final stock unit twice', () async {
+    final p = await product('آخر قطعة متاحة', qty: 1, price: 5000);
+
+    Future<int?> attemptSale() async {
+      try {
+        await cashier.post('/api/sales', {
+          'items': [{'productId': p['id'], 'qty': 1}],
+          'payments': [{'method': 'cash', 'amountCents': 5000}],
+        });
+        return null;
+      } on ApiException catch (e) {
+        return e.status;
+      }
+    }
+
+    final outcomes = await Future.wait([attemptSale(), attemptSale()]);
+    expect(outcomes.where((status) => status == null).length, 1);
+    expect(outcomes.where((status) => status != null).length, 1);
+
+    final stored = await owner.get('/api/products', query: {'q': 'آخر قطعة متاحة'});
+    expect((stored['products'] as List).single['qty'], 0);
+
+    final moves = await owner.get('/api/products/${p['id']}/moves');
+    expect(
+      (moves['moves'] as List).where((move) => move['reason'] == 'sale').length,
+      1,
+    );
+  });
+
 }
