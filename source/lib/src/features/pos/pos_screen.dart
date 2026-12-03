@@ -54,7 +54,11 @@ class _PosScreenState extends ConsumerState<PosScreen> {
       final res = await api.get('/api/products/lookup', query: {'barcode': v});
       if (res['product'] != null) {
         final unit = res['unit'] == null ? null : PhoneUnit(res['unit'] as Map<String, dynamic>);
-        await _addProduct(Product(res['product'] as Map<String, dynamic>), unit: unit);
+        await _addProduct(
+          Product(res['product'] as Map<String, dynamic>),
+          unit: unit,
+          productUnit: res['productUnit'] == null ? null : ProductUnit(res['productUnit'] as Map<String, dynamic>),
+        );
         _search.clear();
         setState(() => _query = '');
       } else {
@@ -77,12 +81,31 @@ class _PosScreenState extends ConsumerState<PosScreen> {
     _searchFocus.requestFocus();
   }
 
-  Future<void> _addProduct(Product p, {PhoneUnit? unit}) async {
+  Future<void> _addProduct(Product p, {PhoneUnit? unit, ProductUnit? productUnit}) async {
     if (p.serialized && unit == null) {
       unit = await showDialog<PhoneUnit>(context: context, builder: (_) => UnitPickerDialog(product: p));
       if (unit == null) return;
     }
-    _cart.add(p, unit: unit);
+    if (!p.serialized && productUnit == null) {
+      try {
+        final api = ref.read(sessionProvider).value!.api!;
+        final response = await api.get('/api/products/${p.id}/units');
+        final units = (response['units'] as List).map((j) => ProductUnit(j as Map<String, dynamic>)).toList();
+        if (units.length == 1) {
+          productUnit = units.single;
+        } else if (units.length > 1) {
+          productUnit = await showDialog<ProductUnit>(
+            context: context,
+            builder: (_) => _ProductUnitPickerDialog(product: p, units: units),
+          );
+          if (productUnit == null) return;
+        }
+      } catch (e) {
+        if (mounted) showMessage(context, errorText(e), error: true);
+        return;
+      }
+    }
+    _cart.add(p, unit: unit, productUnit: productUnit);
     if (p.outOfStock && mounted) showMessage(context, 'تنبيه: "${p.name}" لا تتوفر منه كمية في المخزون');
   }
 
@@ -237,6 +260,33 @@ class _AutoPrint extends Notifier<bool> {
   @override
   bool build() => true;
   void set(bool v) => state = v;
+}
+
+class _ProductUnitPickerDialog extends StatelessWidget {
+  const _ProductUnitPickerDialog({required this.product, required this.units});
+  final Product product;
+  final List<ProductUnit> units;
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+        title: Text('اختر وحدة بيع • ${product.name}'),
+        content: SizedBox(
+          width: 360,
+          child: ListView(
+            shrinkWrap: true,
+            children: [
+              for (final unit in units)
+                ListTile(
+                  title: Text(unit.name),
+                  subtitle: Text('كل وحدة = ${unit.factorMilli / 1000} من وحدة الأساس'),
+                  trailing: Text(money(unit.priceCents ?? product.priceCents)),
+                  onTap: () => Navigator.pop(context, unit),
+                ),
+            ],
+          ),
+        ),
+        actions: [TextButton(onPressed: () => Navigator.pop(context), child: const Text('إلغاء'))],
+      );
 }
 
 class _ProductTile extends StatelessWidget {
