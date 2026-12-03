@@ -696,7 +696,7 @@ class _AddStockDialogState extends ConsumerState<AddStockDialog> {
         width: 400,
         child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           Row(children: [
-            box('الرصيد الحالي', '${p.qty}', scheme.outline),
+            box('الرصيد الحالي', '${p.formattedQty}', scheme.outline),
             const Padding(padding: EdgeInsets.symmetric(horizontal: 6), child: Icon(Icons.add_rounded)),
             box('الكمية المستلمة', added == null ? '—' : '$added', brandOrange),
             const Padding(padding: EdgeInsets.symmetric(horizontal: 6), child: Text('=', style: TextStyle(fontSize: 22))),
