@@ -769,4 +769,31 @@ const _migrations = <String>[
       base_unit_cost_cents = unit_cost_cents;
   ''',
 
+  // v16: مستندات تحويل المخزون بين المستودعات وسجل بنود التحويل.
+  '''
+  CREATE TABLE inventory_transfers (
+    id                  TEXT PRIMARY KEY,
+    transfer_no         INTEGER NOT NULL UNIQUE,
+    from_warehouse_id   TEXT NOT NULL REFERENCES warehouses(id) ON DELETE RESTRICT,
+    to_warehouse_id     TEXT NOT NULL REFERENCES warehouses(id) ON DELETE RESTRICT,
+    status              TEXT NOT NULL DEFAULT 'posted' CHECK (status IN ('posted', 'reversed')),
+    note                TEXT,
+    user_id             TEXT REFERENCES users(id),
+    created_at          TEXT NOT NULL,
+    CHECK (from_warehouse_id <> to_warehouse_id)
+  );
+  CREATE INDEX idx_inventory_transfers_date ON inventory_transfers(created_at, transfer_no);
+
+  CREATE TABLE inventory_transfer_items (
+    id                  TEXT PRIMARY KEY,
+    transfer_id         TEXT NOT NULL REFERENCES inventory_transfers(id) ON DELETE RESTRICT,
+    product_id          TEXT NOT NULL REFERENCES products(id) ON DELETE RESTRICT,
+    source_batch_id     TEXT REFERENCES product_batches(id) ON DELETE RESTRICT,
+    destination_batch_id TEXT REFERENCES product_batches(id) ON DELETE RESTRICT,
+    quantity_milli      INTEGER NOT NULL CHECK (quantity_milli > 0)
+  );
+  CREATE INDEX idx_transfer_items_transfer ON inventory_transfer_items(transfer_id);
+  CREATE INDEX idx_transfer_items_product ON inventory_transfer_items(product_id);
+  ''',
+
 ];
