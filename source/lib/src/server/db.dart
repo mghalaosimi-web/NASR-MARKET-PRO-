@@ -550,5 +550,100 @@ const _migrations = <String>[
   WHERE (length(phone_norm) = 14 AND substr(phone_norm, 1, 5) = '00966')
      OR (length(phone_norm) = 12 AND substr(phone_norm, 1, 3) = '966')
      OR (length(phone_norm) = 9 AND substr(phone_norm, 1, 1) = '5');
+  ''',,
+
+  // v10: أساس الوحدات المتعددة والدفعات والمستودعات مع ترحيل آمن للأرصدة القديمة.
+  '''
+  ALTER TABLE products ADD COLUMN qty_milli INTEGER NOT NULL DEFAULT 0;
+  UPDATE products SET qty_milli = qty * 1000;
+
+  ALTER TABLE stock_moves ADD COLUMN qty_change_milli INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE stock_moves ADD COLUMN qty_after_milli INTEGER NOT NULL DEFAULT 0;
+  UPDATE stock_moves
+  SET qty_change_milli = qty_change * 1000,
+      qty_after_milli = qty_after * 1000;
+
+  ALTER TABLE sale_items ADD COLUMN qty_milli INTEGER NOT NULL DEFAULT 0;
+  UPDATE sale_items SET qty_milli = qty * 1000;
+  ALTER TABLE purchase_items ADD COLUMN qty_milli INTEGER NOT NULL DEFAULT 0;
+  UPDATE purchase_items SET qty_milli = qty * 1000;
+
+  CREATE TABLE warehouses (
+    id           TEXT PRIMARY KEY,
+    name         TEXT NOT NULL,
+    code         TEXT NOT NULL UNIQUE,
+    is_default   INTEGER NOT NULL DEFAULT 0 CHECK (is_default IN (0, 1)),
+    active       INTEGER NOT NULL DEFAULT 1 CHECK (active IN (0, 1)),
+    created_at   TEXT NOT NULL,
+    updated_at   TEXT NOT NULL
+  );
+  INSERT INTO warehouses(id, name, code, is_default, active, created_at, updated_at)
+  VALUES('default-warehouse', 'المستودع الرئيسي', 'MAIN', 1, 1, datetime('now'), datetime('now'));
+
+  CREATE TABLE product_units (
+    id              TEXT PRIMARY KEY,
+    product_id      TEXT NOT NULL REFERENCES products(id) ON DELETE RESTRICT,
+    name            TEXT NOT NULL,
+    dimension       TEXT NOT NULL CHECK (dimension IN ('count', 'mass', 'volume', 'length')),
+    factor_milli    INTEGER NOT NULL CHECK (factor_milli > 0),
+    barcode         TEXT UNIQUE,
+    price_cents     INTEGER CHECK (price_cents IS NULL OR price_cents >= 0),
+    is_base         INTEGER NOT NULL DEFAULT 0 CHECK (is_base IN (0, 1)),
+    active          INTEGER NOT NULL DEFAULT 1 CHECK (active IN (0, 1)),
+    created_at      TEXT NOT NULL,
+    updated_at      TEXT NOT NULL,
+    UNIQUE(product_id, name)
+  );
+  CREATE UNIQUE INDEX idx_product_units_one_base
+    ON product_units(product_id) WHERE is_base = 1;
+  CREATE INDEX idx_product_units_product ON product_units(product_id, active);
+
+  CREATE TABLE product_batches (
+    id              TEXT PRIMARY KEY,
+    product_id      TEXT NOT NULL REFERENCES products(id) ON DELETE RESTRICT,
+    warehouse_id    TEXT NOT NULL REFERENCES warehouses(id) ON DELETE RESTRICT,
+    batch_number    TEXT NOT NULL,
+    manufacture_date TEXT,
+    expiry_date     TEXT,
+    received_qty_milli INTEGER NOT NULL CHECK (received_qty_milli >= 0),
+    qty_milli       INTEGER NOT NULL CHECK (qty_milli >= 0),
+    cost_cents      INTEGER NOT NULL CHECK (cost_cents >= 0),
+    status          TEXT NOT NULL DEFAULT 'active'
+                    CHECK (status IN ('active', 'quarantined', 'damaged', 'expired', 'closed')),
+    source_type     TEXT,
+    source_id       TEXT,
+    created_by      TEXT REFERENCES users(id),
+    created_at      TEXT NOT NULL,
+    updated_at      TEXT NOT NULL,
+    UNIQUE(product_id, warehouse_id, batch_number)
+  );
+  CREATE INDEX idx_product_batches_fefo
+    ON product_batches(product_id, warehouse_id, status, expiry_date, created_at);
+  CREATE INDEX idx_product_batches_expiry
+    ON product_batches(expiry_date) WHERE status = 'active';
+
+  CREATE TABLE warehouse_stock (
+    warehouse_id    TEXT NOT NULL REFERENCES warehouses(id) ON DELETE RESTRICT,
+    product_id      TEXT NOT NULL REFERENCES products(id) ON DELETE RESTRICT,
+    qty_milli       INTEGER NOT NULL DEFAULT 0,
+    updated_at      TEXT NOT NULL,
+    PRIMARY KEY(warehouse_id, product_id)
+  );
+  INSERT INTO warehouse_stock(warehouse_id, product_id, qty_milli, updated_at)
+  SELECT 'default-warehouse', id, qty_milli, updated_at FROM products;
+
+  ALTER TABLE stock_moves ADD COLUMN warehouse_id TEXT REFERENCES warehouses(id);
+  ALTER TABLE stock_moves ADD COLUMN batch_id TEXT REFERENCES product_batches(id);
+  ALTER TABLE stock_moves ADD COLUMN unit_id TEXT REFERENCES product_units(id);
+  UPDATE stock_moves SET warehouse_id = 'default-warehouse';
+
+  ALTER TABLE sale_items ADD COLUMN product_unit_id TEXT REFERENCES product_units(id);
+  ALTER TABLE sale_items ADD COLUMN batch_allocations TEXT NOT NULL DEFAULT '[]';
+  ALTER TABLE purchase_items ADD COLUMN product_unit_id TEXT REFERENCES product_units(id);
+  ALTER TABLE purchase_items ADD COLUMN batch_id TEXT REFERENCES product_batches(id);
+
+  CREATE INDEX idx_stock_moves_warehouse ON stock_moves(warehouse_id, product_id, id);
+  CREATE INDEX idx_warehouse_stock_product ON warehouse_stock(product_id, warehouse_id);
   ''',
+
 ];
