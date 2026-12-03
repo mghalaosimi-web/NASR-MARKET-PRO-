@@ -238,4 +238,42 @@ void main() {
     expect(trial['totalDebitCents'], trial['totalCreditCents']);
   });
 
+  test('quarantined batches cannot be sold and disposal posts balanced write-off', () async {
+    final product = await createProduct('منتج تالف');
+    final id = product['id'] as String;
+    final received = await owner.post('/api/products/$id/batches', {
+      'batchNumber': 'DAMAGED-LOT-01',
+      'expiryDate': '2027-12-01',
+      'quantityMilli': 5000,
+      'costCents': 800,
+    });
+    final batchId = received['batch']['id'] as String;
+
+    await owner.post('/api/products/$id/batches/$batchId/status', {'status': 'quarantined'});
+    try {
+      await cashier.post('/api/sales', {
+        'items': [{'productId': id, 'qty': 1}],
+        'payments': [{'method': 'cash', 'amountCents': 1500}],
+      });
+      fail('Quarantined inventory must not be sold');
+    } on ApiException catch (e) {
+      expect(e.status, 409);
+    }
+
+    await owner.post('/api/products/$id/batches/$batchId/status', {'status': 'active'});
+    final disposed = await owner.post('/api/products/$id/batches/$batchId/dispose', {
+      'quantityMilli': 2000,
+      'reason': 'damage',
+      'note': 'عبوات تالفة',
+    });
+    expect(disposed['disposedCostCents'], 1600);
+    final stored = await owner.get('/api/products', query: {'q': 'منتج تالف'});
+    expect((stored['products'] as List).single['qtyMilli'], 3000);
+
+    final journal = await owner.get('/api/accounting/journal');
+    final disposalEntry = (journal['entries'] as List).singleWhere((e) => e['sourceType'] == 'inventory_disposal');
+    expect(disposalEntry['debitCents'], 1600);
+    expect(disposalEntry['creditCents'], 1600);
+  });
+
 }
