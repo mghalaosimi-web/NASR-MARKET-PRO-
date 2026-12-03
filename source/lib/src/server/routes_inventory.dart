@@ -328,7 +328,8 @@ extension _InventoryRoutes on AbdulmalikErpServer {
                 [destinationBatchId, item.productId, toId, source['batch_number'], source['manufacture_date'], source['expiry_date'], take, take, source['cost_cents'], transferId, u.id, now, now],
               );
             } else {
-              if (destination['status'] != 'active' ||
+              final canReopenClosed = destination['status'] == 'closed' && destination['qty_milli'] == 0;
+              if ((destination['status'] != 'active' && !canReopenClosed) ||
                   destination['expiry_date'] != source['expiry_date'] ||
                   destination['cost_cents'] != source['cost_cents']) {
                 throw ApiError(409, 'دفعة الوجهة موقوفة أو بياناتها لا تطابق بيانات دفعة المصدر');
