@@ -607,4 +607,95 @@ void main() {
     expect((stored['products'] as List).single['qtyMilli'], 0);
   });
 
+  test('multi-level biscuit packaging keeps exact base-unit stock arithmetic', () async {
+    final product = await createProduct('بسكويت متعدد التعبئة');
+    final id = product['id'] as String;
+    final base = (await owner.post('/api/products/$id/units', {
+      'name': 'حبة',
+      'dimension': 'count',
+      'isBase': true,
+      'priceCents': 15,
+    }))['unit'] as Map<String, dynamic>;
+    final inner = (await owner.post('/api/products/$id/units', {
+      'name': 'كرتون داخلي',
+      'dimension': 'count',
+      'factorMilli': 288000,
+      'priceCents': 3000,
+    }))['unit'] as Map<String, dynamic>;
+    final box = (await owner.post('/api/products/$id/units', {
+      'name': 'علبة',
+      'dimension': 'count',
+      'factorMilli': 24000,
+      'priceCents': 300,
+    }))['unit'] as Map<String, dynamic>;
+    final large = (await owner.post('/api/products/$id/units', {
+      'name': 'كرتون كبير',
+      'dimension': 'count',
+      'factorMilli': 2880000,
+      'priceCents': 30000,
+    }))['unit'] as Map<String, dynamic>;
+
+    await owner.post('/api/purchases', {
+      'items': [{
+        'productId': id,
+        'productUnitId': large['id'],
+        'quantityMilli': 5000,
+        'unitCostCents': 20000,
+      }],
+    });
+
+    await owner.post('/api/sales', {
+      'items': [
+        {'productId': id, 'productUnitId': large['id'], 'quantityMilli': 1000},
+        {'productId': id, 'productUnitId': inner['id'], 'quantityMilli': 2000},
+        {'productId': id, 'productUnitId': box['id'], 'quantityMilli': 5000},
+        {'productId': id, 'productUnitId': base['id'], 'quantityMilli': 10000},
+      ],
+      'payments': [{'method': 'cash', 'amountCents': 37650}],
+    });
+
+    final stored = await owner.get('/api/products', query: {'q': 'بسكويت متعدد التعبئة'});
+    final row = (stored['products'] as List).single as Map<String, dynamic>;
+    // 5 * 10 * 12 * 24 - (1 * 10 * 12 * 24) - (2 * 12 * 24) - (5 * 24) - 10.
+    // The prompt's stated 11,462 is arithmetically inconsistent; the correct result is 10,814.
+    expect(row['qtyMilli'], 10814000);
+    expect(row['qty'], 10814);
+  });
+
+  test('mass conversion supports sack purchasing and fractional base-unit stock', () async {
+    final product = await createProduct('سكر أكياس');
+    final id = product['id'] as String;
+    final kg = (await owner.post('/api/products/$id/units', {
+      'name': 'كيلوجرام',
+      'dimension': 'mass',
+      'isBase': true,
+      'priceCents': 1500,
+    }))['unit'] as Map<String, dynamic>;
+    final sack = (await owner.post('/api/products/$id/units', {
+      'name': 'كيس 50 كجم',
+      'dimension': 'mass',
+      'factorMilli': 50000,
+      'priceCents': 75000,
+    }))['unit'] as Map<String, dynamic>;
+    await owner.post('/api/purchases', {
+      'items': [{
+        'productId': id,
+        'productUnitId': sack['id'],
+        'quantityMilli': 20000,
+        'unitCostCents': 50000,
+      }],
+    });
+    await owner.post('/api/sales', {
+      'items': [
+        {'productId': id, 'productUnitId': sack['id'], 'quantityMilli': 5000},
+        {'productId': id, 'productUnitId': kg['id'], 'quantityMilli': 12000},
+      ],
+      'payments': [{'method': 'cash', 'amountCents': 390000}],
+    });
+    final stored = await owner.get('/api/products', query: {'q': 'سكر أكياس'});
+    final row = (stored['products'] as List).single as Map<String, dynamic>;
+    expect(row['qtyMilli'], 738000);
+    expect(row['qty'], 738);
+  });
+
 }
