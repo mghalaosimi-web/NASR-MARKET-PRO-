@@ -188,6 +188,7 @@ extension _PosRoutes on AbdulmalikErpServer {
     final serialized = body['serialized'] == true;
     // الأجهزة بالـ IMEI كميتها بتيجي من الأجهزة نفسها، مش رقم بيتكتب
     final qty = serialized ? 0 : (body['qty'] is int ? body['qty'] as int : 0);
+    if (qty < 0) throw ApiError(400, 'رصيد أول المدة لا يمكن أن يكون سالباً');
     db.transaction(() {
       db.execute(
         'INSERT INTO products(id, name, barcode, category, cost_cents, price_cents, qty, low_stock, track_stock, serialized, warranty_months, notes, image_file_id, created_at, updated_at) '
@@ -203,7 +204,23 @@ extension _PosRoutes on AbdulmalikErpServer {
           _optionalText(body, 'notes'), _optionalText(body, 'imageFileId'), now, now,
         ],
       );
-      if (qty != 0) _moveStock(id, qty, 'initial', userId: u.id, note: 'رصيد أول المدة');
+      if (qty != 0) {
+        _moveStock(id, qty, 'initial', userId: u.id, note: 'رصيد أول المدة');
+        final openingValue = qty * _cents(body['costCents'] ?? 0, 'تكلفة الوحدة');
+        if (openingValue > 0) {
+          _postJournal(
+            sourceType: 'opening_stock',
+            sourceId: id,
+            description: 'رصيد أول المدة للصنف ${body['name']}',
+            lines: [
+              {'accountCode': '1300', 'debitCents': openingValue, 'creditCents': 0, 'description': 'إثبات مخزون أول المدة'},
+              {'accountCode': '3100', 'debitCents': 0, 'creditCents': openingValue, 'description': 'مقابل رصيد أول المدة'},
+            ],
+            userId: u.id,
+          );
+        }
+        _recordOutbox('inventory.opening_stock', id, {'productId': id, 'quantityMilli': qty * 1000, 'costCents': body['costCents'] ?? 0});
+      }
     });
     _audit(u.id, 'product.create', 'product', id, body['name'] as String?);
     _broadcast('products');
