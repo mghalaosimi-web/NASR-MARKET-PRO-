@@ -506,8 +506,8 @@ extension _PosRoutes on AbdulmalikErpServer {
         final p = l['product'] as Map<String, Object?>;
         final unit = l['unit'] as Map<String, Object?>?;
         db.execute(
-          'INSERT INTO sale_items(id, sale_id, product_id, name, qty, unit_price_cents, cost_cents, unit_id) VALUES(?, ?, ?, ?, ?, ?, ?, ?)',
-          [_uuid.v4(), id, p['id'], p['name'], l['qty'], l['price'], unit?['cost_cents'] ?? p['cost_cents'], unit?['id']],
+          'INSERT INTO sale_items(id, sale_id, product_id, name, qty, qty_milli, unit_price_cents, cost_cents, unit_id) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?)',
+          [_uuid.v4(), id, p['id'], p['name'], l['qty'], (l['qty'] as int) * 1000, l['price'], unit?['cost_cents'] ?? p['cost_cents'], unit?['id']],
         );
         if (unit != null) {
           db.execute("UPDATE units SET status = 'sold', sale_id = ?, sold_at = ?, updated_at = ? WHERE id = ?", [id, now, now, unit['id']]);
