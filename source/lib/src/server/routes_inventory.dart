@@ -1,0 +1,269 @@
+part of 'api_server.dart';
+
+/// Inventory-specific APIs. Quantities are represented in milli-base-units
+/// to avoid floating-point drift; legacy integer quantities remain mirrored.
+extension _InventoryRoutes on AbdulmalikErpServer {
+  void _registerInventoryRoutes(Router r) {
+    r.get('/api/warehouses', _authed(_listWarehouses));
+    r.post('/api/warehouses', _authed(_createWarehouse, only: {'owner'}));
+    r.get('/api/products/<id>/units', _authed(_listProductUnits));
+    r.post('/api/products/<id>/units', _authed(_createProductUnit, only: {'owner'}));
+    r.patch('/api/products/<id>/units/<unitId>', _authed(_updateProductUnit, only: {'owner'}));
+    r.get('/api/products/<id>/batches', _authed(_listProductBatches));
+    r.post('/api/products/<id>/batches', _authed(_receiveProductBatch, only: {'owner', 'reception'}));
+    r.post('/api/products/<id>/batches/<batchId>/status', _authed(_changeBatchStatus, only: {'owner'}));
+    r.get('/api/inventory/expiry', _authed(_expiryOverview, only: {'owner', 'reception'}));
+  }
+
+  Map<String, Object?> _warehouseJson(Map<String, Object?> row) => {
+        'id': row['id'],
+        'name': row['name'],
+        'code': row['code'],
+        'isDefault': row['is_default'] == 1,
+        'active': row['active'] == 1,
+      };
+
+  Object? _listWarehouses(Request req, AuthUser u) => {
+        'warehouses': db.select('SELECT * FROM warehouses ORDER BY is_default DESC, name')
+            .map(_warehouseJson).toList(),
+      };
+
+  Future<Object?> _createWarehouse(Request req, AuthUser u) async {
+    final body = await _body(req);
+    final name = _requiredText(body, 'name', 'اسم المستودع');
+    final code = _requiredText(body, 'code', 'رمز المستودع').toUpperCase();
+    if (!RegExp(r'^[A-Z0-9_-]{2,20}$').hasMatch(code)) {
+      throw ApiError(400, 'رمز المستودع يجب أن يتكون من 2 إلى 20 حرفاً أو رقماً');
+    }
+    final id = _uuid.v4();
+    final now = nowIso();
+    try {
+      db.execute(
+        'INSERT INTO warehouses(id, name, code, is_default, active, created_at, updated_at) VALUES(?, ?, ?, 0, 1, ?, ?)',
+        [id, name, code, now, now],
+      );
+    } catch (_) {
+      throw ApiError(409, 'رمز المستودع مستخدم بالفعل');
+    }
+    _audit(u.id, 'warehouse.create', 'warehouse', id, '$name ($code)');
+    return {'warehouse': _warehouseJson(db.selectOne('SELECT * FROM warehouses WHERE id = ?', [id])!)};
+  }
+
+  Map<String, Object?> _productUnitJson(Map<String, Object?> row) => {
+        'id': row['id'],
+        'productId': row['product_id'],
+        'name': row['name'],
+        'dimension': row['dimension'],
+        'factorMilli': row['factor_milli'],
+        'barcode': row['barcode'],
+        'priceCents': row['price_cents'],
+        'isBase': row['is_base'] == 1,
+        'active': row['active'] == 1,
+      };
+
+  Object? _listProductUnits(Request req, AuthUser u) {
+    final productId = req.params['id']!;
+    if (db.selectOne('SELECT id FROM products WHERE id = ?', [productId]) == null) {
+      throw ApiError(404, 'الصنف غير موجود');
+    }
+    return {
+      'units': db.select(
+        'SELECT * FROM product_units WHERE product_id = ? ORDER BY is_base DESC, factor_milli, name',
+        [productId],
+      ).map(_productUnitJson).toList(),
+    };
+  }
+
+  Future<Object?> _createProductUnit(Request req, AuthUser u) async {
+    final productId = req.params['id']!;
+    if (db.selectOne('SELECT id FROM products WHERE id = ?', [productId]) == null) {
+      throw ApiError(404, 'الصنف غير موجود');
+    }
+    final body = await _body(req);
+    final name = _requiredText(body, 'name', 'اسم الوحدة');
+    final dimension = body['dimension'];
+    if (!const {'count', 'mass', 'volume', 'length'}.contains(dimension)) {
+      throw ApiError(400, 'نوع الوحدة غير صحيح');
+    }
+    final existingBase = db.selectOne('SELECT * FROM product_units WHERE product_id = ? AND is_base = 1', [productId]);
+    final isBase = body['isBase'] == true || existingBase == null;
+    if (isBase && existingBase != null) throw ApiError(409, 'للصنف وحدة أساس واحدة فقط');
+    if (!isBase && existingBase!['dimension'] != dimension) {
+      throw ApiError(400, 'لا يمكن تحويل وحدات بأبعاد مختلفة؛ الكتلة لا تتحول إلى حجم دون كثافة معرفة');
+    }
+    final factorMilli = isBase ? 1000 : body['factorMilli'];
+    if (factorMilli is! int || factorMilli <= 0 || factorMilli > 1000000000000) {
+      throw ApiError(400, 'معامل التحويل يجب أن يكون عدداً صحيحاً موجباً ضمن الحد المسموح');
+    }
+    final barcode = _optionalText(body, 'barcode');
+    final price = body['priceCents'] == null ? null : _cents(body['priceCents'], 'سعر الوحدة');
+    final id = _uuid.v4();
+    final now = nowIso();
+    try {
+      db.execute(
+        'INSERT INTO product_units(id, product_id, name, dimension, factor_milli, barcode, price_cents, is_base, active, created_at, updated_at) '
+        'VALUES(?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)',
+        [id, productId, name, dimension, factorMilli, barcode, price, isBase ? 1 : 0, now, now],
+      );
+    } catch (_) {
+      throw ApiError(409, 'اسم الوحدة أو باركودها مستخدم بالفعل، أو يوجد تعارض مع وحدة الأساس');
+    }
+    _audit(u.id, 'product.unit.create', 'product', productId, '$name × $factorMilli/1000');
+    return {'unit': _productUnitJson(db.selectOne('SELECT * FROM product_units WHERE id = ?', [id])!)};
+  }
+
+  Future<Object?> _updateProductUnit(Request req, AuthUser u) async {
+    final productId = req.params['id']!;
+    final unitId = req.params['unitId']!;
+    final row = db.selectOne('SELECT * FROM product_units WHERE id = ? AND product_id = ?', [unitId, productId]);
+    if (row == null) throw ApiError(404, 'وحدة التعبئة غير موجودة');
+    if (row['is_base'] == 1) throw ApiError(400, 'لا يمكن تعطيل أو تغيير وحدة الأساس');
+    final body = await _body(req);
+    final sets = <String, Object?>{};
+    if (body.containsKey('name')) sets['name'] = _requiredText(body, 'name', 'اسم الوحدة');
+    if (body.containsKey('barcode')) sets['barcode'] = _optionalText(body, 'barcode');
+    if (body.containsKey('priceCents')) sets['price_cents'] = body['priceCents'] == null ? null : _cents(body['priceCents'], 'سعر الوحدة');
+    if (body.containsKey('active')) sets['active'] = body['active'] == false ? 0 : 1;
+    if (body.containsKey('factorMilli')) {
+      final factor = body['factorMilli'];
+      if (factor is! int || factor <= 0 || factor > 1000000000000) {
+        throw ApiError(400, 'معامل التحويل غير صحيح');
+      }
+      // لا نغير تاريخياً معامل وحدة سبق استخدامها في مستندات.
+      final used = db.selectOne('SELECT 1 AS used FROM sale_items WHERE product_unit_id = ? UNION ALL SELECT 1 FROM purchase_items WHERE product_unit_id = ? LIMIT 1', [unitId, unitId]);
+      if (used != null && factor != row['factor_milli']) throw ApiError(409, 'لا يمكن تغيير معامل وحدة مستخدمة في فواتير سابقة؛ أنشئ وحدة جديدة');
+      sets['factor_milli'] = factor;
+    }
+    if (sets.isNotEmpty) {
+      sets['updated_at'] = nowIso();
+      try {
+        db.execute('UPDATE product_units SET ${sets.keys.map((k) => '$k = ?').join(', ')} WHERE id = ?', [...sets.values, unitId]);
+      } catch (_) {
+        throw ApiError(409, 'اسم الوحدة أو باركودها مستخدم بالفعل');
+      }
+    }
+    _audit(u.id, 'product.unit.update', 'product', productId, 'تعديل وحدة ${row['name']}');
+    return {'unit': _productUnitJson(db.selectOne('SELECT * FROM product_units WHERE id = ?', [unitId])!)};
+  }
+
+  Map<String, Object?> _batchJson(Map<String, Object?> row) => {
+        'id': row['id'],
+        'productId': row['product_id'],
+        'warehouseId': row['warehouse_id'],
+        'batchNumber': row['batch_number'],
+        'manufactureDate': row['manufacture_date'],
+        'expiryDate': row['expiry_date'],
+        'receivedQtyMilli': row['received_qty_milli'],
+        'qtyMilli': row['qty_milli'],
+        'costCents': row['cost_cents'],
+        'status': row['status'],
+        'sourceType': row['source_type'],
+        'sourceId': row['source_id'],
+      };
+
+  Object? _listProductBatches(Request req, AuthUser u) {
+    final productId = req.params['id']!;
+    if (db.selectOne('SELECT id FROM products WHERE id = ?', [productId]) == null) {
+      throw ApiError(404, 'الصنف غير موجود');
+    }
+    final rows = db.select(
+      'SELECT * FROM product_batches WHERE product_id = ? ORDER BY '
+      'CASE WHEN expiry_date IS NULL THEN 1 ELSE 0 END, expiry_date, created_at',
+      [productId],
+    );
+    return {'batches': rows.map(_batchJson).toList()};
+  }
+
+  Future<Object?> _receiveProductBatch(Request req, AuthUser u) async {
+    final productId = req.params['id']!;
+    final product = db.selectOne('SELECT * FROM products WHERE id = ?', [productId]);
+    if (product == null) throw ApiError(404, 'الصنف غير موجود');
+    if (product['serialized'] == 1) throw ApiError(400, 'الأجهزة ذات IMEI لا تستقبل كدفعات');
+    final body = await _body(req);
+    final batchNumber = _requiredText(body, 'batchNumber', 'رقم التشغيلة');
+    final qtyMilli = body['quantityMilli'];
+    if (qtyMilli is! int || qtyMilli <= 0 || qtyMilli > 1000000000000) {
+      throw ApiError(400, 'كمية الدفعة يجب أن تكون عدداً صحيحاً موجباً بوحدة الألف');
+    }
+    final cost = _cents(body['costCents'], 'تكلفة وحدة الأساس');
+    final warehouseId = body['warehouseId'] as String? ?? 'default-warehouse';
+    if (db.selectOne('SELECT id FROM warehouses WHERE id = ? AND active = 1', [warehouseId]) == null) {
+      throw ApiError(400, 'المستودع غير موجود أو موقوف');
+    }
+    String? validDate(Object? raw, String label) {
+      if (raw == null || raw == '') return null;
+      if (raw is! String) throw ApiError(400, '$label غير صحيح');
+      final parsed = DateTime.tryParse(raw);
+      if (parsed == null || parsed.toIso8601String().substring(0, 10) != raw.substring(0, raw.length.clamp(0, 10))) {
+        throw ApiError(400, '$label يجب أن يكون بصيغة YYYY-MM-DD');
+      }
+      return raw;
+    }
+    final manufacture = validDate(body['manufactureDate'], 'تاريخ الإنتاج');
+    final expiry = validDate(body['expiryDate'], 'تاريخ الانتهاء');
+    if (manufacture != null && expiry != null && expiry.compareTo(manufacture) < 0) {
+      throw ApiError(400, 'تاريخ الانتهاء يسبق تاريخ الإنتاج');
+    }
+    final id = _uuid.v4();
+    final now = nowIso();
+    db.transaction(() {
+      db.execute(
+        'INSERT INTO product_batches(id, product_id, warehouse_id, batch_number, manufacture_date, expiry_date, received_qty_milli, qty_milli, cost_cents, status, source_type, created_by, created_at, updated_at) '
+        "VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', 'manual_receipt', ?, ?, ?)",
+        [id, productId, warehouseId, batchNumber, manufacture, expiry, qtyMilli, qtyMilli, cost, u.id, now, now],
+      );
+      final currentMilli = product['qty_milli'] as int;
+      final newMilli = currentMilli + qtyMilli;
+      db.execute('UPDATE products SET qty_milli = ?, qty = ?, updated_at = ? WHERE id = ?',
+          [newMilli, newMilli ~/ 1000, now, productId]);
+      db.execute(
+        'INSERT INTO warehouse_stock(warehouse_id, product_id, qty_milli, updated_at) VALUES(?, ?, ?, ?) '
+        'ON CONFLICT(warehouse_id, product_id) DO UPDATE SET qty_milli = qty_milli + excluded.qty_milli, updated_at = excluded.updated_at',
+        [warehouseId, productId, qtyMilli, now],
+      );
+      db.execute(
+        'INSERT INTO stock_moves(product_id, qty_change, qty_after, qty_change_milli, qty_after_milli, warehouse_id, batch_id, reason, ref_type, ref_id, note, user_id, created_at) '
+        'VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+        [productId, qtyMilli ~/ 1000, newMilli ~/ 1000, qtyMilli, newMilli, warehouseId, id, 'purchase', 'batch', id, 'استلام تشغيلة $batchNumber', u.id, now],
+      );
+    });
+    _audit(u.id, 'product.batch.receive', 'product', productId, '$batchNumber: $qtyMilli');
+    _broadcast('products');
+    _broadcast('stock');
+    return {'batch': _batchJson(db.selectOne('SELECT * FROM product_batches WHERE id = ?', [id])!)};
+  }
+
+  Future<Object?> _changeBatchStatus(Request req, AuthUser u) async {
+    final productId = req.params['id']!;
+    final batchId = req.params['batchId']!;
+    final row = db.selectOne('SELECT * FROM product_batches WHERE id = ? AND product_id = ?', [batchId, productId]);
+    if (row == null) throw ApiError(404, 'الدفعة غير موجودة');
+    final body = await _body(req);
+    final status = body['status'];
+    if (!const {'active', 'quarantined', 'damaged', 'expired', 'closed'}.contains(status)) {
+      throw ApiError(400, 'حالة الدفعة غير صحيحة');
+    }
+    if (status != 'active' && (row['qty_milli'] as int) > 0) {
+      throw ApiError(409, 'لا يمكن إيقاف دفعة تحتوي على رصيد؛ سجّل تسوية أو إتلافاً موثقاً أولاً');
+    }
+    db.execute('UPDATE product_batches SET status = ?, updated_at = ? WHERE id = ?', [status, nowIso(), batchId]);
+    _audit(u.id, 'product.batch.status', 'product', productId, '$batchId => $status');
+    _broadcast('stock');
+    return {'batch': _batchJson(db.selectOne('SELECT * FROM product_batches WHERE id = ?', [batchId])!)};
+  }
+
+  Object? _expiryOverview(Request req, AuthUser u) {
+    final days = (int.tryParse(req.url.queryParameters['days'] ?? '30') ?? 30).clamp(1, 365);
+    final cutoff = DateTime.now().add(Duration(days: days)).toIso8601String().substring(0, 10);
+    final rows = db.select(
+      'SELECT b.*, p.name AS product_name FROM product_batches b JOIN products p ON p.id = b.product_id '
+      "WHERE b.status = 'active' AND b.qty_milli > 0 AND b.expiry_date IS NOT NULL AND b.expiry_date <= ? "
+      'ORDER BY b.expiry_date, p.name',
+      [cutoff],
+    );
+    return {
+      'days': days,
+      'batches': rows.map((row) => {..._batchJson(row), 'productName': row['product_name']}).toList(),
+    };
+  }
+}
