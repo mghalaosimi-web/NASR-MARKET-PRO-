@@ -551,21 +551,33 @@ extension _PosRoutes on AbdulmalikErpServer {
       );
       for (final l in lines) {
         final p = l['product'] as Map<String, Object?>;
-        final unit = l['unit'] as Map<String, Object?>?;
-        final baseQtyMilli = (l['qty'] as int) * 1000;
-        final batchAllocations = unit == null ? _consumeProductBatches(p['id'] as String, baseQtyMilli) : const <Map<String, Object?>>[];
+        final serializedUnit = l['serializedUnit'] as Map<String, Object?>?;
+        final productUnit = l['productUnit'] as Map<String, Object?>?;
+        final quantityMilli = l['qtyMilli'] as int;
+        final baseQtyMilli = l['baseQtyMilli'] as int;
+        final batchAllocations = serializedUnit == null ? _consumeProductBatches(p['id'] as String, baseQtyMilli) : const <Map<String, Object?>>[];
         db.execute(
-          'INSERT INTO sale_items(id, sale_id, product_id, name, qty, qty_milli, base_qty_milli, batch_allocations, unit_price_cents, cost_cents, unit_id) '
-          'VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+          'INSERT INTO sale_items(id, sale_id, product_id, name, qty, qty_milli, base_qty_milli, batch_allocations, unit_price_cents, cost_cents, unit_id, product_unit_id) '
+          'VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
           [
-            _uuid.v4(), id, p['id'], p['name'], l['qty'], baseQtyMilli, baseQtyMilli,
-            jsonEncode(batchAllocations), l['price'], unit?['cost_cents'] ?? p['cost_cents'], unit?['id'],
+            _uuid.v4(), id, p['id'], p['name'], quantityMilli ~/ 1000, quantityMilli, baseQtyMilli,
+            jsonEncode(batchAllocations), l['price'], serializedUnit?['cost_cents'] ?? p['cost_cents'],
+            serializedUnit?['id'], productUnit?['id'],
           ],
         );
-        if (unit != null) {
-          db.execute("UPDATE units SET status = 'sold', sale_id = ?, sold_at = ?, updated_at = ? WHERE id = ?", [id, now, now, unit['id']]);
+        if (serializedUnit != null) {
+          db.execute("UPDATE units SET status = 'sold', sale_id = ?, sold_at = ?, updated_at = ? WHERE id = ?", [id, now, now, serializedUnit['id']]);
         }
-        _moveStock(p['id'] as String, -(l['qty'] as int), 'sale', refType: 'sale', refId: id, userId: u.id, note: unit == null ? null : 'IMEI ${unit['imei']}', updateWarehouseStock: batchAllocations.isEmpty);
+        _moveStockMilli(
+          p['id'] as String,
+          -baseQtyMilli,
+          'sale',
+          refType: 'sale',
+          refId: id,
+          userId: u.id,
+          note: serializedUnit == null ? null : 'IMEI ${serializedUnit['imei']}',
+          updateWarehouseStock: batchAllocations.isEmpty,
+        );
       }
       if (lines.any((l) => l['unit'] != null)) _broadcast('units');
       for (final (method, amount) in payments) {
