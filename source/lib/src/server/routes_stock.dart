@@ -453,17 +453,6 @@ extension _StockRoutes on AbdulmalikErpServer {
         final p = line.product;
         final purchaseItemId = _uuid.v4();
         final batchId = line.batchNumber == null ? null : _uuid.v4();
-        db.execute(
-          'INSERT INTO purchase_items(id, purchase_id, product_id, name, qty, qty_milli, base_qty_milli, base_unit_cost_cents, unit_cost_cents, product_unit_id, batch_id) '
-          'VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-          [
-            purchaseItemId, id, p['id'], p['name'], line.qty, line.qtyMilli, line.baseQtyMilli,
-            line.baseCost, line.cost, line.productUnitId, batchId,
-          ],
-        );
-        for (final unit in line.units) {
-          _insertUnit(p, unit, cost: line.cost, source: 'supplier', purchaseId: id, supplierId: supplierId, userId: u.id);
-        }
         if (batchId != null) {
           db.execute(
             'INSERT INTO product_batches(id, product_id, warehouse_id, batch_number, manufacture_date, expiry_date, received_qty_milli, qty_milli, cost_cents, status, source_type, source_id, created_by, created_at, updated_at) '
@@ -475,6 +464,17 @@ extension _StockRoutes on AbdulmalikErpServer {
             'ON CONFLICT(warehouse_id, product_id) DO UPDATE SET qty_milli = warehouse_stock.qty_milli + excluded.qty_milli, updated_at = excluded.updated_at',
             ['default-warehouse', p['id'], line.baseQtyMilli, now],
           );
+        }
+        db.execute(
+          'INSERT INTO purchase_items(id, purchase_id, product_id, name, qty, qty_milli, base_qty_milli, base_unit_cost_cents, unit_cost_cents, product_unit_id, batch_id) '
+          'VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+          [
+            purchaseItemId, id, p['id'], p['name'], line.qty, line.qtyMilli, line.baseQtyMilli,
+            line.baseCost, line.cost, line.productUnitId, batchId,
+          ],
+        );
+        for (final unit in line.units) {
+          _insertUnit(p, unit, cost: line.cost, source: 'supplier', purchaseId: id, supplierId: supplierId, userId: u.id);
         }
         _moveStockMilli(
           p['id'] as String,
