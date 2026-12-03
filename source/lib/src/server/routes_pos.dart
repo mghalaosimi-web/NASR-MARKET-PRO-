@@ -299,30 +299,63 @@ extension _PosRoutes on AbdulmalikErpServer {
     final p = db.selectOne('SELECT * FROM products WHERE id = ?', [id]);
     if (p == null) throw ApiError(404, 'هذا الصنف غير موجود');
     final body = await _body(req);
-    int change;
-    if (body['setQty'] is int) {
-      change = (body['setQty'] as int) - (p['qty'] as int);
+    final currentMilli = (p['qty_milli'] as int?) ?? ((p['qty'] as int) * 1000);
+    int changeMilli;
+    if (body['setQtyMilli'] is int) {
+      changeMilli = (body['setQtyMilli'] as int) - currentMilli;
+    } else if (body['qtyChangeMilli'] is int) {
+      changeMilli = body['qtyChangeMilli'] as int;
+    } else if (body['setQty'] is int) {
+      changeMilli = (body['setQty'] as int) * 1000 - currentMilli;
     } else if (body['qtyChange'] is int) {
-      change = body['qtyChange'] as int;
+      changeMilli = (body['qtyChange'] as int) * 1000;
     } else {
       throw ApiError(400, 'يُرجى إدخال الكمية');
     }
-    if (change == 0) return {'product': _productJson(p)};
+    if (changeMilli == 0) return {'product': _productJson(p)};
     if (p['serialized'] == 1) throw ApiError(400, 'تُضاف الأجهزة المسجلة بأرقام IMEI وتُحذف بصورة فردية، ولا تُدار من خلال الجرد');
+    if (currentMilli + changeMilli < 0 && db.setting('allow_negative_stock') == '0') {
+      throw ApiError(409, 'لا يمكن أن يصبح رصيد المخزون سالباً');
+    }
     final reason = const {'purchase', 'count', 'damaged', 'lost', 'return_supplier', 'other'}.contains(body['reason']) ? body['reason'] as String : 'other';
-    // الاستقبال يقدر يضيف بضاعة وصلت بس، والجرد والتالف لصاحب المحل
-    if (!u.isOwner && (reason != 'purchase' || change <= 0)) throw ApiError(403, 'لا يمكن تعديل الجرد إلا من قِبل مالك المحل. يمكنك إضافة كمية واردة');
-    final paid = u.isOwner && body['costCents'] is int && (body['costCents'] as int) > 0 && change > 0 ? body['costCents'] as int : null;
+    if (!u.isOwner && (reason != 'purchase' || changeMilli <= 0)) {
+      throw ApiError(403, 'لا يمكن تعديل الجرد إلا من قِبل مالك المحل. يمكنك إضافة كمية واردة');
+    }
+    final unitCost = u.isOwner && body['costCents'] is int && (body['costCents'] as int) > 0 && changeMilli > 0
+        ? body['costCents'] as int
+        : null;
+    final adjustmentId = _uuid.v4();
+    final amount = ((changeMilli.abs() * (p['cost_cents'] as int)) / 1000).round();
     db.transaction(() {
-      if (paid != null) {
-        // سعر الشراء الجديد = متوسط القديم والجديد
-        final oldQty = (p['qty'] as int) < 0 ? 0 : p['qty'] as int;
-        final newCost = ((oldQty * (p['cost_cents'] as int) + paid) / (oldQty + change)).round();
-        db.execute('UPDATE products SET cost_cents = ?, updated_at = ? WHERE id = ?', [newCost, nowIso(), id]);
+      if (unitCost != null) {
+        final newQtyMilli = currentMilli + changeMilli;
+        final oldValue = currentMilli * (p['cost_cents'] as int);
+        final incomingValue = changeMilli * unitCost;
+        final weightedAverage = newQtyMilli <= 0 ? unitCost : ((oldValue + incomingValue + newQtyMilli ~/ 2) ~/ newQtyMilli);
+        db.execute('UPDATE products SET cost_cents = ?, updated_at = ? WHERE id = ?', [weightedAverage, nowIso(), id]);
       }
-      _moveStock(id, change, reason, userId: u.id, note: _optionalText(body, 'note'));
+      _moveStockMilli(id, changeMilli, reason, refType: 'adjustment', refId: adjustmentId, userId: u.id, note: _optionalText(body, 'note'));
+      if (amount > 0 && reason != 'purchase') {
+        final lines = changeMilli < 0
+            ? [
+                {'accountCode': '6900', 'debitCents': amount, 'creditCents': 0, 'description': 'فاقد/تالف/تسوية مخزون'},
+                {'accountCode': '1300', 'debitCents': 0, 'creditCents': amount, 'description': 'تخفيض قيمة المخزون'},
+              ]
+            : [
+                {'accountCode': '1300', 'debitCents': amount, 'creditCents': 0, 'description': 'زيادة المخزون بالجرد'},
+                {'accountCode': '4200', 'debitCents': 0, 'creditCents': amount, 'description': 'فروقات جرد موجبة'},
+              ];
+        _postJournal(sourceType: 'inventory_adjustment', sourceId: adjustmentId, description: 'تسوية مخزون ${p['name']}', lines: lines, userId: u.id);
+      }
+      _recordOutbox('inventory.adjusted', adjustmentId, {
+        'productId': id,
+        'quantityChangeMilli': changeMilli,
+        'reason': reason,
+        'costCents': amount,
+        'note': _optionalText(body, 'note'),
+      });
     });
-    _audit(u.id, 'product.adjust', 'product', id, '${p['name']}: ${change > 0 ? '+' : ''}$change ($reason)');
+    _audit(u.id, 'product.adjust', 'product', id, '${p['name']}: ${changeMilli > 0 ? '+' : ''}$changeMilli milli ($reason)');
     _broadcast('products');
     return {'product': _productJson(db.selectOne('SELECT * FROM products WHERE id = ?', [id])!)};
   }
