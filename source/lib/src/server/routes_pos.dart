@@ -720,13 +720,15 @@ extension _PosRoutes on AbdulmalikErpServer {
     return id;
   }
 
-  void _cashMove(String type, int amount, PaymentMethod method,
+  String _cashMove(String type, int amount, PaymentMethod method,
       {String? userId, String? refType, String? refId, String? category, String? note}) {
+    final id = _uuid.v4();
     db.execute(
       'INSERT INTO cash_moves(id, session_id, type, amount_cents, method, category, ref_type, ref_id, note, user_id, created_at) '
       'VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-      [_uuid.v4(), _openSessionId(userId), type, amount, method.name, category, refType, refId, note, userId, nowIso()],
+      [id, _openSessionId(userId), type, amount, method.name, category, refType, refId, note, userId, nowIso()],
     );
+    return id;
   }
 
   Map<String, Object?> _sessionSummary(String sessionId, {bool withMoves = false}) {
@@ -795,7 +797,7 @@ extension _PosRoutes on AbdulmalikErpServer {
     final method = PaymentMethod.parse(body['method'] as String?);
     final category = _optionalText(body, 'category');
     final id = db.transaction(() {
-      _cashMove(type as String, type == 'deposit' ? amount : -amount, method,
+      final cashMoveId = _cashMove(type as String, type == 'deposit' ? amount : -amount, method,
           userId: u.id, category: category, note: note);
       if (type == 'expense') {
         final expenseAccount = switch (category) {
@@ -808,7 +810,7 @@ extension _PosRoutes on AbdulmalikErpServer {
         };
         _postJournal(
           sourceType: 'cash_expense',
-          sourceId: _uuid.v4(),
+          sourceId: cashMoveId,
           description: 'مصروف: ${category ?? note ?? ''}',
           lines: [
             {'accountCode': expenseAccount, 'debitCents': amount, 'creditCents': 0, 'description': category},
