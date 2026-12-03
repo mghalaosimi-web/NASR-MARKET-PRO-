@@ -8,6 +8,7 @@ extension _InventoryRoutes on AbdulmalikErpServer {
     r.get('/api/warehouses/<id>/stock', _authed(_warehouseStock));
     r.get('/api/inventory/transfers', _authed(_listTransfers, only: {'owner'}));
     r.post('/api/inventory/transfers', _authed(_createTransfer, only: {'owner', 'reception'}));
+    r.get('/api/inventory/reconciliation', _authed(_inventoryReconciliation, only: {'owner'}));
     r.get('/api/inventory/counts', _authed(_listCounts, only: {'owner'}));
     r.post('/api/inventory/counts', _authed(_createCount, only: {'owner'}));
     r.post('/api/inventory/counts/<id>/items', _authed(_recordCountItems, only: {'owner'}));
@@ -55,6 +56,46 @@ extension _InventoryRoutes on AbdulmalikErpServer {
     }
     _audit(u.id, 'warehouse.create', 'warehouse', id, '$name ($code)');
     return {'warehouse': _warehouseJson(db.selectOne('SELECT * FROM warehouses WHERE id = ?', [id])!)};
+  }
+
+  Object? _inventoryReconciliation(Request req, AuthUser u) {
+    final rows = db.select(
+      'SELECT p.id, p.name, p.qty_milli, '
+      'COALESCE((SELECT SUM(ws.qty_milli) FROM warehouse_stock ws WHERE ws.product_id = p.id), 0) AS warehouse_qty_milli, '
+      'COALESCE((SELECT SUM(b.qty_milli) FROM product_batches b WHERE b.product_id = p.id), 0) AS batch_qty_milli, '
+      '(SELECT COUNT(*) FROM product_batches b WHERE b.product_id = p.id) AS batch_count, '
+      'COALESCE((SELECT SUM(sm.qty_change_milli) FROM stock_moves sm WHERE sm.product_id = p.id), 0) AS ledger_qty_milli '
+      'FROM products p WHERE p.track_stock = 1 AND p.serialized = 0 ORDER BY p.name',
+    );
+    final discrepancies = <Map<String, Object?>>[];
+    for (final row in rows) {
+      final productQty = row['qty_milli'] as int;
+      final warehouseQty = row['warehouse_qty_milli'] as int;
+      final batchQty = row['batch_qty_milli'] as int;
+      final batchCount = row['batch_count'] as int;
+      final ledgerQty = row['ledger_qty_milli'] as int;
+      final reasons = <String>[];
+      if (productQty != warehouseQty) reasons.add('product_vs_warehouses');
+      if (batchCount > 0 && batchQty != warehouseQty) reasons.add('batches_vs_warehouses');
+      if (ledgerQty != productQty) reasons.add('ledger_vs_product');
+      if (reasons.isNotEmpty) {
+        discrepancies.add({
+          'productId': row['id'],
+          'productName': row['name'],
+          'productQtyMilli': productQty,
+          'warehouseQtyMilli': warehouseQty,
+          'batchQtyMilli': batchQty,
+          'ledgerQtyMilli': ledgerQty,
+          'reasons': reasons,
+        });
+      }
+    }
+    return {
+      'checkedProducts': rows.length,
+      'discrepancyCount': discrepancies.length,
+      'isConsistent': discrepancies.isEmpty,
+      'discrepancies': discrepancies,
+    };
   }
 
   Object? _listCounts(Request req, AuthUser u) {
