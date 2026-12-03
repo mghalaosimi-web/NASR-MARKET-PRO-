@@ -325,4 +325,41 @@ void main() {
     expect(row['costCents'], 500);
   });
 
+  test('purchase receipt creates traceable batch with expiry and converted package stock', () async {
+    final product = await createProduct('مكرونة');
+    final id = product['id'] as String;
+    await owner.post('/api/products/$id/units', {
+      'name': 'حبة',
+      'dimension': 'count',
+      'isBase': true,
+    });
+    final carton = (await owner.post('/api/products/$id/units', {
+      'name': 'كرتون 10',
+      'dimension': 'count',
+      'factorMilli': 10000,
+      'priceCents': 15000,
+    }))['unit'] as Map<String, dynamic>;
+
+    final purchase = await owner.post('/api/purchases', {
+      'items': [{
+        'productId': id,
+        'productUnitId': carton['id'],
+        'quantityMilli': 2000,
+        'unitCostCents': 10000,
+        'batchNumber': 'PASTA-LOT-01',
+        'manufactureDate': '2026-11-01',
+        'expiryDate': '2027-11-01',
+      }],
+      'paidCents': 20000,
+      'method': 'cash',
+    });
+    final purchaseDetail = await owner.get('/api/purchases/${purchase['purchase']['id']}');
+    expect((purchaseDetail['items'] as List).single['batchId'], isNotNull);
+    final batches = (await owner.get('/api/products/$id/batches'))['batches'] as List;
+    expect(batches.single['batchNumber'], 'PASTA-LOT-01');
+    expect(batches.single['qtyMilli'], 20000);
+    final stored = await owner.get('/api/products', query: {'q': 'مكرونة'});
+    expect((stored['products'] as List).single['qtyMilli'], 20000);
+  });
+
 }
