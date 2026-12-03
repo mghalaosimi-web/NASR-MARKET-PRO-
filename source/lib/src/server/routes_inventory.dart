@@ -194,7 +194,80 @@ extension _InventoryRoutes on AbdulmalikErpServer {
       if (raw == null || raw == '') return null;
       if (raw is! String) throw ApiError(400, '$label غير صحيح');
       final parsed = DateTime.tryParse(raw);
-      if (parsed == null || parsed.toIso8601String().substring(0, 10) != raw.substring(0, raw.length.clamp(0, 10))) {
+      if (!RegExp(r'^\\d{4}-\\d{2}-\\d{2}
+      return raw;
+    }
+    final manufacture = validDate(body['manufactureDate'], 'تاريخ الإنتاج');
+    final expiry = validDate(body['expiryDate'], 'تاريخ الانتهاء');
+    if (manufacture != null && expiry != null && expiry.compareTo(manufacture) < 0) {
+      throw ApiError(400, 'تاريخ الانتهاء يسبق تاريخ الإنتاج');
+    }
+    final id = _uuid.v4();
+    final now = nowIso();
+    db.transaction(() {
+      db.execute(
+        'INSERT INTO product_batches(id, product_id, warehouse_id, batch_number, manufacture_date, expiry_date, received_qty_milli, qty_milli, cost_cents, status, source_type, created_by, created_at, updated_at) '
+        "VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', 'manual_receipt', ?, ?, ?)",
+        [id, productId, warehouseId, batchNumber, manufacture, expiry, qtyMilli, qtyMilli, cost, u.id, now, now],
+      );
+      final currentMilli = product['qty_milli'] as int;
+      final newMilli = currentMilli + qtyMilli;
+      db.execute('UPDATE products SET qty_milli = ?, qty = ?, updated_at = ? WHERE id = ?',
+          [newMilli, newMilli ~/ 1000, now, productId]);
+      db.execute(
+        'INSERT INTO warehouse_stock(warehouse_id, product_id, qty_milli, updated_at) VALUES(?, ?, ?, ?) '
+        'ON CONFLICT(warehouse_id, product_id) DO UPDATE SET qty_milli = qty_milli + excluded.qty_milli, updated_at = excluded.updated_at',
+        [warehouseId, productId, qtyMilli, now],
+      );
+      db.execute(
+        'INSERT INTO stock_moves(product_id, qty_change, qty_after, qty_change_milli, qty_after_milli, warehouse_id, batch_id, reason, ref_type, ref_id, note, user_id, created_at) '
+        'VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+        [productId, qtyMilli ~/ 1000, newMilli ~/ 1000, qtyMilli, newMilli, warehouseId, id, 'purchase', 'batch', id, 'استلام تشغيلة $batchNumber', u.id, now],
+      );
+    });
+    _audit(u.id, 'product.batch.receive', 'product', productId, '$batchNumber: $qtyMilli');
+    _broadcast('products');
+    _broadcast('stock');
+    return {'batch': _batchJson(db.selectOne('SELECT * FROM product_batches WHERE id = ?', [id])!)};
+  }
+
+  Future<Object?> _changeBatchStatus(Request req, AuthUser u) async {
+    final productId = req.params['id']!;
+    final batchId = req.params['batchId']!;
+    final row = db.selectOne('SELECT * FROM product_batches WHERE id = ? AND product_id = ?', [batchId, productId]);
+    if (row == null) throw ApiError(404, 'الدفعة غير موجودة');
+    final body = await _body(req);
+    final status = body['status'];
+    if (!const {'active', 'quarantined', 'damaged', 'expired', 'closed'}.contains(status)) {
+      throw ApiError(400, 'حالة الدفعة غير صحيحة');
+    }
+    if (status != 'active' && (row['qty_milli'] as int) > 0) {
+      throw ApiError(409, 'لا يمكن إيقاف دفعة تحتوي على رصيد؛ سجّل تسوية أو إتلافاً موثقاً أولاً');
+    }
+    db.execute('UPDATE product_batches SET status = ?, updated_at = ? WHERE id = ?', [status, nowIso(), batchId]);
+    _audit(u.id, 'product.batch.status', 'product', productId, '$batchId => $status');
+    _broadcast('stock');
+    return {'batch': _batchJson(db.selectOne('SELECT * FROM product_batches WHERE id = ?', [batchId])!)};
+  }
+
+  Object? _expiryOverview(Request req, AuthUser u) {
+    final days = (int.tryParse(req.url.queryParameters['days'] ?? '30') ?? 30).clamp(1, 365);
+    final cutoff = DateTime.now().add(Duration(days: days)).toIso8601String().substring(0, 10);
+    final rows = db.select(
+      'SELECT b.*, p.name AS product_name FROM product_batches b JOIN products p ON p.id = b.product_id '
+      "WHERE b.status = 'active' AND b.qty_milli > 0 AND b.expiry_date IS NOT NULL AND b.expiry_date <= ? "
+      'ORDER BY b.expiry_date, p.name',
+      [cutoff],
+    );
+    return {
+      'days': days,
+      'batches': rows.map((row) => {..._batchJson(row), 'productName': row['product_name']}).toList(),
+    };
+  }
+}
+).hasMatch(raw) ||
+          parsed == null ||
+          parsed.toIso8601String().substring(0, 10) != raw) {
         throw ApiError(400, '$label يجب أن يكون بصيغة YYYY-MM-DD');
       }
       return raw;
