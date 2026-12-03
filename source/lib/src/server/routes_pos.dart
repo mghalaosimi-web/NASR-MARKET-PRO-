@@ -314,6 +314,8 @@ extension _PosRoutes on AbdulmalikErpServer {
     }
     if (changeMilli == 0) return {'product': _productJson(p)};
     if (p['serialized'] == 1) throw ApiError(400, 'تُضاف الأجهزة المسجلة بأرقام IMEI وتُحذف بصورة فردية، ولا تُدار من خلال الجرد');
+    final batchCount = db.selectOne('SELECT COUNT(*) AS n FROM product_batches WHERE product_id = ?', [id])!['n'] as int;
+    if (batchCount > 0) throw ApiError(409, 'هذا الصنف له تشغيلات؛ استخدم تسوية الدفعة حتى لا يختلف رصيد الدفعات عن رصيد المنتج');
     if (currentMilli + changeMilli < 0 && db.setting('allow_negative_stock') == '0') {
       throw ApiError(409, 'لا يمكن أن يصبح رصيد المخزون سالباً');
     }
