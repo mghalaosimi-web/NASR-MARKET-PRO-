@@ -211,6 +211,9 @@ extension _StockRoutes on AbdulmalikErpServer {
       int cost,
       int baseCost,
       String? productUnitId,
+      String? batchNumber,
+      String? manufactureDate,
+      String? expiryDate,
       List<Map> units,
     })>[];
     var total = 0;
@@ -243,6 +246,26 @@ extension _StockRoutes on AbdulmalikErpServer {
       if (converted % 1000 != 0) throw ApiError(400, 'دقة تحويل وحدة الشراء تتجاوز دقة المخزون');
       final baseQtyMilli = converted ~/ 1000;
       final baseCost = productUnit == null ? cost : ((cost * 1000 + factorMilli ~/ 2) ~/ factorMilli);
+      final batchNumberRaw = it['batchNumber'];
+      if (batchNumberRaw != null && batchNumberRaw is! String) throw ApiError(400, 'رقم التشغيلة غير صحيح');
+      final batchNumber = (batchNumberRaw as String?)?.trim();
+      String? batchDate(Object? raw, String label) {
+        if (raw == null || raw == '') return null;
+        if (raw is! String || raw.length != 10 || raw[4] != '-' || raw[7] != '-') {
+          throw ApiError(400, label + ' يجب أن يكون بصيغة YYYY-MM-DD');
+        }
+        final parsed = DateTime.tryParse(raw);
+        if (parsed == null || parsed.toIso8601String().substring(0, 10) != raw) {
+          throw ApiError(400, label + ' غير صحيح');
+        }
+        return raw;
+      }
+      final manufactureDate = batchDate(it['manufactureDate'], 'تاريخ الإنتاج');
+      final expiryDate = batchDate(it['expiryDate'], 'تاريخ الانتهاء');
+      if (expiryDate != null && batchNumber == null) throw ApiError(400, 'يجب إدخال رقم التشغيلة عند تسجيل تاريخ الانتهاء');
+      if (manufactureDate != null && expiryDate != null && expiryDate.compareTo(manufactureDate) < 0) {
+        throw ApiError(400, 'تاريخ الانتهاء يسبق تاريخ الإنتاج');
+      }
       for (final unit in units) {
         final imei = _validImei(unit['imei']);
         if (!seenImeis.add(imei)) throw ApiError(400, 'الـ IMEI $imei متكرر في الفاتورة');
@@ -258,6 +281,9 @@ extension _StockRoutes on AbdulmalikErpServer {
         cost: cost,
         baseCost: baseCost,
         productUnitId: productUnitId,
+        batchNumber: batchNumber,
+        manufactureDate: manufactureDate,
+        expiryDate: expiryDate,
         units: units,
       ));
       total += (cost * qtyMilli / 1000).round();
