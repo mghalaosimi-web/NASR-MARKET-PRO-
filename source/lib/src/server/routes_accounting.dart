@@ -1,0 +1,228 @@
+part of 'api_server.dart';
+
+extension _AccountingRoutes on AbdulmalikErpServer {
+  void _registerAccountingRoutes(Router r) {
+    r.get('/api/accounting/accounts', _authed(_listAccounts, only: {'owner'}));
+    r.post('/api/accounting/accounts', _authed(_createAccount, only: {'owner'}));
+    r.get('/api/accounting/journal', _authed(_listJournalEntries, only: {'owner'}));
+    r.get('/api/accounting/journal/<id>', _authed(_getJournalEntry, only: {'owner'}));
+    r.post('/api/accounting/journal/<id>/reverse', _authed(_reverseJournalEntry, only: {'owner'}));
+    r.get('/api/accounting/trial-balance', _authed(_trialBalance, only: {'owner'}));
+  }
+
+  /// Creates one balanced, immutable journal entry. Must be called inside the
+  /// same SQLite transaction as the originating commercial document.
+  String _postJournal({
+    required String sourceType,
+    required String sourceId,
+    required String description,
+    required List<Map<String, Object?>> lines,
+    String? userId,
+  }) {
+    final existing = db.selectOne(
+      'SELECT id FROM journal_entries WHERE source_type = ? AND source_id = ?',
+      [sourceType, sourceId],
+    );
+    if (existing != null) return existing['id'] as String;
+
+    if (lines.length < 2) throw ApiError(500, 'القيد المحاسبي يحتاج إلى سطرين على الأقل');
+    var debit = 0;
+    var credit = 0;
+    final prepared = <({String accountId, int debit, int credit, String? description})>[];
+    for (final line in lines) {
+      final code = line['accountCode'] as String?;
+      final account = code == null ? null : db.selectOne('SELECT * FROM accounts WHERE code = ?', [code]);
+      if (account == null || account['is_active'] != 1 || account['allow_posting'] != 1) {
+        throw ApiError(500, 'حساب الترحيل غير موجود أو غير قابل للترحيل: $code');
+      }
+      final d = line['debitCents'] as int? ?? 0;
+      final c = line['creditCents'] as int? ?? 0;
+      if (d < 0 || c < 0 || (d > 0 && c > 0) || (d == 0 && c == 0)) {
+        throw ApiError(500, 'سطر القيد المحاسبي يحتوي على مبالغ غير صحيحة');
+      }
+      debit += d;
+      credit += c;
+      prepared.add((
+        accountId: account['id'] as String,
+        debit: d,
+        credit: c,
+        description: line['description'] as String?,
+      ));
+    }
+    if (debit <= 0 || debit != credit) {
+      throw ApiError(500, 'القيد غير متوازن؛ المدين $debit والدائن $credit');
+    }
+    final now = nowIso();
+    final entryId = _uuid.v4();
+    final entryNo = (db.selectOne('SELECT COALESCE(MAX(entry_no), 0) + 1 AS n FROM journal_entries')!['n'] as int);
+    db.execute(
+      'INSERT INTO journal_entries(id, entry_no, entry_date, description, source_type, source_id, status, user_id, created_at) '
+      "VALUES(?, ?, ?, ?, ?, ?, 'posted', ?, ?)",
+      [entryId, entryNo, now.substring(0, 10), description, sourceType, sourceId, userId, now],
+    );
+    for (var i = 0; i < prepared.length; i++) {
+      final line = prepared[i];
+      db.execute(
+        'INSERT INTO journal_lines(id, entry_id, line_no, account_id, description, debit_cents, credit_cents) VALUES(?, ?, ?, ?, ?, ?, ?)',
+        [_uuid.v4(), entryId, i + 1, line.accountId, line.description, line.debit, line.credit],
+      );
+    }
+    return entryId;
+  }
+
+  Object? _listAccounts(Request req, AuthUser u) {
+    final rows = db.select(
+      'SELECT a.*, p.code AS parent_code, p.name AS parent_name FROM accounts a '
+      'LEFT JOIN accounts p ON p.id = a.parent_id ORDER BY a.code',
+    );
+    return {
+      'accounts': rows.map((a) => {
+        'id': a['id'],
+        'code': a['code'],
+        'name': a['name'],
+        'parentId': a['parent_id'],
+        'parentCode': a['parent_code'],
+        'parentName': a['parent_name'],
+        'accountType': a['account_type'],
+        'normalBalance': a['normal_balance'],
+        'isActive': a['is_active'] == 1,
+        'allowPosting': a['allow_posting'] == 1,
+      }).toList(),
+    };
+  }
+
+  Future<Object?> _createAccount(Request req, AuthUser u) async {
+    final body = await _body(req);
+    final code = _requiredText(body, 'code', 'رمز الحساب');
+    if (!RegExp(r'^[0-9]{3,12}$').hasMatch(code)) throw ApiError(400, 'رمز الحساب يجب أن يكون من 3 إلى 12 رقماً');
+    final name = _requiredText(body, 'name', 'اسم الحساب');
+    final type = body['accountType'];
+    if (!const {'asset', 'liability', 'equity', 'revenue', 'contra_revenue', 'cogs', 'expense'}.contains(type)) {
+      throw ApiError(400, 'نوع الحساب غير صحيح');
+    }
+    final normal = body['normalBalance'];
+    if (normal != 'debit' && normal != 'credit') throw ApiError(400, 'الرصيد الطبيعي غير صحيح');
+    final parentId = body['parentId'] as String?;
+    if (parentId != null) {
+      final parent = db.selectOne('SELECT * FROM accounts WHERE id = ?', [parentId]);
+      if (parent == null || parent['allow_posting'] == 1 || parent['account_type'] != type) {
+        throw ApiError(400, 'الحساب الأب غير صالح أو لا يتوافق نوعه مع الحساب الفرعي');
+      }
+    }
+    final id = _uuid.v4();
+    final now = nowIso();
+    try {
+      db.execute(
+        'INSERT INTO accounts(id, code, name, parent_id, account_type, normal_balance, is_active, allow_posting, created_at, updated_at) '
+        'VALUES(?, ?, ?, ?, ?, ?, 1, ?, ?, ?)',
+        [id, code, name, parentId, type, normal, body['allowPosting'] == false ? 0 : 1, now, now],
+      );
+    } catch (_) {
+      throw ApiError(409, 'رمز الحساب مستخدم بالفعل أو يوجد تعارض في الحساب الأب');
+    }
+    _audit(u.id, 'account.create', 'account', id, '$code $name');
+    return {'account': db.selectOne('SELECT * FROM accounts WHERE id = ?', [id])};
+  }
+
+  Object? _listJournalEntries(Request req, AuthUser u) {
+    final limit = (int.tryParse(req.url.queryParameters['limit'] ?? '100') ?? 100).clamp(1, 500);
+    final rows = db.select(
+      'SELECT e.*, COALESCE(SUM(l.debit_cents), 0) AS debit_cents, COALESCE(SUM(l.credit_cents), 0) AS credit_cents '
+      'FROM journal_entries e LEFT JOIN journal_lines l ON l.entry_id = e.id '
+      'GROUP BY e.id ORDER BY e.entry_no DESC LIMIT ?',
+      [limit],
+    );
+    return {'entries': rows.map(_journalSummary).toList()};
+  }
+
+  Map<String, Object?> _journalSummary(Map<String, Object?> row) => {
+        'id': row['id'],
+        'entryNo': row['entry_no'],
+        'date': row['entry_date'],
+        'description': row['description'],
+        'sourceType': row['source_type'],
+        'sourceId': row['source_id'],
+        'status': row['status'],
+        'debitCents': row['debit_cents'],
+        'creditCents': row['credit_cents'],
+      };
+
+  Object? _getJournalEntry(Request req, AuthUser u) {
+    final id = req.params['id']!;
+    final entry = db.selectOne('SELECT * FROM journal_entries WHERE id = ?', [id]);
+    if (entry == null) throw ApiError(404, 'القيد غير موجود');
+    final lines = db.select(
+      'SELECT l.*, a.code AS account_code, a.name AS account_name FROM journal_lines l '
+      'JOIN accounts a ON a.id = l.account_id WHERE l.entry_id = ? ORDER BY l.line_no',
+      [id],
+    );
+    return {
+      'entry': _journalSummary({
+        ...entry,
+        'debit_cents': lines.fold<int>(0, (s, l) => s + (l['debit_cents'] as int)),
+        'credit_cents': lines.fold<int>(0, (s, l) => s + (l['credit_cents'] as int)),
+      }),
+      'lines': lines.map((l) => {
+        'lineNo': l['line_no'],
+        'accountCode': l['account_code'],
+        'accountName': l['account_name'],
+        'description': l['description'],
+        'debitCents': l['debit_cents'],
+        'creditCents': l['credit_cents'],
+      }).toList(),
+    };
+  }
+
+  Object? _trialBalance(Request req, AuthUser u) {
+    final rows = db.select(
+      'SELECT a.id, a.code, a.name, a.account_type, a.normal_balance, '
+      'COALESCE(SUM(l.debit_cents), 0) AS debit_cents, COALESCE(SUM(l.credit_cents), 0) AS credit_cents '
+      'FROM accounts a LEFT JOIN journal_lines l ON l.account_id = a.id '
+      'LEFT JOIN journal_entries e ON e.id = l.entry_id AND e.status = \'posted\' '
+      'GROUP BY a.id ORDER BY a.code',
+    );
+    final debit = rows.fold<int>(0, (s, a) => s + (a['debit_cents'] as int));
+    final credit = rows.fold<int>(0, (s, a) => s + (a['credit_cents'] as int));
+    return {
+      'accounts': rows.map((a) => {
+        'code': a['code'],
+        'name': a['name'],
+        'accountType': a['account_type'],
+        'normalBalance': a['normal_balance'],
+        'debitCents': a['debit_cents'],
+        'creditCents': a['credit_cents'],
+        'balanceCents': (a['debit_cents'] as int) - (a['credit_cents'] as int),
+      }).toList(),
+      'totalDebitCents': debit,
+      'totalCreditCents': credit,
+      'balanced': debit == credit,
+    };
+  }
+
+  Future<Object?> _reverseJournalEntry(Request req, AuthUser u) async {
+    final id = req.params['id']!;
+    final result = db.transaction(() {
+      final entry = db.selectOne('SELECT * FROM journal_entries WHERE id = ?', [id]);
+      if (entry == null) throw ApiError(404, 'القيد غير موجود');
+      if (entry['status'] == 'reversed') throw ApiError(409, 'القيد معكوس مسبقاً');
+      final originalLines = db.select('SELECT * FROM journal_lines WHERE entry_id = ? ORDER BY line_no', [id]);
+      final lines = originalLines.map((line) => {
+        'accountCode': db.selectOne('SELECT code FROM accounts WHERE id = ?', [line['account_id']])!['code'],
+        'debitCents': line['credit_cents'],
+        'creditCents': line['debit_cents'],
+        'description': 'عكس: ${line['description'] ?? entry['description']}',
+      }).toList();
+      final reversalId = _postJournal(
+        sourceType: 'reversal',
+        sourceId: id,
+        description: 'عكس القيد رقم ${entry['entry_no']}',
+        lines: lines,
+        userId: u.id,
+      );
+      db.execute("UPDATE journal_entries SET status = 'reversed' WHERE id = ?", [id]);
+      return reversalId;
+    });
+    _audit(u.id, 'journal.reverse', 'journal_entry', id, 'عكس القيد');
+    return {'reversalEntryId': result};
+  }
+}
