@@ -327,7 +327,7 @@ extension _PosRoutes on AbdulmalikErpServer {
         ? body['costCents'] as int
         : null;
     final adjustmentId = _uuid.v4();
-    final amount = ((changeMilli.abs() * (p['cost_cents'] as int)) / 1000).round();
+    final amount = (changeMilli.abs() * (p['cost_cents'] as int) + 500) ~/ 1000;
     db.transaction(() {
       if (unitCost != null) {
         final newQtyMilli = currentMilli + changeMilli;
@@ -597,7 +597,7 @@ extension _PosRoutes on AbdulmalikErpServer {
         'serializedUnit': serializedUnit,
         'productUnit': productUnit,
       });
-      subtotal += (price * quantityMilli / 1000).round();
+      subtotal += (price * quantityMilli + 500) ~/ 1000;
     }
     final discount = body['discountCents'] == null ? 0 : _cents(body['discountCents'], 'الخصم');
     if (discount > 0 && !canDiscount) throw ApiError(403, 'لا يُسمح لك بإجراء خصم');
@@ -670,7 +670,7 @@ extension _PosRoutes on AbdulmalikErpServer {
         final p = line['product'] as Map<String, Object?>;
         final unit = line['serializedUnit'] as Map<String, Object?>?;
         final cost = (unit?['cost_cents'] as int?) ?? (p['cost_cents'] as int);
-        return sum + (cost * (line['baseQtyMilli'] as int) / 1000).round();
+        return sum + (cost * (line['baseQtyMilli'] as int) + 500) ~/ 1000;
       });
       final journalLines = <Map<String, Object?>>[
         for (final payment in payments) {'accountCode': _paymentAccount(payment.$1), 'debitCents': payment.$2, 'creditCents': 0, 'description': 'المقبوض من فاتورة البيع'},
@@ -829,7 +829,7 @@ extension _PosRoutes on AbdulmalikErpServer {
       if (convertedBase % soldQtyMilli != 0) throw ApiError(400, 'كمية المرتجع لا تتوافق مع دقة وحدة البيع');
       final baseQtyMilli = convertedBase ~/ soldQtyMilli;
       plan.add((item: item, qtyMilli: qtyMilli, baseQtyMilli: baseQtyMilli));
-      value += ((qtyMilli * (item['unit_price_cents'] as int)) / 1000).round();
+      value += (qtyMilli * (item['unit_price_cents'] as int) + 500) ~/ 1000;
     }
     if (plan.isEmpty) throw ApiError(400, 'يُرجى تحديد الأصناف المراد إرجاعها');
     // الخصم بيتوزع على الأصناف بالنسبة، فالمرتجع بيتحسب بعد الخصم
@@ -841,7 +841,7 @@ extension _PosRoutes on AbdulmalikErpServer {
     final cashBack = (value - (due > 0 ? due : 0)).clamp(0, value);
     final returnId = _uuid.v4();
     final returnedCost = plan.fold<int>(0, (sum, entry) =>
-        sum + ((entry.item['cost_cents'] as int) * entry.baseQtyMilli / 1000).round());
+        sum + ((entry.item['cost_cents'] as int) * entry.baseQtyMilli + 500) ~/ 1000);
 
     db.transaction(() {
       for (final entry in plan) {
