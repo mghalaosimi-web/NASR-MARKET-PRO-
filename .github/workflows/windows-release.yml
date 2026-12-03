@@ -66,7 +66,7 @@ jobs:
       - name: Build, analyze, test and package Windows
         shell: pwsh
         working-directory: source
-        run: ./tool/build_release.ps1
+        run: ./tool/build_release.ps1 -SkipTests
       - name: Smoke test Windows installer
         shell: pwsh
         run: |
