@@ -497,7 +497,7 @@ class _LineEditor extends StatefulWidget {
 
 class _LineEditorState extends State<_LineEditor> {
   late final _cost = TextEditingController(text: moneyInput(widget.line.cost));
-  late final _qty = TextEditingController(text: '${widget.line.qty}');
+  late final _qty = TextEditingController(text: _formatPurchaseQuantityMilli(widget.line.quantityMilli));
   final _imei = TextEditingController();
 
   @override
@@ -526,7 +526,7 @@ class _LineEditorState extends State<_LineEditor> {
         padding: const EdgeInsets.all(12),
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           Row(children: [
-            Expanded(child: Text(l.product.name, style: const TextStyle().semiBold)),
+            Expanded(child: Text(l.product.name + (l.productUnit == null ? '' : ' • ${l.productUnit!.name}'), style: const TextStyle().semiBold)),
             IconButton(icon: const Icon(Icons.close_rounded), onPressed: widget.onRemove),
           ]),
           Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -535,10 +535,10 @@ class _LineEditorState extends State<_LineEditor> {
                 width: 100,
                 child: TextField(
                   controller: _qty,
-                  keyboardType: TextInputType.number,
+                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
                   decoration: const InputDecoration(labelText: 'الكمية'),
                   onChanged: (v) {
-                    l.qty = int.tryParse(latinDigits(v)) ?? 0;
+                    l.quantityMilli = _parsePurchaseQuantityMilli(v) ?? 0;
                     widget.onChanged();
                   },
                 ),
@@ -548,7 +548,7 @@ class _LineEditorState extends State<_LineEditor> {
             Expanded(
               child: MoneyField(
                 controller: _cost,
-                label: 'سعر شراء القطعة',
+                label: l.productUnit == null ? 'سعر شراء وحدة الأساس' : 'سعر شراء ${l.productUnit!.name}',
                 onChanged: (v) {
                   l.cost = parseMoney(v) ?? 0;
                   widget.onChanged();
@@ -587,7 +587,7 @@ class _LineEditorState extends State<_LineEditor> {
                 ),
             ]),
           ],
-          Align(alignment: AlignmentDirectional.centerEnd, child: Text('الإجمالي: ${money(l.count * l.cost)}')),
+          Align(alignment: AlignmentDirectional.centerEnd, child: Text('الإجمالي: ${money(l.totalCents)}')),
         ]),
       ),
     );
