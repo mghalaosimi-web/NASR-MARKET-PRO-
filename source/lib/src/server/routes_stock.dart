@@ -109,6 +109,16 @@ extension _StockRoutes on AbdulmalikErpServer {
         [_uuid.v4(), id, amount, method.name, _optionalText(body, 'note'), u.id, nowIso()],
       );
       _cashMove('supplier_payment', -amount, method, userId: u.id, refType: 'supplier', refId: id, note: s['name'] as String);
+      _postJournal(
+        sourceType: 'supplier_payment',
+        sourceId: _uuid.v4(),
+        description: 'دفعة إلى المورد ${s['name']}',
+        lines: [
+          {'accountCode': '2100', 'debitCents': amount, 'creditCents': 0, 'description': 'تخفيض رصيد المورد'},
+          {'accountCode': _paymentAccount(method), 'debitCents': 0, 'creditCents': amount, 'description': 'سداد للمورد'},
+        ],
+        userId: u.id,
+      );
     });
     _audit(u.id, 'supplier.payment', 'supplier', id, '${s['name']}: ${_money(amount)}');
     _broadcast('suppliers');
