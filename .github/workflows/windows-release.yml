@@ -73,16 +73,16 @@ jobs:
           $versionLine = Get-Content 'source/pubspec.yaml' | Where-Object { $_.StartsWith('version:') } | Select-Object -First 1
           if (-not $versionLine) { throw 'Could not read app version for installer smoke test.' }
           $version = ($versionLine -split ':', 2)[1].Trim().Split('+')[0]
-          $installer = Join-Path $env:GITHUB_WORKSPACE "builds\ABDULMALIK-ERP-Setup-$version.exe"
+          $installer = Join-Path $env:GITHUB_WORKSPACE "builds\NASR-MARKET-PRO-Setup-$version.exe"
           if (-not (Test-Path $installer)) { throw "Installer not found: $installer" }
 
-          $installDir = Join-Path $env:RUNNER_TEMP 'ABDULMALIK-ERP-smoke'
+          $installDir = Join-Path $env:RUNNER_TEMP 'NASR-MARKET-PRO-smoke'
           if (Test-Path $installDir) { Remove-Item -Recurse -Force $installDir }
           $arguments = @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/SP-', "/DIR=`"$installDir`"")
           $install = Start-Process -FilePath $installer -ArgumentList $arguments -Wait -PassThru
           if ($install.ExitCode -ne 0) { throw "Silent installation failed with exit code $($install.ExitCode)." }
 
-          $exe = Join-Path $installDir 'abdulmalik_erp.exe'
+          $exe = Join-Path $installDir 'nasr_market_pro.exe'
           $uninstaller = Join-Path $installDir 'unins000.exe'
           if (-not (Test-Path $exe)) { throw 'Installed application executable is missing.' }
           if (-not (Test-Path $uninstaller)) { throw 'Installed uninstaller is missing.' }
@@ -108,7 +108,7 @@ jobs:
       - name: Upload Windows installer
         uses: actions/upload-artifact@v4
         with:
-          name: ABDULMALIK-ERP-Windows-Setup
-          path: builds/ABDULMALIK-ERP-Setup-*.exe
+          name: NASR-MARKET-PRO-Windows-Setup
+          path: builds/NASR-MARKET-PRO-Setup-*.exe
           if-no-files-found: error
           retention-days: 30
