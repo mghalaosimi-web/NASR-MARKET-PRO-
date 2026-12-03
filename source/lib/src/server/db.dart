@@ -857,4 +857,27 @@ const _migrations = <String>[
   CREATE INDEX idx_purchase_return_items_return ON purchase_return_items(purchase_return_id);
   ''',
 
+  // v19: فرض تفرد الباركود عبر جدول المنتجات ووحدات التعبئة على مستوى SQLite.
+  '''
+  CREATE TRIGGER trg_products_barcode_unique_units_insert
+  BEFORE INSERT ON products
+  WHEN NEW.barcode IS NOT NULL AND EXISTS (SELECT 1 FROM product_units WHERE barcode = NEW.barcode)
+  BEGIN SELECT RAISE(ABORT, 'barcode already assigned to a product unit'); END;
+
+  CREATE TRIGGER trg_products_barcode_unique_units_update
+  BEFORE UPDATE OF barcode ON products
+  WHEN NEW.barcode IS NOT NULL AND EXISTS (SELECT 1 FROM product_units WHERE barcode = NEW.barcode)
+  BEGIN SELECT RAISE(ABORT, 'barcode already assigned to a product unit'); END;
+
+  CREATE TRIGGER trg_product_units_barcode_unique_products_insert
+  BEFORE INSERT ON product_units
+  WHEN NEW.barcode IS NOT NULL AND EXISTS (SELECT 1 FROM products WHERE barcode = NEW.barcode)
+  BEGIN SELECT RAISE(ABORT, 'barcode already assigned to a product'); END;
+
+  CREATE TRIGGER trg_product_units_barcode_unique_products_update
+  BEFORE UPDATE OF barcode ON product_units
+  WHEN NEW.barcode IS NOT NULL AND EXISTS (SELECT 1 FROM products WHERE barcode = NEW.barcode)
+  BEGIN SELECT RAISE(ABORT, 'barcode already assigned to a product'); END;
+  ''',
+
 ];
