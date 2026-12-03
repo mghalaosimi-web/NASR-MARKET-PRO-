@@ -314,7 +314,7 @@ class _ProductTile extends StatelessWidget {
                   Expanded(child: Text(money(p.priceCents), style: TextStyle(color: scheme.primary).bold)),
                   if (p.trackStock)
                     Text(
-                      '${p.qty}',
+                      '${p.formattedQty}',
                       style: TextStyle(fontSize: 12, color: p.isLow ? scheme.error : scheme.onSurfaceVariant).semiBold,
                     ),
                 ],
