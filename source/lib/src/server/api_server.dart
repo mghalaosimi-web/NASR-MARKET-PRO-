@@ -29,6 +29,7 @@ part 'firebase_sync.dart';
 part 'routes_approval.dart';
 part 'routes_pos.dart';
 part 'routes_inventory.dart';
+part 'routes_accounting.dart';
 part 'routes_repair_extra.dart';
 part 'routes_reports.dart';
 part 'routes_org.dart';
@@ -201,6 +202,7 @@ class AbdulmalikErpServer {
     _registerApprovalRoutes(r);
     _registerPosRoutes(r);
     _registerInventoryRoutes(r);
+    _registerAccountingRoutes(r);
     _registerStockRoutes(r);
     _registerServiceRoutes(r);
     _registerRepairExtraRoutes(r);
