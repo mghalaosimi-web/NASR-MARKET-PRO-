@@ -588,9 +588,7 @@ extension _PosRoutes on AbdulmalikErpServer {
       }
 
       final factorMilli = productUnit == null ? 1000 : productUnit['factor_milli'] as int;
-      final converted = quantityMilli * factorMilli;
-      if (converted % 1000 != 0) throw ApiError(400, 'دقة معامل التحويل تتجاوز دقة المخزون المسموح بها');
-      final baseQtyMilli = converted ~/ 1000;
+      final baseQtyMilli = _toBaseQuantityMilli(quantityMilli, factorMilli);
       if (serializedUnit == null && p['track_stock'] == 1 &&
           (p['qty_milli'] as int) < baseQtyMilli &&
           db.setting('allow_negative_stock') == '0') {
