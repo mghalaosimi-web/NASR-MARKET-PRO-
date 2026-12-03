@@ -4,11 +4,11 @@ import 'package:abdulmalik_erp/src/server/db.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  test('inventory and accounting schema v16 creates units, batches, warehouses, journal and transfer documents safely', () async {
+  test('inventory and accounting schema v17 creates units, batches, warehouses, journal, transfer and count documents safely', () async {
     final dir = await Directory.systemTemp.createTemp('nasr_inventory_schema');
     final db = AppDb.open('${dir.path}/inventory.db');
     try {
-      expect(db.raw.userVersion, 16);
+      expect(db.raw.userVersion, 17);
       expect(db.selectOne("SELECT code FROM accounts WHERE code = '1300'")!['code'], '1300');
       expect(db.selectOne("SELECT allow_posting FROM accounts WHERE code = '1000'")!['allow_posting'], 0);
       expect(db.selectOne('SELECT COUNT(*) AS n FROM warehouses')!['n'], 1);
