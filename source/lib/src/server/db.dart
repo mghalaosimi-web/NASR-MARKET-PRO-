@@ -721,4 +721,14 @@ const _migrations = <String>[
     ('acc-6900', '6900', 'مصروفات تشغيلية أخرى', 'acc-6000', 'expense', 'debit', 1, datetime('now'), datetime('now'));
   ''',
 
+  // v12: توثيق كميات الأساس والدفعات التي استهلكها البيع والدفعات التي أعادها المرتجع.
+  '''
+  ALTER TABLE sale_items ADD COLUMN base_qty_milli INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE sale_items ADD COLUMN returned_qty_milli INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE sale_items ADD COLUMN returned_batch_allocations TEXT NOT NULL DEFAULT '[]';
+  UPDATE sale_items
+  SET base_qty_milli = qty * 1000,
+      returned_qty_milli = returned_qty * 1000;
+  ''',
+
 ];
