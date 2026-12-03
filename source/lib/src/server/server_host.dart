@@ -34,7 +34,7 @@ class ServerHost {
     final isolate = await Isolate.spawn(
       _serverMain,
       [ready.sendPort, dataDir, port],
-      debugName: 'abdulmalik-erp-server',
+      debugName: 'nasr-market-pro-server',
       // خطأ في حتة مش هيوقّع السيرفر كله، بيتسجل بس
       errorsAreFatal: false,
       onExit: exit.sendPort,

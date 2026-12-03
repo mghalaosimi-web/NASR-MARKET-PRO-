@@ -1,7 +1,7 @@
 enum Role {
   owner('المالك'),
-  reception('استقبال'),
-  technician('فني');
+  reception('أمين صندوق'),
+  technician('موظف مخزون');
 
   const Role(this.label);
   final String label;
@@ -57,7 +57,7 @@ class ServerInfo {
   });
 
   factory ServerInfo.fromJson(Map<String, dynamic> j) {
-    if (j['app'] != 'abdulmalik_erp') throw const FormatException('not an ABDULMALIK ERP server');
+    if (j['app'] != 'nasr_market_pro') throw const FormatException('not a NASR MARKET PRO server');
     return ServerInfo(
       serverId: j['serverId'] as String? ?? '',
       setupDone: j['setupDone'] as bool? ?? false,

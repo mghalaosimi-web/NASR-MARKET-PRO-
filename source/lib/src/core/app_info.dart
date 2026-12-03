@@ -1,6 +1,5 @@
-const appName = 'ABDULMALIK ERP';
-const appVersion = '1.1.0';
-/// API compatibility remains unchanged for existing local installations.
+const appName = 'NASR MARKET PRO';
+const appVersion = '1.0.0';
+/// The NASR client and server use an isolated protocol identity.
 const apiVersion = 1;
-/// Support contact is intentionally unset until the owner supplies an official number.
 const supportWhatsApp = '';

@@ -1,3 +1,3 @@
-# ABDULMALIK ERP application
+# NASR MARKET PRO
 
-The Flutter application source is in this directory. Start with the [repository README](../README.md), [development guide](../DEVELOPMENT.md), and [architecture](../ARCHITECTURE.md).
+نظام إدارة السوبر ماركت. راجع `../README_AR.md` للتعريف والوحدات الحالية وخطوات البناء.

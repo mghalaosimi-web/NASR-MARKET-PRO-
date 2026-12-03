@@ -8,9 +8,9 @@
 int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
                       _In_ wchar_t *command_line, _In_ int show_command) {
   // نسخة واحدة بس من البرنامج (هي اللي فيها السيرفر). لو اتفتح تاني، نظهر الشباك المفتوح.
-  HANDLE instance_mutex = ::CreateMutexW(nullptr, TRUE, L"Local\\ABDULMALIK-ERP-SingleInstance");
+  HANDLE instance_mutex = ::CreateMutexW(nullptr, TRUE, L"Local\\NASR-MARKET-PRO-SingleInstance");
   if (::GetLastError() == ERROR_ALREADY_EXISTS) {
-    HWND existing = ::FindWindowW(L"FLUTTER_RUNNER_WIN32_WINDOW", L"ABDULMALIK ERP");
+    HWND existing = ::FindWindowW(L"FLUTTER_RUNNER_WIN32_WINDOW", L"NASR MARKET PRO");
     if (existing) {
       ::ShowWindow(existing, ::IsIconic(existing) ? SW_RESTORE : SW_SHOW);
       ::SetForegroundWindow(existing);
@@ -38,7 +38,7 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
   FlutterWindow window(project);
   Win32Window::Point origin(10, 10);
   Win32Window::Size size(1280, 800);
-  if (!window.Create(L"ABDULMALIK ERP", origin, size)) {
+  if (!window.Create(L"NASR MARKET PRO", origin, size)) {
     return EXIT_FAILURE;
   }
   window.SetQuitOnClose(true);

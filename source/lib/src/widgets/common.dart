@@ -12,22 +12,25 @@ class AbdulmalikErpLogo extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (showName) {
-      return Image.asset(
-        'assets/branding/abdulmalik-communications.png',
-        width: size * 4.8,
-        height: size * 2.85,
-        fit: BoxFit.contain,
-        semanticLabel: 'عبدالملك للاتصالات - ABDULMALIK COMMUNICATIONS',
-      );
-    }
-    return Image.asset(
-      'assets/branding/abdulmalik-mark.png',
+    final color = Theme.of(context).colorScheme.primary;
+    final mark = Container(
       width: size,
       height: size,
-      fit: BoxFit.contain,
-      semanticLabel: 'ABDULMALIK',
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.10),
+        borderRadius: BorderRadius.circular(size * 0.28),
+      ),
+      child: Icon(Icons.storefront_rounded, size: size * 0.66, color: color),
     );
+    if (!showName) return mark;
+    return Row(mainAxisSize: MainAxisSize.min, children: [
+      mark,
+      const SizedBox(width: 10),
+      const Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+        Text('NASR', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, letterSpacing: 1.2)),
+        Text('MARKET PRO', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, letterSpacing: 1.0)),
+      ]),
+    ]);
   }
 }
 

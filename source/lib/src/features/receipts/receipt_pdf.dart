@@ -72,11 +72,7 @@ Future<Uint8List> buildReceiptPdf(
       : 1.15;
   final delivered = t.status == TicketStatus.delivered;
   final link = delivered ? null : shop.trackingLink(t.publicToken);
-  final logoBytes =
-      shop.logo ??
-      (await rootBundle.load('assets/branding/abdulmalik-communications.png'))
-          .buffer
-          .asUint8List();
+  final logoBytes = shop.logo;
   final doc = pw.Document(
     theme: theme,
     title: 'إيصال ${t.number}',
@@ -115,11 +111,9 @@ Future<Uint8List> buildReceiptPdf(
     crossAxisAlignment: pw.CrossAxisAlignment.stretch,
     children: [
       pw.Center(
-        child: pw.Image(
-          pw.MemoryImage(logoBytes),
-          height: 44 * scale,
-          fit: pw.BoxFit.contain,
-        ),
+        child: logoBytes == null
+            ? pw.Text('NASR MARKET PRO', style: st(12, bold: true))
+            : pw.Image(pw.MemoryImage(logoBytes), height: 44 * scale, fit: pw.BoxFit.contain),
       ),
       pw.Center(
         child: pw.Text(
@@ -249,7 +243,7 @@ Future<Uint8List> buildReceiptPdf(
       pw.SizedBox(height: 6),
       pw.Center(
         child: pw.Text(
-          'ABDULMALIK ERP',
+          'NASR MARKET PRO',
           style: st(6).copyWith(color: PdfColors.grey600),
         ),
       ),
@@ -375,11 +369,7 @@ Future<Uint8List> buildSalePdf(
       : _isRoll(size)
       ? 1.0
       : 1.15;
-  final logoBytes =
-      shop.logo ??
-      (await rootBundle.load('assets/branding/abdulmalik-communications.png'))
-          .buffer
-          .asUint8List();
+  final logoBytes = shop.logo;
   final doc = pw.Document(
     theme: theme,
     title: 'فاتورة ${s.number}',
@@ -410,11 +400,9 @@ Future<Uint8List> buildSalePdf(
     crossAxisAlignment: pw.CrossAxisAlignment.stretch,
     children: [
       pw.Center(
-        child: pw.Image(
-          pw.MemoryImage(logoBytes),
-          height: 40 * scale,
-          fit: pw.BoxFit.contain,
-        ),
+        child: logoBytes == null
+            ? pw.Text('NASR MARKET PRO', style: st(12, bold: true))
+            : pw.Image(pw.MemoryImage(logoBytes), height: 40 * scale, fit: pw.BoxFit.contain),
       ),
       pw.Center(
         child: pw.Text(
@@ -494,7 +482,7 @@ Future<Uint8List> buildSalePdf(
       pw.SizedBox(height: 4),
       pw.Center(
         child: pw.Text(
-          'ABDULMALIK ERP',
+          'NASR MARKET PRO',
           style: st(6).copyWith(color: PdfColors.grey600),
         ),
       ),
@@ -673,7 +661,7 @@ Future<Uint8List> buildUsedPurchasePdf(PhoneUnit u, ShopProfile shop) async {
       pw.SizedBox(height: 8),
       pw.Center(
         child: pw.Text(
-          'ABDULMALIK ERP',
+          'NASR MARKET PRO',
           style: st(6).copyWith(color: PdfColors.grey600),
         ),
       ),

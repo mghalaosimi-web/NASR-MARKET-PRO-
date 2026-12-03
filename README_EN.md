@@ -1,22 +1,18 @@
-# ABDULMALIK ERP
+# NASR MARKET PRO
 
-**Windows x64 desktop ERP for phone repair and retail shops.**
+**نظام إدارة السوبر ماركت والمبيعات والمخزون — Windows x64**
 
-ABDULMALIK ERP combines repair-ticket management, POS, general inventory, a dedicated accessories section, IMEI-tracked phones, purchases, customers, cash drawer, shop services, reports, users/roles, audit history, and backup/restore.
+NASR MARKET PRO is an offline-first supermarket management application based on Flutter, SQLite and a local shop server. It reuses the original project's POS, barcode, inventory, purchasing, customer, cash-drawer, reporting, user-permission and backup foundations while replacing the phone-shop navigation and product presets with supermarket workflows.
 
-The Windows PC hosts the local application and SQLite database. A local HTTP service supports shop-LAN clients. Core Windows workflows are offline-first.
+## Main modules
+- Point of sale with barcode scanning, invoices, returns and cash-drawer sessions.
+- Product catalogue, categories, stock quantities, low-stock alerts and spreadsheet import.
+- Purchases, suppliers, customer accounts and payment tracking.
+- Sales, inventory and financial reports.
+- Multiple users, roles, audit history, backup and restore.
 
-## Release scope and limitations
-
-- Windows x64 is the current release target.
-- Android source and a manual experimental build workflow remain, but Android is not declared production-ready.
-- Firebase/Firestore code is retained as a future development base; configuration is empty and cloud sync/public tracking are disabled by default.
-- Activation, subscription, trial, and device-limit features are deferred.
-- LAN transport and cryptographic handling need additional security review before use on untrusted networks.
-
-## Build
-
-On Windows 10/11 x64 install Flutter stable, Visual Studio 2022 Build Tools with Desktop development with C++, and Inno Setup 6. Then run:
+## Build (Windows 10/11 x64)
+Requirements: Flutter stable SDK matching `source/pubspec.yaml`, Visual Studio 2022 Build Tools with Desktop development with C++, and Inno Setup 6.
 
 ```powershell
 cd source
@@ -24,10 +20,9 @@ flutter doctor -v
 powershell -ExecutionPolicy Bypass -File .\tool\build_release.ps1
 ```
 
-The script runs dependency restoration, static analysis, tests, Windows release compilation, and Inno Setup packaging.
+The release script runs package resolution, static analysis and tests, builds the Windows x64 application and produces a `NASR-MARKET-PRO-Setup-<version>.exe` installer.
 
-## Safety
+## Current scope and limitations
+The inherited database and API still contain internal repair-related tables and routes, but the supermarket navigation and dashboard do not expose those workflows. Perishable-item batches, expiry-date alerts, weighing-scale integration, purchase-order receiving by batch and tax/e-invoice localization are not yet implemented and must not be assumed available.
 
-Test backup/restore before production use, keep the host on a trusted LAN, do not expose the local HTTP service publicly, and never commit credentials or signing keys. Read [SECURITY.md](SECURITY.md), [ARCHITECTURE.md](ARCHITECTURE.md), and [PROVENANCE.md](PROVENANCE.md).
-
-Product branding does not replace or erase source-code authorship. No open-source license was found in the inspected upstream snapshot; see [LICENSE_STATUS.md](LICENSE_STATUS.md).
+Cloud synchronization remains disabled by default. Keep the local server on a trusted shop LAN and do not expose it directly to the public internet. Review `SECURITY.md` and `LICENSE_STATUS.md` before deployment or redistribution.

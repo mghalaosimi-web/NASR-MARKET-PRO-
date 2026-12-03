@@ -207,7 +207,7 @@ String activationMessage(Map<String, dynamic> s) {
   }
 
   return [
-    'طلب تفعيل ABDULMALIK ERP',
+    'طلب تفعيل NASR MARKET PRO',
     if (v('shopName') != null) 'المحل: ${v('shopName')}',
     if (v('branchName') != null && v('branchName') != 'الفرع الرئيسي') 'الفرع: ${v('branchName')}',
     if (v('ownerName') != null) 'صاحب المحل: ${v('ownerName')}',

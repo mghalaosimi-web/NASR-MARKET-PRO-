@@ -16,7 +16,7 @@ try {
     $builds = Join-Path $repoRoot 'builds'
     New-Item -ItemType Directory -Force -Path $builds | Out-Null
 
-    Write-Host "== ABDULMALIK ERP $version / Windows x64 =="
+    Write-Host "== NASR MARKET PRO $version / Windows x64 =="
     flutter pub get
     if ($LASTEXITCODE -ne 0) { throw 'flutter pub get failed.' }
 
@@ -31,7 +31,7 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'Windows Release build failed.' }
 
     $release = Join-Path $sourceRoot 'build\windows\x64\runner\Release'
-    $exe = Join-Path $release 'abdulmalik_erp.exe'
+    $exe = Join-Path $release 'nasr_market_pro.exe'
     if (-not (Test-Path $exe)) { throw "Windows executable not found: $exe" }
 
     # Include the official Microsoft x64 VC++ runtime installer so first-time
@@ -49,10 +49,10 @@ try {
     $iscc = $isccCandidates | Where-Object { Test-Path $_ } | Select-Object -First 1
     if (-not $iscc) { throw 'Inno Setup 6 ISCC.exe was not found.' }
 
-    & $iscc "/DAppVersion=$version" "/DOutputDir=$builds" (Join-Path $sourceRoot 'installer\abdulmalik_erp.iss')
+    & $iscc "/DAppVersion=$version" "/DOutputDir=$builds" (Join-Path $sourceRoot 'installer\nasr_market_pro.iss')
     if ($LASTEXITCODE -ne 0) { throw 'Inno Setup compilation failed.' }
 
-    $installer = Join-Path $builds "ABDULMALIK-ERP-Setup-$version.exe"
+    $installer = Join-Path $builds "NASR-MARKET-PRO-Setup-$version.exe"
     if (-not (Test-Path $installer)) { throw 'Installer output is missing.' }
     $hash = (Get-FileHash $installer -Algorithm SHA256).Hash
     Write-Host "SUCCESS: $installer"

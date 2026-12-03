@@ -89,7 +89,7 @@ class AbdulmalikErpServer {
     await initializeDateFormatting('ar');
     await Directory(dataDir).create(recursive: true);
     applyPendingRestore(dataDir);
-    db = AppDb.open(p.join(dataDir, 'fixtrack.db'));
+    db = AppDb.open(p.join(dataDir, 'nasr_market.db'));
     if (db.setting('server_id') == null) db.setSetting('server_id', _uuid.v4());
     _log.write('INFO', 'السيرفر اشتغل ($appName $appVersion)');
     final health = db.integrity();
@@ -274,7 +274,7 @@ class AbdulmalikErpServer {
     final shop = db.selectOne('SELECT name FROM shop LIMIT 1');
     final branch = db.selectOne('SELECT name FROM branches WHERE is_local = 1 LIMIT 1');
     return {
-      'app': 'abdulmalik_erp',
+      'app': 'nasr_market_pro',
       'api': apiVersion,
       'version': appVersion,
       'serverId': db.setting('server_id'),

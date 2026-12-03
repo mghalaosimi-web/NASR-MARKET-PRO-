@@ -89,13 +89,13 @@ BEGIN
     BEGIN
         BLOCK "040904e4"
         BEGIN
-            VALUE "CompanyName", "ABDULMALIK ERP" "\0"
-            VALUE "FileDescription", "ABDULMALIK ERP" "\0"
+            VALUE "CompanyName", "NASR MARKET PRO" "\0"
+            VALUE "FileDescription", "NASR MARKET PRO" "\0"
             VALUE "FileVersion", VERSION_AS_STRING "\0"
-            VALUE "InternalName", "abdulmalik-erp" "\0"
-            VALUE "LegalCopyright", "Copyright (C) 2026 FixTrack. All rights reserved." "\0"
-            VALUE "OriginalFilename", "abdulmalik_erp.exe" "\0"
-            VALUE "ProductName", "ABDULMALIK ERP" "\0"
+            VALUE "InternalName", "nasr-market-pro" "\0"
+            VALUE "LegalCopyright", "Copyright (C) 2026 NASR MARKET PRO. All rights reserved." "\0"
+            VALUE "OriginalFilename", "nasr_market_pro.exe" "\0"
+            VALUE "ProductName", "NASR MARKET PRO" "\0"
             VALUE "ProductVersion", VERSION_AS_STRING "\0"
         END
     END

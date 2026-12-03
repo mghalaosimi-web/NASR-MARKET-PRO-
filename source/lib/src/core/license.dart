@@ -77,7 +77,7 @@ class LicenseException implements Exception {
 /// "كود الجهاز" اللي المحل بيبعته لصاحب البرنامج: 10 حروف من بصمة السيرفر (XXXXX-XXXXX).
 String deviceCodeFor(String serverId) {
   const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-  final digest = sha256.convert(utf8.encode('abdulmalik-erp-device:$serverId')).bytes;
+  final digest = sha256.convert(utf8.encode('nasr-market-pro-device:$serverId')).bytes;
   final chars = [for (var i = 0; i < 10; i++) alphabet[digest[i] % alphabet.length]].join();
   return '${chars.substring(0, 5)}-${chars.substring(5)}';
 }

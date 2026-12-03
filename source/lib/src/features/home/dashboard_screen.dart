@@ -3,88 +3,72 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/app_config.dart';
 import '../../core/format.dart';
-import '../../core/models.dart';
-import '../../core/session.dart';
 import '../../core/locale.dart';
+import '../../core/session.dart';
 import '../../core/theme.dart';
-import '../../core/ticket_models.dart';
 import '../../widgets/common.dart';
-import '../../widgets/ticket_widgets.dart';
-import '../../core/messages.dart';
-import '../messages/message_dialog.dart';
+import '../inventory/products_screen.dart';
+import '../pos/cash_screen.dart';
+import '../pos/pos_screen.dart';
+import '../purchases/purchases_screen.dart';
+import '../reports/reports_screen.dart';
 import '../tickets/providers.dart';
-import '../tickets/tickets_screen.dart';
 
 class DashboardScreen extends ConsumerWidget {
   const DashboardScreen({super.key});
 
-  void _openList(BuildContext context, String scope) => Navigator.push(
+  void _open(BuildContext context, Widget page) => Navigator.push(
         context,
-        MaterialPageRoute<void>(builder: (_) => TicketsScreen(initialScope: scope, standalone: true)),
+        MaterialPageRoute<void>(builder: (_) => page),
       );
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final session = ref.watch(sessionProvider).value!;
-    final user = session.user!;
     final info = session.info!;
-    final text = Theme.of(context).textTheme;
     final ar = ref.watch(localeProvider).languageCode == 'ar';
-    final scheme = Theme.of(context).colorScheme;
     final isServer = ref.read(appConfigProvider).mode == AppMode.server;
     final stats = ref.watch(dashboardProvider);
     final s = stats.value;
-    final canIntake = user.role != Role.technician;
-    final greeting = ar ? (DateTime.now().hour < 12 ? 'صباح الخير' : 'مساء الخير') : (DateTime.now().hour < 12 ? 'Good morning' : 'Good evening');
+    final text = Theme.of(context).textTheme;
+    final scheme = Theme.of(context).colorScheme;
 
     return Scaffold(
-      appBar: AppBar(title: Text(ar ? '$greeting، ${user.name.split(' ').first} 👋' : '$greeting, ${user.name.split(' ').first} 👋')),
-      floatingActionButton: canIntake
-          ? FloatingActionButton.extended(
-              onPressed: () => openIntake(context),
-              icon: const Icon(Icons.add_rounded),
-              label: Text(ar ? 'استلام جهاز' : 'New repair'),
-            )
-          : null,
+      appBar: AppBar(title: Text(ar ? 'لوحة إدارة السوبر ماركت' : 'Supermarket dashboard')),
       body: RefreshIndicator(
         onRefresh: () => ref.refresh(dashboardProvider.future),
         child: ListView(
-          padding: const EdgeInsets.fromLTRB(20, 4, 20, 96),
+          padding: const EdgeInsets.fromLTRB(20, 8, 20, 32),
           children: [
             Card(
               child: Padding(
                 padding: const EdgeInsets.all(20),
-                child: Row(
-                  children: [
-                    CircleAvatar(
-                      radius: 28,
-                      backgroundColor: scheme.primaryContainer,
-                      child: Icon(Icons.storefront_rounded, color: scheme.onPrimaryContainer, size: 30),
-                    ),
-                    const SizedBox(width: 16),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(info.shopName ?? '', style: text.titleLarge?.bold),
-                          Text(info.branchName ?? '', style: TextStyle(color: scheme.onSurfaceVariant)),
-                        ],
-                      ),
-                    ),
-                    _ConnectionChip(isServer: isServer),
-                  ],
-                ),
+                child: Row(children: [
+                  CircleAvatar(
+                    radius: 28,
+                    backgroundColor: scheme.primaryContainer,
+                    child: Icon(Icons.storefront_rounded, color: scheme.onPrimaryContainer, size: 30),
+                  ),
+                  const SizedBox(width: 16),
+                  Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text(info.shopName?.isNotEmpty == true ? info.shopName! : 'NASR MARKET PRO', style: text.titleLarge?.bold),
+                    Text(info.branchName ?? (ar ? 'إدارة المبيعات والمخزون' : 'Sales and inventory management'), style: TextStyle(color: scheme.onSurfaceVariant)),
+                  ])),
+                  _ConnectionChip(isServer: isServer, ar: ar),
+                ]),
               ),
             ),
             if (stats.hasError) ...[const SizedBox(height: 12), ErrorBanner(errorText(stats.error!))],
-            const SizedBox(height: 16),
+            const SizedBox(height: 18),
+            Text(ar ? 'ملخص اليوم' : 'Today at a glance', style: text.titleMedium?.bold),
+            const SizedBox(height: 10),
             LayoutBuilder(builder: (context, c) {
               final columns = c.maxWidth >= 900 ? 4 : 2;
               final cards = [
-                _StatCard(icon: Icons.move_to_inbox_rounded, label: ar ? 'أجهزة استُلمت اليوم' : 'Received today', value: s?.receivedToday, color: brandBlue, onTap: () => _openList(context, 'active')),
-                _StatCard(icon: Icons.build_circle_rounded, label: ar ? 'قيد الإصلاح' : 'In progress', value: s?.inProgress, color: const Color(0xFF7C3AED), onTap: () => _openList(context, 'open')),
-                _StatCard(icon: Icons.check_circle_rounded, label: ar ? 'بانتظار الاستلام' : 'Ready for pickup', value: s?.awaitingPickup, color: const Color(0xFF16A34A), onTap: () => _openList(context, 'pickup')),
-                _StatCard(icon: Icons.warning_amber_rounded, label: ar ? 'متأخر' : 'Overdue', value: s?.overdue, color: brandOrange, onTap: () => _openList(context, 'overdue')),
+                _MetricCard(icon: Icons.payments_rounded, label: ar ? 'إجمالي المبيعات' : 'Sales total', value: s?.salesTodayCents == null ? '—' : money(s!.salesTodayCents!), color: brandBlue),
+                _MetricCard(icon: Icons.receipt_long_rounded, label: ar ? 'عدد الفواتير' : 'Invoices', value: '${s?.salesTodayCount ?? 0}', color: const Color(0xFF0D9488)),
+                _MetricCard(icon: Icons.inventory_2_rounded, label: ar ? 'أصناف منخفضة المخزون' : 'Low-stock items', value: '${s?.lowStockCount ?? 0}', color: brandOrange),
+                _MetricCard(icon: Icons.account_balance_wallet_rounded, label: ar ? 'المبالغ المحصّلة' : 'Collected', value: s?.collectedTodayCents == null ? '—' : money(s!.collectedTodayCents!), color: const Color(0xFF16A34A)),
               ];
               return GridView.count(
                 crossAxisCount: columns,
@@ -92,50 +76,22 @@ class DashboardScreen extends ConsumerWidget {
                 physics: const NeverScrollableScrollPhysics(),
                 mainAxisSpacing: 12,
                 crossAxisSpacing: 12,
-                childAspectRatio: c.maxWidth / columns / 88,
+                childAspectRatio: c.maxWidth / columns / 92,
                 children: cards,
               );
             }),
-            if ((s?.pickupsToday ?? 0) > 0) ...[
-              const SizedBox(height: 12),
-              Card(
-                clipBehavior: Clip.antiAlias,
-                child: ListTile(
-                  leading: const Icon(Icons.event_available_rounded, color: Color(0xFF16A34A)),
-                  title: Text(ar ? '${s!.pickupsToday} عميل حجز موعداً للاستلام اليوم' : '${s!.pickupsToday} customers scheduled to pick up today'),
-                  trailing: const Icon(Icons.chevron_left_rounded),
-                  onTap: () => _openList(context, 'pickupToday'),
-                ),
-              ),
-            ],
-            if (s?.salesTodayCents != null) ...[
-              const SizedBox(height: 12),
-              Card(
-                child: ListTile(
-                  leading: const Icon(Icons.point_of_sale_rounded, color: brandBlue),
-                  title: Text(ar ? 'مبيعات اليوم' : 'Sales today'),
-                  subtitle: Text(ar ? '${s!.salesTodayCount ?? 0} فاتورة' : '${s!.salesTodayCount ?? 0} invoices'
-                      '${s.lowStockCount > 0 ? ' • ${s.lowStockCount} ${ar ? 'صنف أوشك على النفاد' : 'items low in stock'}' : ''}'),
-                  trailing: Text(money(s.salesTodayCents!), style: text.titleLarge?.bold),
-                ),
-              ),
-            ],
-            if (s?.collectedTodayCents != null) ...[
-              const SizedBox(height: 12),
-              Card(
-                child: ListTile(
-                  leading: const Icon(Icons.account_balance_wallet_rounded, color: Color(0xFF16A34A)),
-                  title: Text(ar ? 'المبالغ المحصّلة اليوم' : 'Collected today'),
-                  subtitle: Text('سُلّمت للعملاء ${s!.deliveredToday} ${s.deliveredToday == 1 ? (ar ? 'جهاز' : 'device') : (ar ? 'أجهزة' : 'devices')}'),
-                  trailing: Text(money(s.collectedTodayCents!), style: text.titleLarge?.bold),
-                ),
-              ),
-            ],
-            if (canIntake) const _RemindersSection(),
-            _TicketPreview(title: ar ? 'عمليات الاستلام اليوم' : 'Today’s pickups', scope: 'pickupToday', onMore: () => _openList(context, 'pickupToday')),
-            _TicketPreview(title: ar ? 'متأخر' : 'Overdue', scope: 'overdue', onMore: () => _openList(context, 'overdue')),
-            _TicketPreview(title: ar ? 'بانتظار الاستلام' : 'Ready for pickup', scope: 'pickup', onMore: () => _openList(context, 'pickup')),
-            _TicketPreview(title: user.role == Role.technician ? (ar ? 'الأجهزة المسندة إليّ' : 'My assigned repairs') : (ar ? 'آخر الأجهزة' : 'Recent repairs'), scope: 'open', onMore: () => _openList(context, 'open')),
+            const SizedBox(height: 22),
+            Text(ar ? 'اختصارات العمل' : 'Quick actions', style: text.titleMedium?.bold),
+            const SizedBox(height: 10),
+            _ActionTile(icon: Icons.point_of_sale_rounded, title: ar ? 'بدء عملية بيع' : 'Start a sale', subtitle: ar ? 'امسح الباركود أو ابحث عن الصنف' : 'Scan a barcode or search for an item', onTap: () => _open(context, const PosScreen())),
+            const SizedBox(height: 8),
+            _ActionTile(icon: Icons.inventory_2_rounded, title: ar ? 'إدارة الأصناف والمخزون' : 'Manage products and stock', subtitle: ar ? 'إضافة الأصناف وتحديث الأسعار والكميات' : 'Add products and update prices and quantities', onTap: () => _open(context, const ProductsScreen())),
+            const SizedBox(height: 8),
+            _ActionTile(icon: Icons.local_shipping_rounded, title: ar ? 'تسجيل مشتريات جديدة' : 'Record a purchase', subtitle: ar ? 'استلام البضائع وتحديث رصيد المورد' : 'Receive goods and update supplier balances', onTap: () => _open(context, const PurchasesScreen())),
+            const SizedBox(height: 8),
+            _ActionTile(icon: Icons.account_balance_wallet_rounded, title: ar ? 'إدارة الخزنة' : 'Manage cash drawer', subtitle: ar ? 'فتح الوردية ومراجعة حركة النقد' : 'Open a shift and review cash movements', onTap: () => _open(context, const CashScreen())),
+            const SizedBox(height: 8),
+            _ActionTile(icon: Icons.bar_chart_rounded, title: ar ? 'التقارير' : 'Reports', subtitle: ar ? 'مراجعة أداء المبيعات والأرباح والمخزون' : 'Review sales, profit and inventory performance', onTap: () => _open(context, const ReportsScreen())),
           ],
         ),
       ),
@@ -143,127 +99,61 @@ class DashboardScreen extends ConsumerWidget {
   }
 }
 
-class _TicketPreview extends ConsumerWidget {
-  const _TicketPreview({required this.title, required this.scope, required this.onMore});
-  final String title;
-  final String scope;
-  final VoidCallback onMore;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final list = ref.watch(ticketsProvider((scope: scope, q: ''))).value ?? const <Ticket>[];
-    if (list.isEmpty) return const SizedBox.shrink();
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        const SizedBox(height: 12),
-        Row(children: [
-          Expanded(child: SectionTitle('$title (${list.length})')),
-          if (list.length > 4) TextButton(onPressed: onMore, child: Text(ref.watch(localeProvider).languageCode == 'ar' ? 'عرض الكل' : 'View all')),
-        ]),
-        for (final t in list.take(4))
-          Padding(
-            padding: const EdgeInsets.only(bottom: 8),
-            child: TicketCard(ticket: t, onTap: () => openTicket(context, t.id)),
-          ),
-      ],
-    );
-  }
-}
-
-class _ConnectionChip extends ConsumerWidget {
-  const _ConnectionChip({required this.isServer});
+class _ConnectionChip extends StatelessWidget {
+  const _ConnectionChip({required this.isServer, required this.ar});
   final bool isServer;
+  final bool ar;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final ar = ref.watch(localeProvider).languageCode == 'ar';
+  Widget build(BuildContext context) {
     const green = Color(0xFF16A34A);
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
       decoration: BoxDecoration(color: green.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(20)),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          const Icon(Icons.circle, size: 10, color: green),
-          const SizedBox(width: 6),
-          Text(isServer ? (ar ? 'الخادم يعمل' : 'Server running') : (ar ? 'متصل بالسيرفر' : 'Connected to server'), style: const TextStyle(color: green).semiBold),
-        ],
-      ),
+      child: Row(mainAxisSize: MainAxisSize.min, children: [
+        const Icon(Icons.circle, size: 9, color: green),
+        const SizedBox(width: 6),
+        Text(isServer ? (ar ? 'الخادم يعمل' : 'Server online') : (ar ? 'متصل بالخادم' : 'Connected'), style: const TextStyle(color: green, fontSize: 12, fontWeight: FontWeight.w600)),
+      ]),
     );
   }
 }
 
-class _StatCard extends StatelessWidget {
-  const _StatCard({required this.icon, required this.label, required this.value, required this.color, required this.onTap});
-
+class _MetricCard extends StatelessWidget {
+  const _MetricCard({required this.icon, required this.label, required this.value, required this.color});
   final IconData icon;
   final String label;
-  final int? value;
+  final String value;
   final Color color;
-  final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
     final text = Theme.of(context).textTheme;
-    return Card(
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.all(14),
-          child: Row(
-            children: [
-              Container(
-                padding: const EdgeInsets.all(10),
-                decoration: BoxDecoration(color: color.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(12)),
-                child: Icon(icon, color: color),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(value?.toString() ?? '–', style: text.headlineSmall?.bold),
-                    Text(label, style: text.bodySmall, maxLines: 1, overflow: TextOverflow.ellipsis),
-                  ],
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
+    return Card(child: Padding(padding: const EdgeInsets.all(14), child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisAlignment: MainAxisAlignment.center, children: [
+      Icon(icon, color: color, size: 22),
+      const SizedBox(height: 8),
+      Text(label, style: text.bodySmall?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant)),
+      const SizedBox(height: 2),
+      Text(value, style: text.titleLarge?.bold, maxLines: 1, overflow: TextOverflow.ellipsis),
+    ])));
   }
 }
 
-/// أجهزة جاهزة من كذا يوم ومحدش جه استلمها: زرار واحد يبعت تذكير واتساب.
-class _RemindersSection extends ConsumerWidget {
-  const _RemindersSection();
+class _ActionTile extends StatelessWidget {
+  const _ActionTile({required this.icon, required this.title, required this.subtitle, required this.onTap});
+  final IconData icon;
+  final String title;
+  final String subtitle;
+  final VoidCallback onTap;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final list = ref.watch(remindersProvider).value ?? const <Ticket>[];
-    if (list.isEmpty) return const SizedBox.shrink();
-    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      const SizedBox(height: 12),
-      SectionTitle('عملاء يلزم تذكيرهم بالاستلام (${list.length})'),
-      for (final t in list.take(6))
-        Card(
-          margin: const EdgeInsets.only(bottom: 8),
-          child: ListTile(
-            leading: const CircleAvatar(backgroundColor: Color(0x1AFF7A1A), child: Icon(Icons.notifications_active_rounded, color: brandOrange)),
-            title: Text('#${t.number} • ${t.deviceName} • ${t.customerName}'),
-            subtitle: Text('جاهز من ${t.daysWaiting ?? 0} يوم${t.remainingCents > 0 ? ' • باقي ${money(t.remainingCents)}' : ''}'),
-            trailing: FilledButton.tonalIcon(
-              onPressed: () => showMessageDialog(context, t.id, MessageEvent.reminder),
-              icon: const Icon(Icons.chat_rounded, size: 18),
-              label: const Text('ذكّره'),
-            ),
-            onTap: () => openTicket(context, t.id),
-          ),
+  Widget build(BuildContext context) => Card(
+        child: ListTile(
+          leading: CircleAvatar(child: Icon(icon)),
+          title: Text(title, style: const TextStyle(fontWeight: FontWeight.w700)),
+          subtitle: Text(subtitle),
+          trailing: const Icon(Icons.chevron_right_rounded),
+          onTap: onTap,
         ),
-    ]);
-  }
+      );
 }

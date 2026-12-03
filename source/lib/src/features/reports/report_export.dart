@@ -83,7 +83,7 @@ Future<void> exportReportExcel(BuildContext context, Map<String, dynamic> r, Str
         for (final item in (stock['deadStock'] as List).cast<Map<String, dynamic>>())
           [item['name'], item['qty'], _p(item['value'])],
       ]);
-    final path = await saveOrShareFile(w.build(), 'تقرير ABDULMALIK ERP - ${latinDigits(label).replaceAll(RegExp(r'[\\/:*?"<>|]'), '-')}.xlsx',
+    final path = await saveOrShareFile(w.build(), 'تقرير NASR MARKET PRO - ${latinDigits(label).replaceAll(RegExp(r'[\\/:*?"<>|]'), '-')}.xlsx',
         'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
     if (path != null && context.mounted) showMessage(context, 'تم حفظ التقرير في: $path');
   } catch (e) {
@@ -132,7 +132,7 @@ Future<void> exportReportPdf(BuildContext context, WidgetRef ref, Map<String, dy
         pw.Text(shop.name, style: pw.TextStyle(fontSize: 14, fontWeight: pw.FontWeight.bold)),
         pw.Text('تقرير: $label', style: const pw.TextStyle(fontSize: 11)),
       ]),
-      footer: (c) => pw.Center(child: pw.Text('ABDULMALIK ERP • ${formatDateTime(DateTime.now())} • صفحة ${c.pageNumber}', style: const pw.TextStyle(fontSize: 8, color: PdfColors.grey600))),
+      footer: (c) => pw.Center(child: pw.Text('NASR MARKET PRO • ${formatDateTime(DateTime.now())} • صفحة ${c.pageNumber}', style: const pw.TextStyle(fontSize: 8, color: PdfColors.grey600))),
       build: (_) => [
         pw.SizedBox(height: 8),
         pw.Container(

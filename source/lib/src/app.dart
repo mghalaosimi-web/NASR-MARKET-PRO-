@@ -13,8 +13,8 @@ import 'features/setup/create_shop_screen.dart';
 import 'features/setup/status_screens.dart';
 import 'features/setup/welcome_screen.dart';
 
-class AbdulmalikErpApp extends ConsumerWidget {
-  const AbdulmalikErpApp({super.key});
+class NasrMarketApp extends ConsumerWidget {
+  const NasrMarketApp({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {

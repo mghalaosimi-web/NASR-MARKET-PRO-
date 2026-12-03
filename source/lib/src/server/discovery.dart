@@ -4,8 +4,8 @@ import 'dart:io';
 
 /// البورت اللي السيرفر بيسمع عليه طلبات "فين السيرفر؟" من الهواتف المحمولة.
 const discoveryPort = 8744;
-const _request = 'ABDULMALIK_ERP_DISCOVER';
-const _replyPrefix = 'ABDULMALIK_ERP_HERE:';
+const _request = 'NASR_MARKET_PRO_DISCOVER';
+const _replyPrefix = 'NASR_MARKET_PRO_HERE:';
 
 /// بيشتغل على السيرفر: يرد على أي هاتف محمول بيدوّر على سيرفر في الشبكة.
 class DiscoveryResponder {

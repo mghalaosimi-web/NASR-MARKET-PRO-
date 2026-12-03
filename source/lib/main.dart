@@ -24,7 +24,7 @@ Future<void> main() async {
     // الأخطاء بنعرضها للمستخدم بنفسنا، فلا نريد من Riverpod إعادة المحاولة تلقائياً
     retry: (_, _) => null,
     overrides: [appConfigProvider.overrideWithValue(config)],
-    child: const AbdulmalikErpApp(),
+    child: const NasrMarketApp(),
   ));
 }
 

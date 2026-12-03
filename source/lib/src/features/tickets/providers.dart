@@ -25,7 +25,8 @@ final ticketDetailProvider = FutureProvider.autoDispose.family<TicketDetail, Str
 });
 
 final dashboardProvider = FutureProvider.autoDispose<DashboardStats>((ref) async {
-  refreshOn(ref, 'tickets');
+  refreshOn(ref, 'sales');
+  refreshOn(ref, 'products');
   return DashboardStats(await apiOf(ref).get('/api/dashboard'));
 });
 

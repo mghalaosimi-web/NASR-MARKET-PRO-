@@ -58,18 +58,18 @@ extension _BackupRoutes on AbdulmalikErpServer {
   Future<String> _createBackup({bool manual = false}) async {
     final stamp = DateTime.now();
     String two(int n) => n.toString().padLeft(2, '0');
-    final name = 'abdulmalik-erp-${stamp.year}-${two(stamp.month)}-${two(stamp.day)}-${two(stamp.hour)}${two(stamp.minute)}.zip';
+    final name = 'nasr-market-pro-${stamp.year}-${two(stamp.month)}-${two(stamp.day)}-${two(stamp.hour)}${two(stamp.minute)}.zip';
 
     // نسخة متسقة من قاعدة البيانات حتى لو فيه شغل شغال
     final snapshot = File(p.join(_backupDir.path, '.snapshot.db'));
     if (snapshot.existsSync()) snapshot.deleteSync();
     db.raw.execute('VACUUM INTO ?', [snapshot.path]);
 
-    final info = jsonEncode({'app': 'abdulmalik_erp', 'version': appVersion, 'createdAt': stamp.toUtc().toIso8601String(), 'serverId': db.setting('server_id')});
+    final info = jsonEncode({'app': 'nasr_market_pro', 'version': appVersion, 'createdAt': stamp.toUtc().toIso8601String(), 'serverId': db.setting('server_id')});
     final outPath = p.join(_backupDir.path, name);
     final snapshotPath = snapshot.path, data = dataDir;
     // الضغط بيحصل في Isolate لوحده: السيرفر يفضل يرد على الأجهزة، ومن غير ما الصور كلها تتحمّل في الذاكرة
-    await backupInBackground(outPath, snapshotPath, 'fixtrack.db', data, info);
+    await backupInBackground(outPath, snapshotPath, 'nasr_market.db', data, info);
     final out = File(outPath);
     snapshot.deleteSync();
 
@@ -78,7 +78,7 @@ extension _BackupRoutes on AbdulmalikErpServer {
     String? externalError;
     if (external != null && external.isNotEmpty) {
       try {
-        final dir = Directory(p.join(external, 'ABDULMALIK ERP Backups'))..createSync(recursive: true);
+        final dir = Directory(p.join(external, 'NASR MARKET PRO Backups'))..createSync(recursive: true);
         out.copySync(p.join(dir.path, name));
         final old = dir.listSync().whereType<File>().where((f) => f.path.endsWith('.zip')).toList()..sort((a, b) => b.path.compareTo(a.path));
         for (final f in old.skip(_keepBackups * 2)) {
@@ -104,8 +104,8 @@ extension _BackupRoutes on AbdulmalikErpServer {
     final name = p.basename(body['name'] as String? ?? '');
     final file = File(p.join(_backupDir.path, name));
     if (!name.endsWith('.zip') || !file.existsSync()) throw ApiError(404, 'النسخة غير موجودة');
-    final valid = await zipHasFile(file.path, 'fixtrack.db');
-    if (!valid) throw ApiError(400, 'الملف ليس نسخة احتياطية صالحة من ABDULMALIK ERP');
+    final valid = await zipHasFile(file.path, 'nasr_market.db');
+    if (!valid) throw ApiError(400, 'الملف ليس نسخة احتياطية صالحة من NASR MARKET PRO');
     File(p.join(dataDir, 'restore.pending')).writeAsStringSync(file.path);
     _audit(u.id, 'backup.restore', 'backup', null, name);
     return {'ok': true, 'message': 'أغلق البرنامج على حاسوب الخادم ثم أعد تشغيله لإتمام عملية الاستعادة.'};
@@ -121,7 +121,7 @@ void applyPendingRestore(String dataDir) {
   pending.deleteSync();
   if (!zip.existsSync()) return;
   final archive = ZipDecoder().decodeBytes(zip.readAsBytesSync());
-  final dbFile = File(p.join(dataDir, 'fixtrack.db'));
+  final dbFile = File(p.join(dataDir, 'nasr_market.db'));
   if (dbFile.existsSync()) {
     final safety = Directory(p.join(dataDir, 'backups'))..createSync(recursive: true);
     dbFile.copySync(p.join(safety.path, 'before-restore-${DateTime.now().millisecondsSinceEpoch}.db'));

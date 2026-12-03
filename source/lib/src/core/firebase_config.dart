@@ -1,4 +1,4 @@
-/// Cloud integration is intentionally disabled until ABDULMALIK ERP has its own
+/// Cloud integration is intentionally disabled until NASR MARKET PRO has its own
 /// Firebase project and credentials. The local SQLite/LAN workflow remains available.
 const firebaseProjectId = '';
 const firebaseApiKey = '';

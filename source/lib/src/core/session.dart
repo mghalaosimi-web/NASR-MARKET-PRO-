@@ -74,7 +74,7 @@ class SessionController extends AsyncNotifier<Session> {
     } on ApiException catch (e) {
       return Session(SessionStatus.unreachable, api: api, error: e.message);
     } on FormatException {
-      return Session(SessionStatus.unreachable, api: api, error: 'العنوان لا يشير إلى خادم ABDULMALIK ERP');
+      return Session(SessionStatus.unreachable, api: api, error: 'العنوان لا يشير إلى خادم NASR MARKET PRO');
     }
 
     if (!info.setupDone) return Session(SessionStatus.needsSetup, api: api, info: info);
@@ -126,13 +126,13 @@ class SessionController extends AsyncNotifier<Session> {
     await retry();
   }
 
-  /// يتحقق من أن العنوان يعود إلى خادم ABDULMALIK ERP قبل حفظه.
+  /// يتحقق من أن العنوان يعود إلى خادم NASR MARKET PRO قبل حفظه.
   Future<ServerInfo> probeServer(String url) async {
     final api = ApiClient(url);
     try {
       return ServerInfo.fromJson(await api.get('/api/info'));
     } on FormatException {
-      throw ApiException('العنوان لا يشير إلى خادم ABDULMALIK ERP');
+      throw ApiException('العنوان لا يشير إلى خادم NASR MARKET PRO');
     } finally {
       api.close();
     }
