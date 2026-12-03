@@ -232,17 +232,19 @@ extension _PosRoutes on AbdulmalikErpServer {
     return {'product': _productJson(db.selectOne('SELECT * FROM products WHERE id = ?', [id])!)};
   }
 
-  /// تمر جميع تغييرات الكمية من هنا لضمان تسجيلها في سجل حركة المخزون.
-  int _moveStock(String productId, int change, String reason, {String? refType, String? refId, String? note, String? userId, bool updateWarehouseStock = true}) {
-    final p = db.selectOne('SELECT qty, track_stock, name FROM products WHERE id = ?', [productId]);
+  /// All inventory quantity changes pass through this exact milli-unit ledger.
+  int _moveStock(String productId, int change, String reason, {String? refType, String? refId, String? note, String? userId, bool updateWarehouseStock = true}) =>
+      _moveStockMilli(productId, change * 1000, reason, refType: refType, refId: refId, note: note, userId: userId, updateWarehouseStock: updateWarehouseStock);
+
+  int _moveStockMilli(String productId, int changeMilli, String reason,
+      {String? refType, String? refId, String? note, String? userId, bool updateWarehouseStock = true}) {
+    final p = db.selectOne('SELECT qty, qty_milli, track_stock, name FROM products WHERE id = ?', [productId]);
     if (p == null) throw ApiError(400, 'الصنف غير موجود');
     if (p['track_stock'] != 1) return p['qty'] as int;
     final currentMilli = (p['qty_milli'] as int?) ?? ((p['qty'] as int) * 1000);
-    final afterMilli = currentMilli + change * 1000;
+    final afterMilli = currentMilli + changeMilli;
     final after = afterMilli ~/ 1000;
-    // فحص الرصيد هنا داخل معاملة البيع، وليس في مرحلة تجهيز السلة فقط.
-    // BEGIN IMMEDIATE يجعل الطلبات المتزامنة تتسلسل؛ لذلك لا تستطيع عمليتا بيع
-    // استهلاك آخر كمية نفسها حتى لو قرأتا الرصيد القديم قبل بدء المعاملة.
+    // Final stock validation is inside BEGIN IMMEDIATE, so concurrent sales serialize.
     if (reason == 'sale' && afterMilli < 0 && db.setting('allow_negative_stock') == '0') {
       throw ApiError(409, 'نفدت كمية "${p['name']}" أثناء تنفيذ البيع. حدّث السلة ثم أعد المحاولة.');
     }
@@ -251,14 +253,14 @@ extension _PosRoutes on AbdulmalikErpServer {
     if (updateWarehouseStock) {
       db.execute(
         'INSERT INTO warehouse_stock(warehouse_id, product_id, qty_milli, updated_at) VALUES(?, ?, ?, ?) '
-        'ON CONFLICT(warehouse_id, product_id) DO UPDATE SET qty_milli = excluded.qty_milli, updated_at = excluded.updated_at',
-        ['default-warehouse', productId, afterMilli, now],
+        'ON CONFLICT(warehouse_id, product_id) DO UPDATE SET qty_milli = warehouse_stock.qty_milli + excluded.qty_milli, updated_at = excluded.updated_at',
+        ['default-warehouse', productId, changeMilli, now],
       );
     }
     db.execute(
       'INSERT INTO stock_moves(product_id, qty_change, qty_after, qty_change_milli, qty_after_milli, warehouse_id, reason, ref_type, ref_id, note, user_id, created_at) '
       'VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-      [productId, change, after, change * 1000, afterMilli, 'default-warehouse', reason, refType, refId, note, userId, now],
+      [productId, changeMilli ~/ 1000, after, changeMilli, afterMilli, 'default-warehouse', reason, refType, refId, note, userId, now],
     );
     return after;
   }
