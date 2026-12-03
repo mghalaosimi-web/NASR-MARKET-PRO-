@@ -210,8 +210,8 @@ extension _StockRoutes on AbdulmalikErpServer {
       for (final line in plan) {
         final p = line.product;
         db.execute(
-          'INSERT INTO purchase_items(id, purchase_id, product_id, name, qty, unit_cost_cents) VALUES(?, ?, ?, ?, ?, ?)',
-          [_uuid.v4(), id, p['id'], p['name'], line.qty, line.cost],
+          'INSERT INTO purchase_items(id, purchase_id, product_id, name, qty, qty_milli, unit_cost_cents) VALUES(?, ?, ?, ?, ?, ?, ?)',
+          [_uuid.v4(), id, p['id'], p['name'], line.qty, line.qty * 1000, line.cost],
         );
         for (final unit in line.units) {
           _insertUnit(p, unit, cost: line.cost, source: 'supplier', purchaseId: id, supplierId: supplierId, userId: u.id);
