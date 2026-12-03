@@ -461,6 +461,7 @@ extension _PosRoutes on AbdulmalikErpServer {
         ],
         userId: u.id,
       );
+      _recordOutbox('customer.payment', pid, {'customerId': id, 'amountCents': amount, 'method': method.name});
     });
     _audit(u.id, 'customer.payment', 'customer', id, '${c['name']}: ${_money(amount)}');
     _broadcast('customers');
@@ -829,6 +830,7 @@ extension _PosRoutes on AbdulmalikErpServer {
         lines: journalLines,
         userId: u.id,
       );
+      _recordOutbox('sale.returned', returnId, {'saleId': id, 'returnValueCents': value, 'cashBackCents': cashBack});
     });
     _audit(u.id, 'sale.return', 'sale', id, '#${s['number']} ${_money(value)}');
     _broadcast('products');
@@ -950,6 +952,7 @@ extension _PosRoutes on AbdulmalikErpServer {
           ],
           userId: u.id,
         );
+        _recordOutbox('cash.expense', cashMoveId, {'amountCents': amount, 'method': method.name, 'category': category, 'note': note});
       }
       return _openSessionId(u.id);
     });
