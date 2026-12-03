@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:uuid/uuid.dart';
 
 import '../../core/format.dart';
 import '../../core/pos_models.dart';
@@ -252,6 +253,7 @@ class _NewPurchaseScreenState extends ConsumerState<NewPurchaseScreen> {
   Timer? _debounce;
   bool _busy = false;
   String? _error;
+  String? _idempotencyKey;
 
   int get _total => _lines.fold(0, (s, l) => s + l.count * l.cost);
 
@@ -281,12 +283,14 @@ class _NewPurchaseScreenState extends ConsumerState<NewPurchaseScreen> {
   Future<void> _save() async {
     if (_lines.isEmpty) return;
     final paid = _paidEdited ? (parseMoney(_paid.text) ?? 0) : _total;
+    _idempotencyKey ??= const Uuid().v4();
     setState(() {
       _busy = true;
       _error = null;
     });
     try {
       await ref.read(sessionProvider).value!.api!.post('/api/purchases', {
+        'idempotencyKey': _idempotencyKey,
         'supplierId': _supplier?.id,
         'items': [
           for (final l in _lines)
@@ -300,6 +304,7 @@ class _NewPurchaseScreenState extends ConsumerState<NewPurchaseScreen> {
         'paidCents': paid,
         'method': _method.name,
       });
+      _idempotencyKey = null;
       ref.invalidate(purchasesProvider);
       ref.invalidate(productsProvider);
       if (!mounted) return;
