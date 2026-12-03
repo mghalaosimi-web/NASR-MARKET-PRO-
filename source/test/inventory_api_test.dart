@@ -134,7 +134,7 @@ void main() {
       await owner.post('/api/products/$id/batches', payload);
       fail('Expected duplicate batch conflict');
     } on ApiException catch (e) {
-      expect(e.status, 500); // unique constraint is currently surfaced by the API error middleware
+      expect(e.status, 409);
     }
     try {
       await owner.post('/api/products/$id/batches', {
