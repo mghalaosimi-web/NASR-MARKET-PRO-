@@ -53,7 +53,7 @@ void main() {
 
   test('info reports setup state', () async {
     var info = await api.get('/api/info');
-    expect(info['app'], 'abdulmalik_erp');
+    expect(info['app'], 'nasr_market_pro');
     expect(info['setupDone'], false);
     await setupShop();
     info = await api.get('/api/info');
