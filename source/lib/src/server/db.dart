@@ -731,4 +731,10 @@ const _migrations = <String>[
       returned_qty_milli = returned_qty * 1000;
   ''',
 
+  // v13: فصل كمية الوحدة المباعة عن كمية الأساس المرتجعة لدعم البيع الكسري والتعبئة.
+  '''
+  ALTER TABLE sale_items ADD COLUMN returned_base_qty_milli INTEGER NOT NULL DEFAULT 0;
+  UPDATE sale_items SET returned_base_qty_milli = returned_qty * 1000;
+  ''',
+
 ];
