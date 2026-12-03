@@ -145,6 +145,7 @@ extension _StockRoutes on AbdulmalikErpServer {
         'supplierName': p['supplier_name'],
         'totalCents': p['total_cents'],
         'paidCents': p['paid_cents'],
+        'returnedCents': p['returned_cents'] ?? 0,
         'dueCents': (p['total_cents'] as int) - (p['paid_cents'] as int) - (p['returned_cents'] as int? ?? 0),
         'itemsCount': p['items_count'],
         'note': p['note'],
