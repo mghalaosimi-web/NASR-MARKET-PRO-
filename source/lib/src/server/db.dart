@@ -825,4 +825,36 @@ const _migrations = <String>[
   CREATE INDEX idx_inventory_count_items_count ON inventory_count_items(count_id);
   ''',
 
+  // v18: مستندات مرتجعات المشتريات وربط الكميات المرتجعة ببنود وفواتير الموردين.
+  '''
+  ALTER TABLE purchase_items ADD COLUMN returned_qty_milli INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE purchase_items ADD COLUMN returned_base_qty_milli INTEGER NOT NULL DEFAULT 0;
+
+  CREATE TABLE purchase_returns (
+    id              TEXT PRIMARY KEY,
+    return_no       INTEGER NOT NULL UNIQUE,
+    purchase_id     TEXT NOT NULL REFERENCES purchases(id) ON DELETE RESTRICT,
+    supplier_id     TEXT REFERENCES suppliers(id) ON DELETE RESTRICT,
+    total_cents     INTEGER NOT NULL CHECK (total_cents >= 0),
+    note            TEXT,
+    user_id         TEXT REFERENCES users(id),
+    created_at      TEXT NOT NULL,
+    idempotency_key TEXT UNIQUE
+  );
+  CREATE INDEX idx_purchase_returns_purchase ON purchase_returns(purchase_id, return_no);
+
+  CREATE TABLE purchase_return_items (
+    id                      TEXT PRIMARY KEY,
+    purchase_return_id      TEXT NOT NULL REFERENCES purchase_returns(id) ON DELETE RESTRICT,
+    purchase_item_id        TEXT NOT NULL REFERENCES purchase_items(id) ON DELETE RESTRICT,
+    product_id              TEXT NOT NULL REFERENCES products(id) ON DELETE RESTRICT,
+    batch_id                TEXT REFERENCES product_batches(id) ON DELETE RESTRICT,
+    quantity_milli          INTEGER NOT NULL CHECK (quantity_milli > 0),
+    base_quantity_milli     INTEGER NOT NULL CHECK (base_quantity_milli > 0),
+    unit_cost_cents         INTEGER NOT NULL CHECK (unit_cost_cents >= 0),
+    base_unit_cost_cents    INTEGER NOT NULL CHECK (base_unit_cost_cents >= 0)
+  );
+  CREATE INDEX idx_purchase_return_items_return ON purchase_return_items(purchase_return_id);
+  ''',
+
 ];
