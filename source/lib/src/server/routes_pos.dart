@@ -473,27 +473,56 @@ extension _PosRoutes on AbdulmalikErpServer {
     var subtotal = 0;
     for (final it in items) {
       if (it is! Map) continue;
-      final qty = it['qty'] is int ? it['qty'] as int : 0;
-      if (qty <= 0 || qty > 100000) throw ApiError(400, 'الكمية غير صحيحة');
+      final quantityMilli = it['quantityMilli'] is int
+          ? it['quantityMilli'] as int
+          : (it['qty'] is int ? (it['qty'] as int) * 1000 : 0);
+      if (quantityMilli <= 0 || quantityMilli > 100000000000) throw ApiError(400, 'الكمية غير صحيحة');
       final p = db.selectOne('SELECT * FROM products WHERE id = ? AND active = 1', [it['productId']]);
       if (p == null) throw ApiError(400, 'يوجد صنف في الفاتورة غير موجود');
-      // الهواتف المحمولة بتتباع جهاز جهاز بالـ IMEI
-      Map<String, Object?>? unit;
+
+      Map<String, Object?>? serializedUnit;
+      Map<String, Object?>? productUnit;
       if (p['serialized'] == 1) {
-        unit = db.selectOne('SELECT * FROM units WHERE id = ? AND product_id = ?', [it['unitId'], p['id']]);
-        if (unit == null) throw ApiError(400, 'يُرجى تحديد الجهاز (IMEI) المراد بيعه من "${p['name']}"');
-        if (unit['status'] != 'in_stock') throw ApiError(409, 'الجهاز ${unit['imei']} سبق بيعه');
-        if (qty != 1) throw ApiError(400, 'كل جهاز بـ IMEI بيتباع لوحده');
-        if (lines.any((l) => (l['unit'] as Map?)?['id'] == unit!['id'])) throw ApiError(400, 'الجهاز ${unit['imei']} متكرر في الفاتورة');
+        serializedUnit = db.selectOne('SELECT * FROM units WHERE id = ? AND product_id = ?', [it['unitId'], p['id']]);
+        if (serializedUnit == null) throw ApiError(400, 'يُرجى تحديد الجهاز (IMEI) المراد بيعه من "${p['name']}"');
+        if (serializedUnit['status'] != 'in_stock') throw ApiError(409, 'الجهاز ${serializedUnit['imei']} سبق بيعه');
+        if (quantityMilli != 1000 || it['productUnitId'] != null) throw ApiError(400, 'كل جهاز مسجل بالـ IMEI يباع كوحدة واحدة');
+        if (lines.any((line) => (line['serializedUnit'] as Map?)?['id'] == serializedUnit!['id'])) {
+          throw ApiError(400, 'الجهاز ${serializedUnit['imei']} متكرر في الفاتورة');
+        }
+      } else if (it['productUnitId'] != null) {
+        productUnit = db.selectOne(
+          "SELECT * FROM product_units WHERE id = ? AND product_id = ? AND active = 1",
+          [it['productUnitId'], p['id']],
+        );
+        if (productUnit == null) throw ApiError(400, 'وحدة البيع غير موجودة أو موقوفة');
       }
-      final listPrice = (unit?['price_cents'] as int?) ?? p['price_cents'] as int;
+
+      final factorMilli = productUnit == null ? 1000 : productUnit['factor_milli'] as int;
+      final converted = quantityMilli * factorMilli;
+      if (converted % 1000 != 0) throw ApiError(400, 'دقة معامل التحويل تتجاوز دقة المخزون المسموح بها');
+      final baseQtyMilli = converted ~/ 1000;
+      if (serializedUnit == null && p['track_stock'] == 1 &&
+          (p['qty_milli'] as int) < baseQtyMilli &&
+          db.setting('allow_negative_stock') == '0') {
+        throw ApiError(400, 'الكمية المتاحة من "${p['name']}" أقل من الكمية المطلوبة');
+      }
+
+      final listPrice = serializedUnit?['price_cents'] as int? ??
+          productUnit?['price_cents'] as int? ??
+          p['price_cents'] as int;
       final price = it['unitPriceCents'] == null ? listPrice : _cents(it['unitPriceCents'], 'السعر');
       if (price < listPrice && !canDiscount) throw ApiError(403, 'لا يُسمح لك بالبيع بسعر أقل من السعر المحدد');
-      if (unit == null && p['track_stock'] == 1 && (p['qty'] as int) < qty && db.setting('allow_negative_stock') == '0') {
-        throw ApiError(400, 'الكمية المتاحة من "${p['name']}" هي ${p['qty']} بس');
-      }
-      lines.add({'product': p, 'qty': qty, 'price': price, 'unit': unit});
-      subtotal += price * qty;
+      lines.add({
+        'product': p,
+        'qty': quantityMilli ~/ 1000,
+        'qtyMilli': quantityMilli,
+        'baseQtyMilli': baseQtyMilli,
+        'price': price,
+        'serializedUnit': serializedUnit,
+        'productUnit': productUnit,
+      });
+      subtotal += (price * quantityMilli / 1000).round();
     }
     final discount = body['discountCents'] == null ? 0 : _cents(body['discountCents'], 'الخصم');
     if (discount > 0 && !canDiscount) throw ApiError(403, 'لا يُسمح لك بإجراء خصم');
