@@ -384,8 +384,6 @@ extension _InventoryRoutes on AbdulmalikErpServer {
             [toId, item.productId, item.quantityMilli, now],
           );
         }
-        final fromAfter = db.selectOne('SELECT qty_milli FROM warehouse_stock WHERE warehouse_id = ? AND product_id = ?', [fromId, item.productId])?['qty_milli'] as int? ?? 0;
-        final toAfter = db.selectOne('SELECT qty_milli FROM warehouse_stock WHERE warehouse_id = ? AND product_id = ?', [toId, item.productId])?['qty_milli'] as int? ?? 0;
         db.execute(
           'INSERT INTO stock_moves(product_id, qty_change, qty_after, qty_change_milli, qty_after_milli, warehouse_id, reason, ref_type, ref_id, note, user_id, created_at) '
           'VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
