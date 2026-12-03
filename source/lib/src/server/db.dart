@@ -796,4 +796,33 @@ const _migrations = <String>[
   CREATE INDEX idx_transfer_items_product ON inventory_transfer_items(product_id);
   ''',
 
+  // v17: مستندات الجرد الفعلي مع لقطة رصيد تمنع اعتماد عدّ قديم بعد حركة جديدة.
+  '''
+  CREATE TABLE inventory_counts (
+    id              TEXT PRIMARY KEY,
+    count_no        INTEGER NOT NULL UNIQUE,
+    warehouse_id    TEXT NOT NULL REFERENCES warehouses(id) ON DELETE RESTRICT,
+    status          TEXT NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'approved', 'cancelled')),
+    note            TEXT,
+    created_by      TEXT REFERENCES users(id),
+    approved_by     TEXT REFERENCES users(id),
+    created_at      TEXT NOT NULL,
+    approved_at     TEXT
+  );
+  CREATE INDEX idx_inventory_counts_date ON inventory_counts(created_at, count_no);
+
+  CREATE TABLE inventory_count_items (
+    id                  TEXT PRIMARY KEY,
+    count_id            TEXT NOT NULL REFERENCES inventory_counts(id) ON DELETE RESTRICT,
+    product_id          TEXT NOT NULL REFERENCES products(id) ON DELETE RESTRICT,
+    expected_qty_milli  INTEGER NOT NULL,
+    expected_updated_at TEXT,
+    actual_qty_milli    INTEGER CHECK (actual_qty_milli IS NULL OR actual_qty_milli >= 0),
+    difference_qty_milli INTEGER,
+    cost_cents          INTEGER NOT NULL DEFAULT 0,
+    UNIQUE(count_id, product_id)
+  );
+  CREATE INDEX idx_inventory_count_items_count ON inventory_count_items(count_id);
+  ''',
+
 ];
