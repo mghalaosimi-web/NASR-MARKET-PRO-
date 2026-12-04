@@ -2,18 +2,34 @@
 
 **Checked:** 2026-12-04  
 **Working branch:** `feature/supermarket-batches-weight`  
-**Current branch head at review:** `7916cd94dc3c200ce5b66ab8e7f8997ff6d8d917`  
-**Pull request:** #1 — open, draft, not merged
+**Current branch head at review:** `9abe5438ccaad5f1fc70a51831e7303beb014983`  
+**Pull request:** [#1](https://github.com/mghalaosimi-web/NASR-MARKET-PRO-/pull/1) — open, draft, not merged
 
 This document tracks evidence-based phase readiness. A source file or route existing is not acceptance evidence by itself.
 
 ## Current verified baseline
 
 - Flutter/Dart desktop application with SQLite and a Shelf HTTP API.
-- Windows x64 installer workflow exists; the prior recorded Windows smoke test succeeded on commit `ee1152f`.
-- The PR contains inventory units, fractional quantities, batches/FEFO, warehouse and accounting foundations.
-- The PR explicitly records unfinished distributed outbox delivery, per-batch stock counts, full cancellation/reversal, purchase-return refunds, and tax/e-invoicing.
-- The current branch head is `7916cd9`; the successful Windows workflow recorded in the earlier audit was on `ee1152f`, not this documentation-only head. No new push workflow run was returned for `7916cd9`.
+- Database schema is at migration version 19. Migrations v10–v19 add milli-base quantities, product-specific package units, warehouses, batches/expiry, double-entry accounting, return-allocation details, idempotency/outbox foundations, purchase base-unit costs, warehouse transfers, stock-count documents, supplier purchase returns, and cross-table product/package barcode uniqueness triggers.
+- The current source includes package-unit APIs, fractional POS/purchase quantities, FEFO batch allocation, source-batch restoration on sales returns, batch quarantine/disposal, warehouse transfers, supplier purchase returns, accounting journal/trial-balance endpoints, and local outbox event recording.
+- Latest-head GitHub Actions run: [47249121778](https://github.com/mghalaosimi-web/NASR-MARKET-PRO-/actions/runs/47249121778). The Linux validation job completed successfully: **111 tests passed**; `flutter analyze --no-fatal-infos` completed with **69 info-level diagnostics** and no blocking analyzer errors/warnings. The Windows build/installer job was still running at the time of this update; Windows acceptance is therefore pending for this head.
+- An earlier Windows installer smoke test succeeded on a different, older commit. It is not evidence that the current head has passed Windows packaging.
+- PR #1 remains draft and unmerged. No production database or live store was changed.
+
+## Verified Priority 1 implementation coverage
+
+- Product-specific base/package units with integer milli-base arithmetic and conversion overflow checks.
+- Batch receipt, expiry listing, FEFO sales allocation, return-to-source-batch allocation, quarantine and disposal.
+- Weighted-average base-unit purchase cost; FIFO is not implemented.
+- Warehouse stock balances and batch-aware transfers.
+- Stock-count documents with expected-quantity snapshots and stale-snapshot rejection. **Batch-level stock counting is not implemented**; count creation rejects products that have batch records.
+- Supplier purchase returns with stock reduction, supplier payable adjustment, accounting variance and an idempotency key. Cash refund/settlement is not implemented.
+- Double-entry posting for the supported transaction categories, plus journal and trial-balance endpoints.
+- Idempotency keys are present for sale creation, purchase creation and supplier purchase returns. Sales-return idempotency and idempotency for every mutating operation remain incomplete.
+- Durable local outbox records are written for major commercial operations. A remote delivery worker, retry/backoff transport and multi-device conflict-resolution protocol are not implemented.
+- The integration suite contains explicit cases for package conversions, FEFO, fractional sales/returns, quarantine/disposal, weighted-average costing, transfers, stock counts, supplier returns, barcode uniqueness and overflow boundaries.
+
+**Priority 1 status: partially implemented and not accepted for shop production.** Full source-document cancellation/reversal, batch-level stock counts, cash refund handling for supplier returns, complete idempotency coverage, and broader accounting reconciliation still need implementation and acceptance tests.
 
 ## Priority 0 — release safety
 
