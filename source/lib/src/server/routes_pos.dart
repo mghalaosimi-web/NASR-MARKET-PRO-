@@ -17,6 +17,8 @@ const cashMoveTypes = {
   'withdraw': 'سحب من الخزنة',
   'supplier_payment': 'دفعة لمورد',
   'supplier_refund': 'استرداد من مورد',
+  'cash_overage': 'زيادة جرد الخزنة',
+  'cash_shortage': 'عجز جرد الخزنة',
   'purchase_payment': 'فاتورة شراء',
   'used_purchase': 'شراء جهاز مستعمل',
   'service': 'خدمات ومحافظ',
@@ -1242,17 +1244,68 @@ extension _PosRoutes on AbdulmalikErpServer {
     final counted = _cents(body['countedCashCents'], 'النقدية الموجودة في الصندوق');
     final kept = body['keptCashCents'] == null ? counted : _cents(body['keptCashCents'], 'المبلغ المتبقي في الصندوق');
     if (kept > counted) throw ApiError(400, 'المبلغ المتبقي في الصندوق يتجاوز المبلغ الذي جرى إحصاؤه');
-    final id = db.transaction(() => _openSessionId(u.id));
-    final summary = _sessionSummary(id);
-    final expected = summary['expectedCashCents'] as int;
-    db.execute(
-      'UPDATE register_sessions SET closed_by = ?, closed_at = ?, expected_cash_cents = ?, counted_cash_cents = ?, kept_cash_cents = ?, note = ? WHERE id = ?',
-      [u.id, nowIso(), expected, counted, kept, _optionalText(body, 'note'), id],
-    );
-    final diff = counted - expected;
-    _audit(u.id, 'cash.close', 'cash', id, 'متوقع ${_money(expected)} • اتعد ${_money(counted)}${diff != 0 ? ' • فرق ${_money(diff)}' : ''}');
-    _broadcast('cash');
-    return {'closed': _sessionSummary(id)};
+    final key = _validatedIdempotencyKey(body);
+    var replayed = false;
+    final result = db.transaction(() {
+      if (key != null) {
+        final replay = _idempotencyReplay('cash_close', key, body);
+        if (replay != null) { replayed = true; return replay; }
+      }
+      final open = db.selectOne(
+        'SELECT id FROM register_sessions WHERE closed_at IS NULL ORDER BY opened_at DESC LIMIT 1',
+      );
+      if (open == null) throw ApiError(409, 'لا توجد وردية مفتوحة لإغلاقها');
+      final id = open['id'] as String;
+      final summary = _sessionSummary(id);
+      final expected = summary['expectedCashCents'] as int;
+      final difference = counted - expected;
+      if (difference > 0) {
+        final moveId = _cashMove('cash_overage', difference, PaymentMethod.cash,
+            userId: u.id, refType: 'register_session', refId: id, note: 'زيادة جرد الخزنة');
+        _postJournal(
+          sourceType: 'cash_overage',
+          sourceId: moveId,
+          description: 'زيادة فعلية في جرد الخزنة',
+          lines: [
+            {'accountCode': '1100', 'debitCents': difference, 'creditCents': 0, 'description': 'زيادة النقدية الفعلية'},
+            {'accountCode': '4200', 'debitCents': 0, 'creditCents': difference, 'description': 'فروقات خزنة دائنة'},
+          ],
+          userId: u.id,
+        );
+        _recordOutbox('cash.overage', moveId, {'sessionId': id, 'amountCents': difference});
+      } else if (difference < 0) {
+        final shortage = -difference;
+        final moveId = _cashMove('cash_shortage', -shortage, PaymentMethod.cash,
+            userId: u.id, refType: 'register_session', refId: id, note: 'عجز جرد الخزنة');
+        _postJournal(
+          sourceType: 'cash_shortage',
+          sourceId: moveId,
+          description: 'عجز فعلي في جرد الخزنة',
+          lines: [
+            {'accountCode': '6900', 'debitCents': shortage, 'creditCents': 0, 'description': 'عجز الخزنة'},
+            {'accountCode': '1100', 'debitCents': 0, 'creditCents': shortage, 'description': 'نقص النقدية الفعلية'},
+          ],
+          userId: u.id,
+        );
+        _recordOutbox('cash.shortage', moveId, {'sessionId': id, 'amountCents': shortage});
+      }
+      db.execute(
+        'UPDATE register_sessions SET closed_by = ?, closed_at = ?, expected_cash_cents = ?, counted_cash_cents = ?, kept_cash_cents = ?, note = ? WHERE id = ? AND closed_at IS NULL',
+        [u.id, nowIso(), expected, counted, kept, _optionalText(body, 'note'), id],
+      );
+      final response = <String, Object?>{'closed': _sessionSummary(id)};
+      if (key != null) _rememberIdempotency('cash_close', key, body, response);
+      return response;
+    });
+    if (!replayed) {
+      final closed = result['closed'] as Map;
+      final expected = closed['expectedCashCents'] as int;
+      final difference = counted - expected;
+      _audit(u.id, 'cash.close', 'cash', closed['id'] as String,
+          'متوقع ${_money(expected)} • اتعد ${_money(counted)}${difference != 0 ? ' • فرق ${_money(difference)}' : ''}');
+      _broadcast('cash');
+    }
+    return result;
   }
 
   Object? _cashSessions(Request req, AuthUser u) {
