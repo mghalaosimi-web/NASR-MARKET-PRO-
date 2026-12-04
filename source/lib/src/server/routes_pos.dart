@@ -383,7 +383,7 @@ extension _PosRoutes on AbdulmalikErpServer {
       _audit(u.id, 'product.adjust', 'product', id, '${result.productName}: ${result.changeMilli > 0 ? '+' : ''}${result.changeMilli} milli ($reason)');
       _broadcast('products');
     }
-    return result.response ?? <String, Object?>{'product': result.product};
+    return result.response;
   }
 
   Object? _productMoves(Request req, AuthUser u) {
