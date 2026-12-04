@@ -512,10 +512,21 @@ void main() {
     final detail = await owner.get('/api/purchases/$purchaseId');
     final itemId = (detail['items'] as List).single['id'] as String;
 
-    final returned = await owner.post('/api/purchases/$purchaseId/return', {
+    final returnPayload = {
       'items': [{'purchaseItemId': itemId, 'quantityMilli': 5000}],
       'note': 'إرجاع للمورد',
-    });
+      'idempotencyKey': 'purchase-return-idempotency-001',
+    };
+    final returned = await owner.post('/api/purchases/$purchaseId/return', returnPayload);
+    final returnReplay = await owner.post('/api/purchases/$purchaseId/return', returnPayload);
+    expect(returnReplay['return']['id'], returned['return']['id']);
+    await expectApiError(
+      owner.post('/api/purchases/$purchaseId/return', {
+        ...returnPayload,
+        'items': [{'purchaseItemId': itemId, 'quantityMilli': 4000}],
+      }),
+      409,
+    );
     expect(returned['return']['totalCents'], 10000);
 
     final stored = await owner.get('/api/products', query: {'q': 'مرتجع مورد'});
