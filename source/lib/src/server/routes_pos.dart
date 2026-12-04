@@ -20,6 +20,7 @@ const cashMoveTypes = {
   'cash_overage': 'زيادة جرد الخزنة',
   'cash_shortage': 'عجز جرد الخزنة',
   'cash_to_safe': 'تحويل النقدية إلى الخزنة الآمنة',
+  'cash_from_safe': 'سحب نقدية من الخزنة الآمنة',
   'purchase_payment': 'فاتورة شراء',
   'used_purchase': 'شراء جهاز مستعمل',
   'service': 'خدمات ومحافظ',
@@ -1168,10 +1169,10 @@ extension _PosRoutes on AbdulmalikErpServer {
   Future<Object?> _addCashMove(Request req, AuthUser u) async {
     final body = await _body(req);
     final type = body['type'];
-    if (!const {'expense', 'deposit', 'withdraw'}.contains(type)) throw ApiError(400, 'نوع الحركة غير صحيح');
+    if (!const {'expense', 'deposit', 'withdraw', 'cash_from_safe'}.contains(type)) throw ApiError(400, 'نوع الحركة غير صحيح');
     final amount = _cents(body['amountCents'], 'المبلغ');
     if (amount <= 0) throw ApiError(400, 'يُرجى إدخال المبلغ');
-    if (type == 'withdraw' && !u.isOwner) throw ApiError(403, 'السحب من الخزنة لصاحب المحل بس');
+    if ((type == 'withdraw' || type == 'cash_from_safe') && !u.isOwner) throw ApiError(403, 'هذه الحركة لصاحب المحل فقط');
     final note = _optionalText(body, 'note');
     final category = _optionalText(body, 'category');
     if (type == 'expense' && note == null && category == null) throw ApiError(400, 'يُرجى تحديد بند المصروف');
@@ -1183,7 +1184,14 @@ extension _PosRoutes on AbdulmalikErpServer {
         final replay = _idempotencyReplay('cash_move', key, body);
         if (replay != null) { replayed = true; return replay; }
       }
-      final cashMoveId = _cashMove(type as String, type == 'deposit' ? amount : -amount,
+      if (type == 'cash_from_safe') {
+        final safeBalance = db.selectOne(
+          'SELECT COALESCE(SUM(l.debit_cents - l.credit_cents), 0) AS balance FROM journal_lines l JOIN accounts a ON a.id = l.account_id JOIN journal_entries e ON e.id = l.entry_id WHERE a.code = \'1110\' AND e.status = \'posted\'',
+        )!['balance'] as int;
+        if (amount > safeBalance) throw ApiError(409, 'المبلغ المطلوب أكبر من النقدية المتاحة في الخزنة الآمنة');
+      }
+      final cashMoveId = _cashMove(type as String,
+          (type == 'deposit' || type == 'cash_from_safe') ? amount : -amount,
           method, userId: u.id, category: category, note: note);
       if (type == 'expense') {
         final expenseAccount = switch (category) {
@@ -1212,6 +1220,17 @@ extension _PosRoutes on AbdulmalikErpServer {
           lines: [
             {'accountCode': _paymentAccount(method), 'debitCents': amount, 'creditCents': 0, 'description': 'زيادة النقدية'},
             {'accountCode': '3100', 'debitCents': 0, 'creditCents': amount, 'description': 'رأس مال مودع'},
+          ],
+          userId: u.id,
+        );
+      } else if (type == 'cash_from_safe') {
+        _postJournal(
+          sourceType: 'cash_from_safe',
+          sourceId: cashMoveId,
+          description: 'سحب نقدية من الخزنة الآمنة إلى الدرج',
+          lines: [
+            {'accountCode': '1100', 'debitCents': amount, 'creditCents': 0, 'description': 'زيادة نقدية الدرج'},
+            {'accountCode': '1110', 'debitCents': 0, 'creditCents': amount, 'description': 'تخفيض النقدية المحفوظة'},
           ],
           userId: u.id,
         );
