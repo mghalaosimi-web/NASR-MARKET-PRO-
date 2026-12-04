@@ -42,6 +42,22 @@ const _demoProducts = <({String name, String category, int cost, int price, int 
   (name: 'عينة تجريبية — بسكويت شوكولاتة', category: 'تسالي وحلويات', cost: 120, price: 180, qty: 36, serialized: false, warranty: 0),
   (name: 'عينة تجريبية — منظف متعدد الاستخدامات', category: 'منظفات', cost: 650, price: 850, qty: 10, serialized: false, warranty: 0),
   (name: 'عينة تجريبية — مناديل ورقية', category: 'مستلزمات منزلية', cost: 250, price: 350, qty: 30, serialized: false, warranty: 0),
+  (name: 'عينة تجريبية — مشروب غازي 330 مل', category: 'مشروبات', cost: 180, price: 250, qty: 48, serialized: false, warranty: 0),
+  (name: 'عينة تجريبية — مياه شرب 1.5 لتر', category: 'مشروبات', cost: 180, price: 250, qty: 36, serialized: false, warranty: 0),
+  (name: 'عينة تجريبية — عصير عبوة 250 مل', category: 'مشروبات', cost: 120, price: 180, qty: 60, serialized: false, warranty: 0),
+  (name: 'عينة تجريبية — تونة معلبة', category: 'مواد غذائية', cost: 550, price: 700, qty: 24, serialized: false, warranty: 0),
+  (name: 'عينة تجريبية — فاصوليا معلبة', category: 'مواد غذائية', cost: 300, price: 400, qty: 24, serialized: false, warranty: 0),
+  (name: 'عينة تجريبية — معجون طماطم 135 جم', category: 'مواد غذائية', cost: 100, price: 150, qty: 48, serialized: false, warranty: 0),
+  (name: 'عينة تجريبية — مكرونة 400 جم', category: 'مواد غذائية', cost: 250, price: 350, qty: 30, serialized: false, warranty: 0),
+  (name: 'عينة تجريبية — عدس 1 كجم', category: 'مواد غذائية', cost: 650, price: 800, qty: 18, serialized: false, warranty: 0),
+  (name: 'عينة تجريبية — شاي 250 جم', category: 'مشروبات', cost: 900, price: 1100, qty: 12, serialized: false, warranty: 0),
+  (name: 'عينة تجريبية — قهوة 200 جم', category: 'مشروبات', cost: 1200, price: 1450, qty: 10, serialized: false, warranty: 0),
+  (name: 'عينة تجريبية — تمر 500 جم', category: 'مواد غذائية', cost: 700, price: 900, qty: 16, serialized: false, warranty: 0),
+  (name: 'عينة تجريبية — رقائق بطاطس', category: 'تسالي وحلويات', cost: 150, price: 220, qty: 40, serialized: false, warranty: 0),
+  (name: 'عينة تجريبية — بسكويت سادة', category: 'تسالي وحلويات', cost: 100, price: 150, qty: 48, serialized: false, warranty: 0),
+  (name: 'عينة تجريبية — صابون يدين', category: 'منظفات', cost: 250, price: 350, qty: 24, serialized: false, warranty: 0),
+  (name: 'عينة تجريبية — سائل غسل الصحون', category: 'منظفات', cost: 500, price: 650, qty: 12, serialized: false, warranty: 0),
+  (name: 'عينة تجريبية — مناديل مطبخ رول', category: 'مستلزمات منزلية', cost: 300, price: 400, qty: 20, serialized: false, warranty: 0),
 ];
 class ProductsScreen extends ConsumerStatefulWidget {
   const ProductsScreen({super.key, this.accessories = false});
@@ -71,7 +87,7 @@ class _ProductsScreenState extends ConsumerState<ProductsScreen> {
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('إضافة أصناف تجريبية'),
-        content: const Text('ستُضاف عينة من المواد الغذائية والمشروبات والألبان والمنظفات ومستلزمات المنزل بكميات وأسعار افتراضية. ستظهر باسم «عينة تجريبية»، ويمكنك تعديلها أو إيقافها لاحقاً.'),
+        content: const Text('ستُضاف عينة موسعة من المشروبات والمواد الغذائية المعلبة والجافة والتسالي والألبان والمنظفات ومستلزمات المنزل بكميات وأسعار افتراضية. ستظهر باسم «عينة تجريبية»، ويمكنك تعديلها أو إيقافها لاحقاً.'),
         actions: [
           TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('إلغاء')),
           FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('إضافة العينات')),
@@ -98,7 +114,7 @@ class _ProductsScreenState extends ConsumerState<ProductsScreen> {
       }
       ref.invalidate(productsProvider);
       ref.invalidate(categoriesProvider);
-      if (mounted) showMessage(context, 'تمت إضافة $added منتج تجريبي. يمكنك البحث عن «عينة تجريبية» لإدارتها.');
+      if (mounted) showMessage(context, 'تمت إضافة $added صنف تجريبي. الكتالوج يحتوي على ${_demoProducts.length} صنفاً؛ ابحث عن «عينة تجريبية» لإدارتها.');
     } catch (e) {
       ref.invalidate(productsProvider);
       ref.invalidate(categoriesProvider);
