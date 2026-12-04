@@ -1177,6 +1177,9 @@ extension _PosRoutes on AbdulmalikErpServer {
     final category = _optionalText(body, 'category');
     if (type == 'expense' && note == null && category == null) throw ApiError(400, 'يُرجى تحديد بند المصروف');
     final method = PaymentMethod.parse(body['method'] as String?);
+    if (type == 'cash_from_safe' && method != PaymentMethod.cash) {
+      throw ApiError(400, 'التحويل من الخزنة الآمنة إلى الدرج يجب أن يكون نقدياً');
+    }
     final key = _validatedIdempotencyKey(body);
     var replayed = false;
     final response = db.transaction(() {
