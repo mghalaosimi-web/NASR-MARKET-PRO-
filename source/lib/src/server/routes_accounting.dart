@@ -59,10 +59,12 @@ extension _AccountingRoutes on AbdulmalikErpServer {
   void _registerAccountingRoutes(Router r) {
     r.get('/api/accounting/accounts', _authed(_listAccounts, only: {'owner'}));
     r.post('/api/accounting/accounts', _authed(_createAccount, only: {'owner'}));
+    r.post('/api/accounting/opening-balances', _authed(_createOpeningBalance, only: {'owner'}));
     r.get('/api/accounting/journal', _authed(_listJournalEntries, only: {'owner'}));
     r.get('/api/accounting/journal/<id>', _authed(_getJournalEntry, only: {'owner'}));
     r.post('/api/accounting/journal/<id>/reverse', _authed(_reverseJournalEntry, only: {'owner'}));
     r.get('/api/accounting/trial-balance', _authed(_trialBalance, only: {'owner'}));
+    r.get('/api/accounting/reconciliation', _authed(_accountingReconciliation, only: {'owner'}));
     r.get('/api/sync/outbox', _authed(_listSyncOutbox, only: {'owner'}));
   }
 
@@ -105,6 +107,7 @@ extension _AccountingRoutes on AbdulmalikErpServer {
     required String description,
     required List<Map<String, Object?>> lines,
     String? userId,
+    String? entryDate,
   }) {
     final existing = db.selectOne(
       'SELECT id FROM journal_entries WHERE source_type = ? AND source_id = ?',
@@ -145,7 +148,7 @@ extension _AccountingRoutes on AbdulmalikErpServer {
     db.execute(
       'INSERT INTO journal_entries(id, entry_no, entry_date, description, source_type, source_id, status, user_id, created_at) '
       "VALUES(?, ?, ?, ?, ?, ?, 'posted', ?, ?)",
-      [entryId, entryNo, now.substring(0, 10), description, sourceType, sourceId, userId, now],
+      [entryId, entryNo, entryDate ?? now.substring(0, 10), description, sourceType, sourceId, userId, now],
     );
     for (var i = 0; i < prepared.length; i++) {
       final line = prepared[i];
@@ -155,6 +158,74 @@ extension _AccountingRoutes on AbdulmalikErpServer {
       );
     }
     return entryId;
+  }
+
+  Future<Object?> _createOpeningBalance(Request req, AuthUser u) async {
+    final body = await _body(req);
+    final key = _validatedIdempotencyKey(body);
+    final rawDate = body['entryDate'];
+    final entryDate = rawDate == null ? nowIso().substring(0, 10) : _validDate(rawDate);
+    final description = _requiredText(body, 'description', 'وصف الرصيد الافتتاحي');
+    final rawLines = body['lines'];
+    if (rawLines is! List || rawLines.length < 2 || rawLines.length > 100) {
+      throw ApiError(400, 'يجب إدخال سطرين إلى 100 سطر في القيد الافتتاحي');
+    }
+    const subledgerControlCodes = {'1100', '1200', '1300', '1400', '1500', '2100'};
+    final seenAccounts = <String>{};
+    final lines = <Map<String, Object?>>[];
+    var debitTotal = 0;
+    var creditTotal = 0;
+    for (final raw in rawLines) {
+      if (raw is! Map || raw['accountCode'] is! String) throw ApiError(400, 'بيانات أحد حسابات الرصيد الافتتاحي غير صحيحة');
+      final code = (raw['accountCode'] as String).trim();
+      if (!seenAccounts.add(code)) throw ApiError(400, 'لا تكرر الحساب نفسه في القيد الافتتاحي؛ اجمع رصيده في سطر واحد');
+      if (subledgerControlCodes.contains(code)) {
+        throw ApiError(409, 'الحساب $code مرتبط بدفتر فرعي؛ يجب استيراد رصيده عبر رصيد افتتاحي تفصيلي حتى لا ينفصل الأستاذ عن الدفتر الفرعي');
+      }
+      final debit = _cents(raw['debitCents'] ?? 0, 'المدين');
+      final credit = _cents(raw['creditCents'] ?? 0, 'الدائن');
+      if ((debit == 0 && credit == 0) || (debit > 0 && credit > 0)) {
+        throw ApiError(400, 'يجب أن يحتوي كل سطر على مدين أو دائن فقط');
+      }
+      lines.add({
+        'accountCode': code,
+        'debitCents': debit,
+        'creditCents': credit,
+        'description': raw['description'] is String ? (raw['description'] as String).trim() : description,
+      });
+      debitTotal += debit;
+      creditTotal += credit;
+    }
+    if (debitTotal <= 0 || debitTotal != creditTotal) {
+      throw ApiError(400, 'قيد الأرصدة الافتتاحية غير متوازن: المدين $debitTotal والدائن $creditTotal');
+    }
+    final sourceId = _uuid.v4();
+    var replayed = false;
+    final response = db.transaction(() {
+      if (key != null) {
+        final replay = _idempotencyReplay('accounting_opening_balance', key, body);
+        if (replay != null) { replayed = true; return replay; }
+      }
+      final entryId = _postJournal(
+        sourceType: 'opening_balance',
+        sourceId: sourceId,
+        description: description,
+        lines: lines,
+        userId: u.id,
+        entryDate: entryDate,
+      );
+      final result = <String, Object?>{
+        'entryId': entryId,
+        'entryDate': entryDate,
+        'debitCents': debitTotal,
+        'creditCents': creditTotal,
+      };
+      if (key != null) _rememberIdempotency('accounting_opening_balance', key, body, result);
+      _recordOutbox('accounting.opening_balance', sourceId, result);
+      return result;
+    });
+    if (!replayed) _audit(u.id, 'accounting.opening_balance', 'journal_entry', response['entryId'] as String, description);
+    return response;
   }
 
   Object? _listAccounts(Request req, AuthUser u) {
@@ -283,6 +354,49 @@ extension _AccountingRoutes on AbdulmalikErpServer {
       'totalDebitCents': debit,
       'totalCreditCents': credit,
       'balanced': debit == credit,
+    };
+  }
+
+  Object? _accountingReconciliation(Request req, AuthUser u) {
+    final trial = _trialBalance(req, u) as Map<String, Object?>;
+    final accounts = (trial['accounts'] as List).whereType<Map>().toList();
+    int glBalance(String code) {
+      final row = accounts.cast<Map>().where((a) => a['code'] == code).firstOrNull;
+      return row == null ? 0 : row['balanceCents'] as int;
+    }
+    final unbalanced = db.select(
+      'SELECT e.id, e.entry_no, e.source_type, e.source_id, '
+      'COALESCE(SUM(l.debit_cents), 0) AS debit_cents, COALESCE(SUM(l.credit_cents), 0) AS credit_cents '
+      'FROM journal_entries e LEFT JOIN journal_lines l ON l.entry_id = e.id '
+      'GROUP BY e.id HAVING debit_cents <> credit_cents ORDER BY e.entry_no DESC LIMIT 100',
+    );
+    final customerSubledger = db.selectOne(
+      'SELECT COALESCE(SUM(total_cents - returned_cents - paid_cents), 0) AS balance FROM sales WHERE customer_id IS NOT NULL',
+    )!['balance'] as int;
+    final supplierSubledger = db.select('SELECT id FROM suppliers').fold<int>(
+      0, (sum, row) => sum + _supplierBalance(row['id'] as String),
+    );
+    final inventorySubledger = db.selectOne(
+      'SELECT COALESCE(SUM((qty_milli * cost_cents + 500) / 1000), 0) AS value FROM products WHERE active = 1',
+    )!['value'] as int;
+    final checks = <Map<String, Object?>>[
+      {'name': 'customer_receivables', 'accountCode': '1400', 'generalLedgerCents': glBalance('1400'), 'subledgerCents': customerSubledger},
+      {'name': 'supplier_payables', 'accountCode': '2100', 'generalLedgerCents': glBalance('2100'), 'subledgerCents': -supplierSubledger},
+      {'name': 'inventory_valuation', 'accountCode': '1300', 'generalLedgerCents': glBalance('1300'), 'subledgerCents': inventorySubledger},
+    ].map((check) {
+      final delta = (check['generalLedgerCents'] as int) - (check['subledgerCents'] as int);
+      return {...check, 'differenceCents': delta, 'reconciled': delta == 0};
+    }).toList();
+    return {
+      'trialBalanceBalanced': trial['balanced'],
+      'unbalancedJournalEntries': unbalanced,
+      'checks': checks,
+      'reconciled': trial['balanced'] == true && unbalanced.isEmpty && checks.every((c) => c['reconciled'] == true),
+      'limitations': [
+        'لا تتم مقارنة حسابات الصندوق والبنوك هنا؛ يلزم ربط رصيد الأستاذ بحركات كل خزنة ومحفظة وتسويات الإقفال.',
+        'تقييم المخزون هنا يستخدم متوسط تكلفة المنتج؛ يلزم اعتماد مصالحة تفصيلية حسب تكلفة الدفعة عند اختلاف تكاليف التشغيلات.',
+        'الأرصدة الافتتاحية العامة لا تقبل حسابات العملاء والموردين والمخزون والصندوق؛ لهذه الحسابات يلزم استيراد دفاترها الفرعية تفصيلياً.',
+      ],
     };
   }
 
