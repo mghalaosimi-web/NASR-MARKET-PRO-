@@ -1022,4 +1022,11 @@ const _migrations = <String>[
   VALUES('acc-3400', '3400', 'مسحوبات المالك', 'acc-3000', 'equity', 'debit', 1, 1, datetime('now'), datetime('now'));
   ''',
 
+
+  // v25: فصل النقدية المحفوظة خارج درج نقطة البيع عن رصيد الدرج اليومي.
+  '''
+  INSERT INTO accounts(id, code, name, parent_id, account_type, normal_balance, is_active, allow_posting, created_at, updated_at)
+  VALUES('acc-1110', '1110', 'نقدية محفوظة بالخزنة', 'acc-1000', 'asset', 'debit', 1, 1, datetime('now'), datetime('now'));
+  ''',
+
 ];
