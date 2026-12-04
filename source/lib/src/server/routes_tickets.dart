@@ -597,22 +597,40 @@ extension _TicketRoutes on AbdulmalikErpServer {
   }
 
   Future<Object?> _addPayment(Request req, AuthUser u) async {
-    final r = _loadTicket(req.params['id']!, u);
+    final id = req.params['id']!;
     final body = await _body(req);
+    final key = _validatedIdempotencyKey(body);
+    final idempotencyBody = <String, dynamic>{...body, '_ticketId': id};
+    if (key != null) {
+      final replay = _idempotencyReplay('repair_payment', key, idempotencyBody);
+      if (replay != null) return _ticketDetail(_loadTicket(id, u), u);
+    }
     final kind = PaymentKind.parse(body['kind'] as String?);
     final amount = _cents(body['amountCents'], 'المبلغ');
     if (amount == 0) throw ApiError(400, 'يُرجى إدخال المبلغ');
     final method = PaymentMethod.parse(body['method'] as String?);
-    if (kind == PaymentKind.refund && amount > (r['paid_cents'] as int)) {
-      throw ApiError(400, 'قيمة المرتجع تتجاوز المبلغ الذي سدده العميل');
-    }
-    db.transaction(() {
-      _insertPayment(r['id'] as String, amount, method, kind, _optionalText(body, 'note'), u.id);
-      db.execute('UPDATE tickets SET updated_at = ? WHERE id = ?', [nowIso(), r['id']]);
+    var replayed = false;
+    final result = db.transaction(() {
+      if (key != null) {
+        final replay = _idempotencyReplay('repair_payment', key, idempotencyBody);
+        if (replay != null) { replayed = true; return replay; }
+      }
+      final ticket = _loadTicket(id, u);
+      if (kind == PaymentKind.refund && amount > (ticket['paid_cents'] as int)) {
+        throw ApiError(400, 'قيمة المرتجع تتجاوز المبلغ الذي سدده العميل');
+      }
+      final paymentId = _insertPayment(id, amount, method, kind, _optionalText(body, 'note'), u.id);
+      db.execute('UPDATE tickets SET updated_at = ? WHERE id = ?', [nowIso(), id]);
+      final response = <String, Object?>{'paymentId': paymentId};
+      if (key != null) _rememberIdempotency('repair_payment', key, idempotencyBody, response);
+      return response;
     });
-    _audit(u.id, 'payment.create', 'ticket', r['id'] as String, '#${r['number']} ${kind.label} ${amount / 100}');
-    _broadcast('tickets');
-    return _ticketDetail(_loadTicket(r['id'] as String, u), u);
+    if (!replayed) {
+      _audit(u.id, 'payment.create', 'ticket', id, '#${_loadTicket(id, u)['number']} ${kind.label} ${amount / 100}');
+      _broadcast('tickets');
+      _broadcast('cash');
+    }
+    return _ticketDetail(_loadTicket(id, u), u);
   }
 
   Future<Object?> _deliver(Request req, AuthUser u) async {
