@@ -882,7 +882,7 @@ const _migrations = <String>[
 
 
   // v20: مستندات مرتجعات البيع وبنودها مع مفتاح منع التكرار.
-  `
+  '''
   CREATE TABLE sale_returns (
     id                TEXT PRIMARY KEY,
     return_no         INTEGER NOT NULL UNIQUE,
@@ -910,6 +910,6 @@ const _migrations = <String>[
   );
   CREATE INDEX idx_sale_return_items_return ON sale_return_items(sale_return_id);
   CREATE INDEX idx_sale_return_items_sale_item ON sale_return_items(sale_item_id);
-  `,
+  ''',
 
 ];
