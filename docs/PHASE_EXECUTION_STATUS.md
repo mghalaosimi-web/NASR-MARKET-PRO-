@@ -2,7 +2,8 @@
 
 **Checked:** 2026-12-04  
 **Working branch:** `feature/supermarket-batches-weight`  
-**Current branch head at review:** `a50f3f496813606c50abbcfc7d04b49d046f9639`  
+**Reviewed application source head:** `c433769a935e843db6fb9c62bae91a19c2b53f8b`  
+**Documentation update:** this file is being refreshed after verification of that source head.  
 **Pull request:** [#1](https://github.com/mghalaosimi-web/NASR-MARKET-PRO-/pull/1) — open, draft, not merged
 
 This document tracks evidence-based phase readiness. A source file or route existing is not acceptance evidence by itself.
@@ -10,11 +11,13 @@ This document tracks evidence-based phase readiness. A source file or route exis
 ## Current verified baseline
 
 - Flutter/Dart desktop application with SQLite and a Shelf HTTP API.
-- Database schema is at migration version 20. Migrations v10–v20 add milli-base quantities, product-specific package units, warehouses, batches/expiry, double-entry accounting, return-allocation details, idempotency/outbox foundations, purchase base-unit costs, warehouse transfers, stock-count documents, supplier purchase returns, and cross-table product/package barcode uniqueness triggers, and structured sales-return headers/items with idempotency keys.
-- The current source includes package-unit APIs, fractional POS/purchase quantities, FEFO batch allocation, source-batch restoration on sales returns, batch quarantine/disposal, warehouse transfers, supplier purchase returns, accounting journal/trial-balance endpoints, and local outbox event recording.
-- Latest successful baseline run: [47249121778](https://github.com/mghalaosimi-web/NASR-MARKET-PRO-/actions/runs/47249121778) on an earlier commit: **111 tests passed** and analyzer reported **69 info-level diagnostics**. The v20 sales-return changes are on a newer head; latest validation runs [47250364643](https://github.com/mghalaosimi-web/NASR-MARKET-PRO-/actions/runs/47250364643) and [47250357506](https://github.com/mghalaosimi-web/NASR-MARKET-PRO-/actions/runs/47250357506) are pending. Do not treat v20 as CI-verified until these finish.
-- An earlier Windows installer smoke test succeeded on a different, older commit. It is not evidence that the current head has passed Windows packaging.
-- PR #1 remains draft and unmerged. No production database or live store was changed.
+- Database schema is at migration version 20. The branch contains package units, milli-base quantities, batches/expiry, FEFO allocation, warehouse transfers/count documents, supplier purchase returns, double-entry foundations, local outbox records and structured sales-return documents.
+- Reviewed application source head: `c433769a935e843db6fb9c62bae91a19c2b53f8b`.
+- Pull request #1 validation run: [47250962170](https://github.com/mghalaosimi-web/NASR-MARKET-PRO-/actions/runs/47250962170) — both `validate` and `windows` jobs completed successfully on the reviewed source head.
+- Linux validation: `flutter test` completed with **114 tests passed**. `flutter analyze` completed with **68 info-level diagnostics**; no analyzer errors or warnings blocked the job.
+- Windows validation: release build and Inno Setup packaging completed; installer smoke test installed the x64 executable, verified the uninstaller, and completed silent uninstall successfully.
+- Windows artifact: [NASR-MARKET-PRO-Windows-Setup.zip](https://github.com/mghalaosimi-web/NASR-MARKET-PRO-/actions/runs/47250962170/artifacts/15801775923), artifact ID `15801775923`, size 38,771,718 bytes, SHA-256 of uploaded artifact archive `392175131fac33924dd5abe6030e9ace36fdc9be4ba2fd6f1f96eb0dc42b89eb`. This is a CI artifact, not a signed production release.
+- PR #1 remains open and draft. No production database was touched, no live migration was run, and no release was published.
 
 ## Verified Priority 1 implementation coverage
 
@@ -88,7 +91,7 @@ Known PR limitations that must be closed or explicitly excluded from release: ba
 - Migration regression matrix from supported historical database versions.
 - Performance/load testing for realistic catalog sizes, concurrent POS use and database contention.
 
-## Execution guardrails
+## Latest source-head verification (2026-12-04)\n\n- PR validation run [47250962170](https://github.com/mghalaosimi-web/NASR-MARKET-PRO-/actions/runs/47250962170), source SHA `c433769a935e843db6fb9c62bae91a19c2b53f8b`: Linux validate and Windows jobs both succeeded.\n- Linux test output: `All tests passed!` at `+114`; analyzer: `68 issues found` (info-level diagnostics).\n- Windows installer smoke output: `PASS: installer installed, x64 executable verified, and silent uninstall completed.`\n- Artifact archive digest and ID are recorded above. No application source code was changed in this verification pass; the pass corrects stale status documentation and records a restore-path risk that needs a dedicated tested fix.\n\n## Execution guardrails
 
 - Work on `feature/supermarket-batches-weight`; do not modify `main` directly.
 - Do not merge PR #1, publish releases, activate cloud sync, or run migrations against a live store without explicit approval.
