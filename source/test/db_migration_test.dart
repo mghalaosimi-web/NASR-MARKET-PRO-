@@ -91,8 +91,8 @@ void main() {
     var db = AppDb.open(path);
     final now = DateTime.utc(2026, 2, 1).toIso8601String();
     db.execute(
-      'INSERT INTO customers(id, name, created_at, updated_at) VALUES(?, ?, ?, ?)',
-      ['legacy-repair-customer', 'عميل صيانة قديم', now, now],
+      'INSERT INTO customers(id, name, phone, created_at, updated_at) VALUES(?, ?, ?, ?, ?)',
+      ['legacy-repair-customer', 'عميل صيانة قديم', '0500000000', now, now],
     );
     db.execute(
       'INSERT INTO tickets(id, number, customer_id, brand, model, status, pickup_pin, public_token, created_at, updated_at, final_cents, delivered_at) '
