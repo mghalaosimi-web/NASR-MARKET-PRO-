@@ -648,6 +648,22 @@ extension _TicketRoutes on AbdulmalikErpServer {
     final now = nowIso();
     db.transaction(() {
       if (payNow > 0) _insertPayment(id, payNow, method, PaymentKind.payment, null, u.id);
+      if (finalCents > 0) {
+        final paidAtDelivery = ((r['paid_cents'] as int) + payNow).clamp(0, finalCents).toInt();
+        final outstanding = finalCents - paidAtDelivery;
+        final deliveryLines = <Map<String, Object?>>[
+          if (paidAtDelivery > 0) {'accountCode': '2300', 'debitCents': paidAtDelivery, 'creditCents': 0, 'description': 'تسوية دفعات العميل المقدمة'},
+          if (outstanding > 0) {'accountCode': '1400', 'debitCents': outstanding, 'creditCents': 0, 'description': 'المتبقي على العميل عند التسليم'},
+          {'accountCode': '4400', 'debitCents': 0, 'creditCents': finalCents, 'description': 'إيراد خدمات الصيانة'},
+        ];
+        _postJournal(
+          sourceType: 'repair_delivery',
+          sourceId: id,
+          description: 'إثبات إيراد صيانة وتسليم الجهاز #${r['number']}',
+          lines: deliveryLines,
+          userId: u.id,
+        );
+      }
       db.execute(
         "UPDATE tickets SET status = 'delivered', final_cents = ?, delivered_at = ?, delivered_by = ?, "
         'lock_secret = NULL, warranty_days = ?, warranty_until = ?, ready_at = NULL, updated_at = ? WHERE id = ?',
@@ -677,14 +693,47 @@ extension _TicketRoutes on AbdulmalikErpServer {
   }
 
   void _insertPayment(String ticketId, int amount, PaymentMethod method, PaymentKind kind, String? note, String userId) {
+    final ticket = db.selectOne('SELECT id, number, status FROM tickets WHERE id = ?', [ticketId]);
+    if (ticket == null) throw ApiError(404, 'تذكرة الصيانة غير موجودة');
+    final paymentId = _uuid.v4();
+    final signedAmount = kind == PaymentKind.refund ? -amount : amount;
     db.execute(
       'INSERT INTO payments(id, ticket_id, amount_cents, method, kind, note, user_id, created_at) VALUES(?, ?, ?, ?, ?, ?, ?, ?)',
-      [_uuid.v4(), ticketId, kind == PaymentKind.refund ? -amount : amount, method.name, kind.name, note, userId, nowIso()],
+      [paymentId, ticketId, signedAmount, method.name, kind.name, note, userId, nowIso()],
     );
-    final number = db.selectOne('SELECT number FROM tickets WHERE id = ?', [ticketId])?['number'];
-    _cashMove(kind == PaymentKind.refund ? 'repair_refund' : 'repair_payment', kind == PaymentKind.refund ? -amount : amount, method,
+    final number = ticket['number'];
+    _cashMove(kind == PaymentKind.refund ? 'repair_refund' : 'repair_payment', signedAmount, method,
         userId: userId, refType: 'ticket', refId: ticketId, note: 'جهاز #$number');
-    _event(ticketId, 'payment', to: '${kind == PaymentKind.refund ? -amount : amount}', note: '${kind.label} • ${method.label}', userId: userId);
+    final cashAccount = _paymentAccount(method);
+    if (kind == PaymentKind.refund) {
+      final debitAccount = ticket['status'] == 'delivered' ? '4300' : '2300';
+      _postJournal(
+        sourceType: 'repair_refund',
+        sourceId: paymentId,
+        description: 'استرداد دفعة صيانة للجهاز #$number',
+        lines: [
+          {'accountCode': debitAccount, 'debitCents': amount, 'creditCents': 0, 'description': ticket['status'] == 'delivered' ? 'مردودات خدمات الصيانة' : 'تخفيض دفعات العميل المقدمة'},
+          {'accountCode': cashAccount, 'debitCents': 0, 'creditCents': amount, 'description': 'استرداد نقدي/بنكي للعميل'},
+        ],
+        userId: userId,
+      );
+    } else {
+      final creditAccount = ticket['status'] == 'delivered' ? '1400' : '2300';
+      _postJournal(
+        sourceType: 'repair_payment',
+        sourceId: paymentId,
+        description: 'تحصيل دفعة صيانة للجهاز #$number',
+        lines: [
+          {'accountCode': cashAccount, 'debitCents': amount, 'creditCents': 0, 'description': 'تحصيل نقدي/بنكي'},
+          {'accountCode': creditAccount, 'debitCents': 0, 'creditCents': amount, 'description': ticket['status'] == 'delivered' ? 'تخفيض ذمم العميل' : 'دفعات مقدمة من العميل'},
+        ],
+        userId: userId,
+      );
+    }
+    _recordOutbox('repair.payment', paymentId, {
+      'ticketId': ticketId, 'amountCents': signedAmount, 'method': method.name, 'kind': kind.name,
+    });
+    _event(ticketId, 'payment', to: '$signedAmount', note: '${kind.label} • ${method.label}', userId: userId);
   }
 
   int _cents(Object? raw, String label) {
