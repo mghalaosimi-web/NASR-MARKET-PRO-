@@ -1168,12 +1168,18 @@ extension _PosRoutes on AbdulmalikErpServer {
     if (amount <= 0) throw ApiError(400, 'يُرجى إدخال المبلغ');
     if (type == 'withdraw' && !u.isOwner) throw ApiError(403, 'السحب من الخزنة لصاحب المحل بس');
     final note = _optionalText(body, 'note');
-    if (type == 'expense' && note == null && _optionalText(body, 'category') == null) throw ApiError(400, 'يُرجى تحديد بند المصروف');
-    final method = PaymentMethod.parse(body['method'] as String?);
     final category = _optionalText(body, 'category');
-    final id = db.transaction(() {
-      final cashMoveId = _cashMove(type as String, type == 'deposit' ? amount : -amount, method,
-          userId: u.id, category: category, note: note);
+    if (type == 'expense' && note == null && category == null) throw ApiError(400, 'يُرجى تحديد بند المصروف');
+    final method = PaymentMethod.parse(body['method'] as String?);
+    final key = _validatedIdempotencyKey(body);
+    var replayed = false;
+    final response = db.transaction(() {
+      if (key != null) {
+        final replay = _idempotencyReplay('cash_move', key, body);
+        if (replay != null) { replayed = true; return replay; }
+      }
+      final cashMoveId = _cashMove(type as String, type == 'deposit' ? amount : -amount,
+          method, userId: u.id, category: category, note: note);
       if (type == 'expense') {
         final expenseAccount = switch (category) {
           'إيجار' => '6100',
@@ -1193,14 +1199,42 @@ extension _PosRoutes on AbdulmalikErpServer {
           ],
           userId: u.id,
         );
-        _recordOutbox('cash.expense', cashMoveId, {'amountCents': amount, 'method': method.name, 'category': category, 'note': note});
+      } else if (type == 'deposit') {
+        _postJournal(
+          sourceType: 'cash_deposit',
+          sourceId: cashMoveId,
+          description: 'إيداع مالك إلى الخزنة/البنك',
+          lines: [
+            {'accountCode': _paymentAccount(method), 'debitCents': amount, 'creditCents': 0, 'description': 'زيادة النقدية'},
+            {'accountCode': '3100', 'debitCents': 0, 'creditCents': amount, 'description': 'رأس مال مودع'},
+          ],
+          userId: u.id,
+        );
+      } else {
+        _postJournal(
+          sourceType: 'cash_withdrawal',
+          sourceId: cashMoveId,
+          description: 'مسحوبات المالك من الخزنة/البنك',
+          lines: [
+            {'accountCode': '3400', 'debitCents': amount, 'creditCents': 0, 'description': 'مسحوبات المالك'},
+            {'accountCode': _paymentAccount(method), 'debitCents': 0, 'creditCents': amount, 'description': 'تخفيض النقدية'},
+          ],
+          userId: u.id,
+        );
       }
-      return _openSessionId(u.id);
+      _recordOutbox('cash.$type', cashMoveId, {
+        'amountCents': amount, 'method': method.name, 'category': category, 'note': note,
+      });
+      final sessionId = _openSessionId(u.id);
+      final result = <String, Object?>{'session': _sessionSummary(sessionId)};
+      if (key != null) _rememberIdempotency('cash_move', key, body, result);
+      return result;
     });
-    _audit(u.id, 'cash.$type', 'cash', null, '${_money(amount)} ${note ?? body['category'] ?? ''}');
-    _broadcast('cash');
-    // الشاشة بتعيد تحميل الدرج لوحدها، فمش لازم نبعت الحركات كلها هنا
-    return {'session': _sessionSummary(id)};
+    if (!replayed) {
+      _audit(u.id, 'cash.$type', 'cash', null, '${_money(amount)} ${note ?? body['category'] ?? ''}');
+      _broadcast('cash');
+    }
+    return response;
   }
 
   Future<Object?> _closeCash(Request req, AuthUser u) async {
