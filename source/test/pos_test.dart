@@ -147,7 +147,7 @@ void main() {
     final accountCodes = (detail['lines'] as List).map((line) => line['accountCode']).toSet();
     expect(accountCodes, containsAll(['1100', '4100', '5100', '1300']));
 
-    await owner.post('/api/accounting/journal/${entry['id']}/reverse', {});
+    await expectApiError(owner.post('/api/accounting/journal/${entry['id']}/reverse', {}), 409);
     final trialBalance = await owner.get('/api/accounting/trial-balance');
     expect(trialBalance['balanced'], true);
     expect(trialBalance['totalDebitCents'], trialBalance['totalCreditCents']);
@@ -337,5 +337,50 @@ void main() {
     final outbox = await owner.get('/api/sync/outbox');
     expect((outbox['outbox'] as List).where((e) => e['eventType'] == 'sale.created').length, 1);
   });
+
+  test('opening balances are balanced, idempotent and safely reversible', () async {
+    final payload = {
+      'entryDate': '2026-01-01',
+      'description': 'أرصدة افتتاحية اختبارية',
+      'idempotencyKey': 'opening-balance-key-001',
+      'lines': [
+        {'accountCode': '1600', 'debitCents': 250000, 'creditCents': 0},
+        {'accountCode': '3100', 'debitCents': 0, 'creditCents': 250000},
+      ],
+    };
+    final first = await owner.post('/api/accounting/opening-balances', payload);
+    final replay = await owner.post('/api/accounting/opening-balances', payload);
+    expect(first['entryId'], replay['entryId']);
+    await expectApiError(
+      owner.post('/api/accounting/opening-balances', {
+        ...payload,
+        'lines': [
+          {'accountCode': '1600', 'debitCents': 260000, 'creditCents': 0},
+          {'accountCode': '3100', 'debitCents': 0, 'creditCents': 260000},
+        ],
+      }),
+      409,
+    );
+    await expectApiError(
+      owner.post('/api/accounting/opening-balances', {
+        'description': 'رصيد دفتر فرعي غير مسموح',
+        'lines': [
+          {'accountCode': '1400', 'debitCents': 1000, 'creditCents': 0},
+          {'accountCode': '3100', 'debitCents': 0, 'creditCents': 1000},
+        ],
+      }),
+      409,
+    );
+    final entryId = first['entryId'] as String;
+    final reversalPayload = {'idempotencyKey': 'opening-reversal-key-001'};
+    final reversed = await owner.post('/api/accounting/journal/$entryId/reverse', reversalPayload);
+    final reversalReplay = await owner.post('/api/accounting/journal/$entryId/reverse', reversalPayload);
+    expect(reversed['reversalEntryId'], reversalReplay['reversalEntryId']);
+    final detail = await owner.get('/api/accounting/journal/$entryId');
+    expect(detail['entry']['status'], 'reversed');
+    final trial = await owner.get('/api/accounting/trial-balance');
+    expect(trial['balanced'], true);
+  });
+
 
 }
