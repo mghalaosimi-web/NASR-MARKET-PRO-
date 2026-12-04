@@ -1029,6 +1029,67 @@ const _migrations = <String>[
   '''
   INSERT INTO accounts(id, code, name, parent_id, account_type, normal_balance, is_active, allow_posting, created_at, updated_at)
   VALUES('acc-1110', '1110', 'نقدية محفوظة بالخزنة', 'acc-1000', 'asset', 'debit', 1, 1, datetime('now'), datetime('now'));
+
+  -- Existing closed sessions previously carried cash out of the drawer without
+  -- an explicit asset-to-asset transfer. Reclassify the counted-minus-kept
+  -- amount so the historical drawer and safe subledgers agree with the GL.
+  WITH transfers AS (
+    SELECT r.id AS session_id,
+      'legacy-cash-safe-' || r.id AS move_id,
+      MAX(0, COALESCE(r.counted_cash_cents, r.expected_cash_cents, 0) - COALESCE(r.kept_cash_cents, 0)) AS amount_cents,
+      r.closed_at AS moved_at,
+      r.closed_by AS user_id
+    FROM register_sessions r
+    WHERE r.closed_at IS NOT NULL
+      AND COALESCE(r.counted_cash_cents, r.expected_cash_cents, 0) > COALESCE(r.kept_cash_cents, 0)
+      AND NOT EXISTS (
+        SELECT 1 FROM cash_moves cm
+        WHERE cm.type = 'cash_to_safe' AND cm.ref_type = 'register_session' AND cm.ref_id = r.id
+      )
+  )
+  INSERT INTO cash_moves(id, session_id, type, amount_cents, method, category, ref_type, ref_id, note, user_id, created_at)
+  SELECT move_id, session_id, 'cash_to_safe', -amount_cents, 'cash', NULL, 'register_session', session_id,
+    'ترحيل نقدية تاريخية من الدرج إلى الخزنة الآمنة', user_id, moved_at
+  FROM transfers WHERE amount_cents > 0;
+
+  WITH transfers AS (
+    SELECT r.id AS session_id,
+      'legacy-cash-safe-' || r.id AS entry_id,
+      MAX(0, COALESCE(r.counted_cash_cents, r.expected_cash_cents, 0) - COALESCE(r.kept_cash_cents, 0)) AS amount_cents,
+      r.closed_at AS moved_at,
+      r.closed_by AS user_id,
+      ROW_NUMBER() OVER (ORDER BY r.closed_at, r.id) AS rn
+    FROM register_sessions r
+    WHERE r.closed_at IS NOT NULL
+      AND COALESCE(r.counted_cash_cents, r.expected_cash_cents, 0) > COALESCE(r.kept_cash_cents, 0)
+      AND EXISTS (
+        SELECT 1 FROM cash_moves cm
+        WHERE cm.type = 'cash_to_safe' AND cm.ref_type = 'register_session' AND cm.ref_id = r.id
+          AND cm.id = 'legacy-cash-safe-' || r.id
+      )
+  )
+  INSERT INTO journal_entries(id, entry_no, entry_date, description, source_type, source_id, status, user_id, created_at)
+  SELECT entry_id, (SELECT COALESCE(MAX(entry_no), 0) FROM journal_entries) + rn,
+    substr(moved_at, 1, 10), 'ترحيل نقدية محفوظة تاريخية من الوردية ' || session_id,
+    'cash_to_safe', entry_id, 'posted', user_id, moved_at
+  FROM transfers WHERE amount_cents > 0
+    AND NOT EXISTS (SELECT 1 FROM journal_entries e WHERE e.source_type = 'cash_to_safe' AND e.source_id = entry_id);
+
+  INSERT INTO journal_lines(id, entry_id, line_no, account_id, description, debit_cents, credit_cents)
+  SELECT 'legacy-cash-safe-debit-' || r.id, 'legacy-cash-safe-' || r.id, 1, 'acc-1110',
+    'نقدية محفوظة بالخزنة', MAX(0, COALESCE(r.counted_cash_cents, r.expected_cash_cents, 0) - COALESCE(r.kept_cash_cents, 0)), 0
+  FROM register_sessions r
+  WHERE r.closed_at IS NOT NULL
+    AND EXISTS (SELECT 1 FROM journal_entries e WHERE e.id = 'legacy-cash-safe-' || r.id AND e.source_type = 'cash_to_safe')
+    AND NOT EXISTS (SELECT 1 FROM journal_lines l WHERE l.id = 'legacy-cash-safe-debit-' || r.id);
+
+  INSERT INTO journal_lines(id, entry_id, line_no, account_id, description, debit_cents, credit_cents)
+  SELECT 'legacy-cash-safe-credit-' || r.id, 'legacy-cash-safe-' || r.id, 2, 'acc-1100',
+    'تخفيض نقدية درج نقطة البيع', 0, MAX(0, COALESCE(r.counted_cash_cents, r.expected_cash_cents, 0) - COALESCE(r.kept_cash_cents, 0))
+  FROM register_sessions r
+  WHERE r.closed_at IS NOT NULL
+    AND EXISTS (SELECT 1 FROM journal_entries e WHERE e.id = 'legacy-cash-safe-' || r.id AND e.source_type = 'cash_to_safe')
+    AND NOT EXISTS (SELECT 1 FROM journal_lines l WHERE l.id = 'legacy-cash-safe-credit-' || r.id);
   ''',
 
 
