@@ -567,15 +567,12 @@ extension _PosRoutes on AbdulmalikErpServer {
   Future<Object?> _createSale(Request req, AuthUser u) async {
     await _requireLicense();
     final body = await _body(req);
-    final rawIdempotencyKey = body['idempotencyKey'];
-    if (rawIdempotencyKey != null && rawIdempotencyKey is! String) throw ApiError(400, 'مفتاح منع التكرار غير صحيح');
-    final idempotencyKey = rawIdempotencyKey is String ? rawIdempotencyKey.trim() : null;
-    if (idempotencyKey != null && (idempotencyKey.length < 8 || idempotencyKey.length > 128)) {
-      throw ApiError(400, 'مفتاح منع التكرار غير صحيح');
-    }
+    final idempotencyKey = _validatedIdempotencyKey(body);
     if (idempotencyKey != null) {
-      final existing = db.selectOne('SELECT id, number FROM sales WHERE idempotency_key = ?', [idempotencyKey]);
-      if (existing != null) return _saleDetail(existing['id'] as String, number: existing['number'] as int);
+      final replay = _idempotencyReplay('sale_create', idempotencyKey, body);
+      if (replay != null) return _saleDetail(replay['saleId'] as String, number: replay['number'] as int);
+      final legacyKey = db.selectOne('SELECT id FROM sales WHERE idempotency_key = ?', [idempotencyKey]);
+      if (legacyKey != null) throw ApiError(409, 'مفتاح منع التكرار مستخدم في سجل بيع أقدم؛ أرسل مفتاحاً جديداً');
     }
     final items = body['items'];
     if (items is! List || items.isEmpty) throw ApiError(400, 'الفاتورة فارغة');
@@ -658,11 +655,13 @@ extension _PosRoutes on AbdulmalikErpServer {
     String? reusedSaleId;
     final number = db.transaction(() {
       if (idempotencyKey != null) {
-        final existing = db.selectOne('SELECT id, number FROM sales WHERE idempotency_key = ?', [idempotencyKey]);
-        if (existing != null) {
-          reusedSaleId = existing['id'] as String;
-          return existing['number'] as int;
+        final replay = _idempotencyReplay('sale_create', idempotencyKey, body);
+        if (replay != null) {
+          reusedSaleId = replay['saleId'] as String;
+          return replay['number'] as int;
         }
+        final legacyKey = db.selectOne('SELECT id FROM sales WHERE idempotency_key = ?', [idempotencyKey]);
+        if (legacyKey != null) throw ApiError(409, 'مفتاح منع التكرار مستخدم في سجل بيع أقدم؛ أرسل مفتاحاً جديداً');
       }
       final number = db.selectOne('SELECT COALESCE(MAX(number), 0) + 1 AS n FROM sales')!['n'] as int;
       final session = _openSessionId(u.id);
@@ -733,6 +732,9 @@ extension _PosRoutes on AbdulmalikErpServer {
       ];
       if (journalLines.isNotEmpty) {
         _postJournal(sourceType: 'sale', sourceId: id, description: 'بيع رقم $number', lines: journalLines, userId: u.id);
+      }
+      if (idempotencyKey != null) {
+        _rememberIdempotency('sale_create', idempotencyKey, body, {'saleId': id, 'number': number});
       }
       _recordOutbox('sale.created', id, {
         'id': id,
