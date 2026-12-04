@@ -383,4 +383,36 @@ void main() {
   });
 
 
+  test('cash deposits and owner withdrawals post balanced journals and replay once', () async {
+    final depositPayload = {
+      'type': 'deposit',
+      'amountCents': 7000,
+      'method': 'cash',
+      'note': 'تغذية خزنة اختبار',
+      'idempotencyKey': 'cash-deposit-key-001',
+    };
+    final deposit = await owner.post('/api/cash/moves', depositPayload);
+    final depositReplay = await owner.post('/api/cash/moves', depositPayload);
+    expect(deposit['session']['byType']['deposit'], depositReplay['session']['byType']['deposit']);
+    await expectApiError(
+      owner.post('/api/cash/moves', {...depositPayload, 'amountCents': 8000}),
+      409,
+    );
+
+    final withdrawal = await owner.post('/api/cash/moves', {
+      'type': 'withdraw',
+      'amountCents': 2000,
+      'method': 'cash',
+      'note': 'مسحوبات اختبار',
+      'idempotencyKey': 'cash-withdraw-key-001',
+    });
+    expect(withdrawal['session']['byType']['withdraw'], -2000);
+    final journal = await owner.get('/api/accounting/journal');
+    expect((journal['entries'] as List).where((e) => e['sourceType'] == 'cash_deposit').length, 1);
+    expect((journal['entries'] as List).where((e) => e['sourceType'] == 'cash_withdrawal').length, 1);
+    final trial = await owner.get('/api/accounting/trial-balance');
+    expect(trial['balanced'], true);
+  });
+
+
 }
