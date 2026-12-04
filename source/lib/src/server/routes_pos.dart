@@ -19,6 +19,7 @@ const cashMoveTypes = {
   'supplier_refund': 'استرداد من مورد',
   'cash_overage': 'زيادة جرد الخزنة',
   'cash_shortage': 'عجز جرد الخزنة',
+  'cash_to_safe': 'تحويل النقدية إلى الخزنة الآمنة',
   'purchase_payment': 'فاتورة شراء',
   'used_purchase': 'شراء جهاز مستعمل',
   'service': 'خدمات ومحافظ',
@@ -1288,6 +1289,22 @@ extension _PosRoutes on AbdulmalikErpServer {
           userId: u.id,
         );
         _recordOutbox('cash.shortage', moveId, {'sessionId': id, 'amountCents': shortage});
+      }
+      final movedToSafe = counted - kept;
+      if (movedToSafe > 0) {
+        final moveId = _cashMove('cash_to_safe', -movedToSafe, PaymentMethod.cash,
+            userId: u.id, refType: 'register_session', refId: id, note: 'تحويل النقدية المتبقية إلى الخزنة الآمنة');
+        _postJournal(
+          sourceType: 'cash_to_safe',
+          sourceId: moveId,
+          description: 'تحويل فائض درج نقطة البيع إلى النقدية المحفوظة',
+          lines: [
+            {'accountCode': '1110', 'debitCents': movedToSafe, 'creditCents': 0, 'description': 'نقدية محفوظة بالخزنة'},
+            {'accountCode': '1100', 'debitCents': 0, 'creditCents': movedToSafe, 'description': 'تخفيض نقدية درج نقطة البيع'},
+          ],
+          userId: u.id,
+        );
+        _recordOutbox('cash.moved_to_safe', moveId, {'sessionId': id, 'amountCents': movedToSafe});
       }
       db.execute(
         'UPDATE register_sessions SET closed_by = ?, closed_at = ?, expected_cash_cents = ?, counted_cash_cents = ?, kept_cash_cents = ?, note = ? WHERE id = ? AND closed_at IS NULL',
