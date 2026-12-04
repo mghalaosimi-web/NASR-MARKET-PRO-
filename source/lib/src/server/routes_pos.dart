@@ -16,6 +16,7 @@ const cashMoveTypes = {
   'deposit': 'إيداع في الخزنة',
   'withdraw': 'سحب من الخزنة',
   'supplier_payment': 'دفعة لمورد',
+  'supplier_refund': 'استرداد من مورد',
   'purchase_payment': 'فاتورة شراء',
   'used_purchase': 'شراء جهاز مستعمل',
   'service': 'خدمات ومحافظ',
