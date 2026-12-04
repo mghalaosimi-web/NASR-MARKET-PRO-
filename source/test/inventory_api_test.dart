@@ -779,7 +779,7 @@ void main() {
     final purchase = await owner.post('/api/purchases', {
       'supplierId': supplier['id'],
       'items': [{'productId': product['id'], 'qty': 10, 'unitCostCents': 2000}],
-      'paidCents': 0,
+      'paidCents': 20000,
       'method': 'cash',
     });
     final purchaseId = purchase['purchase']['id'] as String;
