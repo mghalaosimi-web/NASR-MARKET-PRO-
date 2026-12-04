@@ -146,3 +146,27 @@ Current-HEAD CI is green for both Linux validation and Windows packaging/smoke t
 6. Run a documented store-acceptance scenario with disposable data and hardware; obtain owner approval before any production migration or release.
 
 This section records review evidence only. It does not authorize merging, release, cloud activation, or production database changes.
+
+
+## Backup/restore hardening follow-up — 2026-12-04
+
+### Implementation on the feature branch
+- Restore staging now validates the ZIP checksum, application manifest (app, version and timestamp), required database/manifest entries, duplicate critical entries, supported entry paths, per-entry and total expanded-size limits, and rejects path traversal.
+- The selected restore archive must resolve inside the managed dataDir/backups directory; arbitrary external paths are rejected.
+- The staged SQLite database is opened separately and checked with full PRAGMA integrity_check, expected shop and settings tables, and supported schema version range 1–20 before the active database is touched.
+- Startup restore extracts into a staging directory on the same data volume, retains the previous database/WAL/SHM/logo/files in a before-restore timestamped safety directory, swaps staged content into place, and attempts rollback on any swap failure.
+- The restore.pending marker is retained on validation or replacement failure and removed only after successful replacement.
+- Added source/test/backup_restore_test.dart: valid backup preflight, corrupt archive rejection with active DB preservation and pending marker retention, successful restore with a pre-restore safety copy, and path-traversal rejection.
+- No schema migration was added or changed by this restore patch. No production database was opened and no live migration was run.
+
+### Verification evidence
+- The intermediate source/test head 387d00abe2981bac5122621b7eaff09fde50fd09 passed GitHub Actions run [47438177084](https://github.com/mghalaosimi-web/NASR-MARKET-PRO-/actions/runs/47438177084): analyzer completed successfully with 69 info diagnostics; 118 tests passed.
+- Final source head including ZIP checksum verification: a50b2938990597ed087ceed714eafd61a9a51354.
+- Current-head validation run [47438274297](https://github.com/mghalaosimi-web/NASR-MARKET-PRO-/actions/runs/47438274297) and push run [47438268991](https://github.com/mghalaosimi-web/NASR-MARKET-PRO-/actions/runs/47438268991) were started for that exact source head. At the time of this report update, final-head test and Windows jobs had not yet completed; do not treat the intermediate 118-test result as proof for the later checksum-verification commit.
+- Windows installer smoke status for the final source head remains pending until its dependent validation job succeeds and the Windows job completes.
+
+### Remaining acceptance limitations
+- A disposable restore drill against a real clean database and an upgraded v19 database has not yet been completed; automated tests are not a substitute for a full operational restore rehearsal.
+- ZIP expansion limits are checked after the archive decoder materializes entries. Review the archive decoder's resource limits or upgrade strategy before accepting untrusted backup files in production.
+- Backup retention, off-device copy verification, and a documented recovery runbook remain operational acceptance work.
+- Restore status: implementation added; production acceptance remains partial/pending. Keep PR #1 draft and do not merge or release based on the intermediate test run.
