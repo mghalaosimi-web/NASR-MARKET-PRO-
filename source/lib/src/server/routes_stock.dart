@@ -272,75 +272,70 @@ extension _StockRoutes on AbdulmalikErpServer {
   /// فاتورة شراء من مورد: تُضاف البضاعة إلى المخزون، وتُسجّل الأجهزة بأرقام IMEI، ويُخصم المبلغ المدفوع من الصندوق.
   Future<Object?> _returnPurchase(Request req, AuthUser u) async {
     final purchaseId = req.params['id']!;
-    final purchase = db.selectOne('SELECT * FROM purchases WHERE id = ?', [purchaseId]);
-    if (purchase == null) throw ApiError(404, 'فاتورة الشراء غير موجودة');
     final body = await _body(req);
-    final rawKey = body['idempotencyKey'];
-    if (rawKey != null && rawKey is! String) throw ApiError(400, 'مفتاح منع التكرار غير صحيح');
-    final key = rawKey is String ? rawKey.trim() : null;
-    if (key != null && (key.length < 8 || key.length > 128)) throw ApiError(400, 'مفتاح منع التكرار غير صحيح');
-    if (key != null) {
-      final existing = db.selectOne('SELECT id, return_no FROM purchase_returns WHERE idempotency_key = ?', [key]);
-      if (existing != null) return {'return': {'id': existing['id'], 'number': existing['return_no'], 'totalCents': db.selectOne('SELECT total_cents FROM purchase_returns WHERE id = ?', [existing['id']])!['total_cents']}};
-    }
-    final rawItems = body['items'];
-    if (rawItems is! List || rawItems.isEmpty) throw ApiError(400, 'حدد أصناف وكميات المرتجع');
-    final plan = <({Map<String, Object?> item, int qtyMilli, int baseQtyMilli, int supplierValue, int inventoryValue})>[];
-    var total = 0;
-    var inventoryValue = 0;
-    for (final raw in rawItems) {
-      if (raw is! Map || raw['purchaseItemId'] is! String) throw ApiError(400, 'بيانات بند المرتجع غير صحيحة');
-      final item = db.selectOne('SELECT * FROM purchase_items WHERE id = ? AND purchase_id = ?', [raw['purchaseItemId'], purchaseId]);
-      if (item == null) throw ApiError(400, 'البند غير موجود في فاتورة الشراء');
-      final qtyMilli = raw['quantityMilli'] is int
-          ? raw['quantityMilli'] as int
-          : (raw['qty'] is int ? (raw['qty'] as int) * 1000 : 0);
-      final purchasedQtyMilli = item['qty_milli'] as int;
-      final alreadyReturned = item['returned_qty_milli'] as int;
-      if (qtyMilli <= 0 || qtyMilli > purchasedQtyMilli - alreadyReturned) {
-        throw ApiError(400, 'كمية المرتجع تتجاوز الكمية المشتراة المتبقية');
-      }
-      final purchasedBase = item['base_qty_milli'] as int;
-      final converted = qtyMilli * purchasedBase;
-      if (converted % purchasedQtyMilli != 0) throw ApiError(400, 'كمية المرتجع لا تتوافق مع دقة وحدة الشراء');
-      final baseQtyMilli = converted ~/ purchasedQtyMilli;
-      final supplierValue = (baseQtyMilli * (item['base_unit_cost_cents'] as int) + 500) ~/ 1000;
-      final product = db.selectOne('SELECT cost_cents FROM products WHERE id = ?', [item['product_id']])!;
-      final invValue = (baseQtyMilli * (product['cost_cents'] as int) + 500) ~/ 1000;
-      if (item['batch_id'] != null) {
-        final batch = db.selectOne('SELECT qty_milli FROM product_batches WHERE id = ?', [item['batch_id']]);
-        if (batch == null || (batch['qty_milli'] as int) < baseQtyMilli) {
-          throw ApiError(409, 'رصيد دفعة الشراء لا يكفي لمرتجع المورد');
-        }
-      } else {
-        final stock = db.selectOne(
-          'SELECT qty_milli FROM warehouse_stock WHERE warehouse_id = ? AND product_id = ?',
-          ['default-warehouse', item['product_id']],
-        );
-        if (stock == null || (stock['qty_milli'] as int) < baseQtyMilli) {
-          throw ApiError(409, 'رصيد المستودع الرئيسي أقل من كمية المرتجع؛ انقل الكمية أولاً إلى المستودع الرئيسي');
-        }
-      }
-      plan.add((item: item, qtyMilli: qtyMilli, baseQtyMilli: baseQtyMilli, supplierValue: supplierValue, inventoryValue: invValue));
-      total += supplierValue;
-      inventoryValue += invValue;
-    }
+    final key = _validatedIdempotencyKey(body);
+    final idempotencyBody = <String, dynamic>{...body, '_purchaseId': purchaseId};
     final returnId = _uuid.v4();
-    final now = nowIso();
-    String? reusedReturnId;
-    final number = db.transaction(() {
+    var replayed = false;
+    final response = db.transaction(() {
       if (key != null) {
-        final existing = db.selectOne('SELECT id, return_no FROM purchase_returns WHERE idempotency_key = ?', [key]);
-        if (existing != null) {
-          reusedReturnId = existing['id'] as String;
-          return existing['return_no'] as int;
-        }
+        final replay = _idempotencyReplay('purchase_return', key, idempotencyBody);
+        if (replay != null) { replayed = true; return replay; }
       }
-      final next = db.selectOne('SELECT COALESCE(MAX(return_no), 0) + 1 AS n FROM purchase_returns')!['n'] as int;
+      final purchase = db.selectOne('SELECT * FROM purchases WHERE id = ?', [purchaseId]);
+      if (purchase == null) throw ApiError(404, 'فاتورة الشراء غير موجودة');
+      final rawItems = body['items'];
+      if (rawItems is! List || rawItems.isEmpty) throw ApiError(400, 'حدد أصناف وكميات المرتجع');
+      final plan = <({Map<String, Object?> item, int qtyMilli, int baseQtyMilli, int supplierValue, int inventoryValue})>[];
+      final seenItems = <String>{};
+      var total = 0;
+      var inventoryValue = 0;
+      for (final raw in rawItems) {
+        if (raw is! Map || raw['purchaseItemId'] is! String) throw ApiError(400, 'بيانات بند المرتجع غير صحيحة');
+        final itemId = raw['purchaseItemId'] as String;
+        if (!seenItems.add(itemId)) throw ApiError(400, 'لا تكرر بند الشراء نفسه في مستند المرتجع');
+        final item = db.selectOne('SELECT * FROM purchase_items WHERE id = ? AND purchase_id = ?', [itemId, purchaseId]);
+        if (item == null) throw ApiError(400, 'البند غير موجود في فاتورة الشراء');
+        final qtyMilli = raw['quantityMilli'] is int
+            ? raw['quantityMilli'] as int
+            : (raw['qty'] is int ? (raw['qty'] as int) * 1000 : 0);
+        final purchasedQtyMilli = item['qty_milli'] as int;
+        final alreadyReturned = item['returned_qty_milli'] as int;
+        if (qtyMilli <= 0 || qtyMilli > purchasedQtyMilli - alreadyReturned) {
+          throw ApiError(400, 'كمية المرتجع تتجاوز الكمية المشتراة المتبقية');
+        }
+        final purchasedBase = item['base_qty_milli'] as int;
+        final converted = qtyMilli * purchasedBase;
+        if (converted % purchasedQtyMilli != 0) throw ApiError(400, 'كمية المرتجع لا تتوافق مع دقة وحدة الشراء');
+        final baseQtyMilli = converted ~/ purchasedQtyMilli;
+        final supplierValue = (baseQtyMilli * (item['base_unit_cost_cents'] as int) + 500) ~/ 1000;
+        final product = db.selectOne('SELECT cost_cents FROM products WHERE id = ?', [item['product_id']]);
+        if (product == null) throw ApiError(409, 'الصنف المرتبط بفاتورة الشراء لم يعد موجوداً');
+        final invValue = (baseQtyMilli * (product['cost_cents'] as int) + 500) ~/ 1000;
+        if (item['batch_id'] != null) {
+          final batch = db.selectOne('SELECT qty_milli FROM product_batches WHERE id = ?', [item['batch_id']]);
+          if (batch == null || (batch['qty_milli'] as int) < baseQtyMilli) {
+            throw ApiError(409, 'رصيد دفعة الشراء لا يكفي لمرتجع المورد');
+          }
+        } else {
+          final stock = db.selectOne(
+            'SELECT qty_milli FROM warehouse_stock WHERE warehouse_id = ? AND product_id = ?',
+            ['default-warehouse', item['product_id']],
+          );
+          if (stock == null || (stock['qty_milli'] as int) < baseQtyMilli) {
+            throw ApiError(409, 'رصيد المستودع الرئيسي أقل من كمية المرتجع؛ انقل الكمية أولاً إلى المستودع الرئيسي');
+          }
+        }
+        plan.add((item: item, qtyMilli: qtyMilli, baseQtyMilli: baseQtyMilli, supplierValue: supplierValue, inventoryValue: invValue));
+        total += supplierValue;
+        inventoryValue += invValue;
+      }
+      final now = nowIso();
+      final number = db.selectOne('SELECT COALESCE(MAX(return_no), 0) + 1 AS n FROM purchase_returns')!['n'] as int;
       db.execute(
         'INSERT INTO purchase_returns(id, return_no, purchase_id, supplier_id, total_cents, note, user_id, created_at, idempotency_key) '
         'VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?)',
-        [returnId, next, purchaseId, purchase['supplier_id'], total, _optionalText(body, 'note'), u.id, now, key],
+        [returnId, number, purchaseId, purchase['supplier_id'], total, _optionalText(body, 'note'), u.id, now, key],
       );
       for (final entry in plan) {
         final item = entry.item;
@@ -362,7 +357,7 @@ extension _StockRoutes on AbdulmalikErpServer {
           db.execute(
             'INSERT INTO stock_moves(product_id, qty_change, qty_after, qty_change_milli, qty_after_milli, warehouse_id, batch_id, reason, ref_type, ref_id, note, user_id, created_at) '
             'VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-            [productId, -(entry.baseQtyMilli ~/ 1000), productAfter ~/ 1000, -entry.baseQtyMilli, productAfter, warehouseId, batchId, 'return_supplier', 'purchase_return', returnId, 'مرتجع شراء رقم $next', u.id, now],
+            [productId, -(entry.baseQtyMilli ~/ 1000), productAfter ~/ 1000, -entry.baseQtyMilli, productAfter, warehouseId, batchId, 'return_supplier', 'purchase_return', returnId, 'مرتجع شراء رقم $number', u.id, now],
           );
         } else {
           _moveStockMilli(productId, -entry.baseQtyMilli, 'return_supplier', refType: 'purchase_return', refId: returnId, userId: u.id);
@@ -384,7 +379,7 @@ extension _StockRoutes on AbdulmalikErpServer {
         if (inventoryValue > total) {'accountCode': '6900', 'debitCents': inventoryValue - total, 'creditCents': 0, 'description': 'فرق تقييم مردودات مشتريات'},
       ];
       if (journalLines.isNotEmpty) {
-        _postJournal(sourceType: 'purchase_return', sourceId: returnId, description: 'مرتجع شراء رقم $next', lines: journalLines, userId: u.id);
+        _postJournal(sourceType: 'purchase_return', sourceId: returnId, description: 'مرتجع شراء رقم $number', lines: journalLines, userId: u.id);
       }
       _recordOutbox('purchase.returned', returnId, {
         'purchaseId': purchaseId,
@@ -392,16 +387,18 @@ extension _StockRoutes on AbdulmalikErpServer {
         'totalCents': total,
         'items': [for (final entry in plan) {'purchaseItemId': entry.item['id'], 'quantityMilli': entry.qtyMilli, 'baseQuantityMilli': entry.baseQtyMilli}],
       });
-      return next;
+      final result = <String, Object?>{'return': {'id': returnId, 'number': number, 'totalCents': total}};
+      if (key != null) _rememberIdempotency('purchase_return', key, idempotencyBody, result);
+      return result;
     });
-    if (reusedReturnId != null) {
-      final row = db.selectOne('SELECT id, return_no, total_cents FROM purchase_returns WHERE id = ?', [reusedReturnId])!;
-      return {'return': {'id': row['id'], 'number': row['return_no'], 'totalCents': row['total_cents']}};
+    if (!replayed) {
+      _audit(u.id, 'purchase.return', 'purchase', purchaseId, 'مرتجع شراء');
+      _broadcast('products');
+      _broadcast('stock');
+      _broadcast('suppliers');
+      _broadcast('cash');
     }
-    _audit(u.id, 'purchase.return', 'purchase', purchaseId, 'مرتجع شراء رقم $number');
-    _broadcast('products');
-    _broadcast('stock');
-    return {'return': {'id': returnId, 'number': number, 'totalCents': total}};
+    return response;
   }
 
   Future<Object?> _createPurchase(Request req, AuthUser u) async {
