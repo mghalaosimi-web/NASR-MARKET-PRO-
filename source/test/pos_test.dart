@@ -236,6 +236,23 @@ void main() {
     final cashChecks = (reconciliation['checks'] as List).where((check) => const {'cash_drawer', 'safe_cash'}.contains(check['name'])).toList();
     expect(cashChecks.length, 2);
     expect(cashChecks.every((check) => check['reconciled'] == true), true);
+    await expectApiError(
+      cashier.post('/api/cash/moves', {'type': 'cash_from_safe', 'amountCents': 1000, 'method': 'cash'}),
+      403,
+    );
+    final fromSafePayload = {
+      'type': 'cash_from_safe',
+      'amountCents': 5000,
+      'method': 'cash',
+      'idempotencyKey': 'cash-from-safe-key-001',
+    };
+    await owner.post('/api/cash/moves', fromSafePayload);
+    await owner.post('/api/cash/moves', fromSafePayload);
+    cash = await cashier.get('/api/cash/current');
+    expect(cash['session']['expectedCashCents'], 15000);
+    final afterSafeTransfer = await owner.get('/api/accounting/reconciliation');
+    final afterSafeChecks = (afterSafeTransfer['checks'] as List).where((check) => const {'cash_drawer', 'safe_cash'}.contains(check['name'])).toList();
+    expect(afterSafeChecks.every((check) => check['reconciled'] == true), true);
 
     final sessions = await owner.get('/api/cash/sessions');
     expect((sessions['sessions'] as List).length, 2);
