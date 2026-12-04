@@ -412,3 +412,27 @@ SHA: `d7c005f0dfd3745c55078239f95cba46efcf1d2d` — وقت commit: `2026-12-04T0
 - لم يتم فحص Git working tree محلياً، ولم يتم تشغيل أو تعديل قاعدة بيانات، ولم يتم دمج PR أو نشر إصدار.
 
 **ملاحظة تدقيقية:** وجود هذا التقرير داخل الفرع لا يعني أن جميع نقاط المرحلة صفر أصبحت قابلة للتحقق محلياً. يجب أن يراجع صاحب المشروع حالة clone المحلية قبل اعتماد المرحلة.
+
+
+---
+
+## 15. إعادة التحقق من CI وبناء Windows على commit ee1152f
+
+بتاريخ 2026-12-04، وبعد تعديل شرط وظيفة Windows في `.github/workflows/windows-release.yml` لتعمل أيضاً على حدث `pull_request`، تم دفع commit جديد إلى فرع التطوير:
+
+- Commit: `ee1152fba918dc738b51cf8ca2eeb2c5f95c4162`.
+- التغيير محصور في شرط تشغيل وظيفة Windows في Workflow؛ لم يتضمن تغييراً في منطق التطبيق أو قاعدة البيانات.
+- PR run: [47244491163](https://github.com/mghalaosimi-web/NASR-MARKET-PRO-/actions/runs/47244491163) — success.
+- Push run: [47244493588](https://github.com/mghalaosimi-web/NASR-MARKET-PRO-/actions/runs/47244493588) — success.
+- في كلا التشغيلين: `validate` و`windows` انتهتا بنجاح؛ لم تعد وظيفة Windows متخطاة.
+- سجل الاختبارات في وظيفة validate يؤكد: `All tests passed!` بعد 111 اختباراً.
+- `flutter analyze --no-fatal-infos` انتهى دون فشل، لكنه أبلغ عن 69 issue من مستوى info؛ منها استعمال واجهات Flutter deprecated وملاحظات أسلوبية. لذلك لا يصح وصف نتيجة التحليل بأنها خالية من الملاحظات.
+- تم إنشاء Windows installer باسم `NASR-MARKET-PRO-Setup-1.0.0.exe`، وأكد السجل نجاح compile.
+- اختبار Smoke للـ installer نجح: تثبيت صامت، وجود التطبيق وملف uninstaller، تحقق PE x64، إزالة صامتة، ثم التحقق من اختفاء الملف التنفيذي.
+- SHA256 لملف EXE في سجل البناء: `09AFC68791321ED66C46D99B8684265D1DA7F50CE028C6CB87E5676AD489B6C9`.
+- تم رفع Artifact باسم `NASR-MARKET-PRO-Windows-Setup` بحجم 38,764,812 bytes، ومعرّف artifact `15793226265`، وبصمة ZIP: `98b9a51bfba421876676e3490d61d6e90700d1ce79e8539351ca1e9ceb2a5061`. رابط التنزيل: https://github.com/mghalaosimi-web/NASR-MARKET-PRO-/actions/runs/47244493588/artifacts/15793226265
+- Artifact الثاني من تشغيل PR مكرر وظيفياً، ولا حاجة لاعتماد نسختين؛ يكفي الاحتفاظ برابط Artifact أعلاه.
+
+### أثر هذا التحقق على قرار المرحلة صفر
+
+تم إغلاق فجوة إثبات CI وبناء Windows على رأس الفرع وقت هذا التشغيل. لكن ذلك **لا** يغلق مراجعة الأمن، واختبار الاستعادة على نسخة قاعدة مستقلة، ومصالحة المخزون والمحاسبة على سيناريوهات متجر فعلية، والتحقق من Git working tree المحلي. كما أن PR ما زال مفتوحاً ومسودة وغير مدمج. لا يوجد نشر إنتاجي أو تعديل على قاعدة بيانات حقيقية ضمن هذا الإجراء.
