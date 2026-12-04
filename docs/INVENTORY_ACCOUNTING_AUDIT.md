@@ -183,3 +183,36 @@
 - لا دمج إلى `main`، ولا نشر إصدار، ولا تشغيل ترحيلات على قاعدة إنتاج، ولا تفعيل مزامنة سحابية دون موافقة صريحة.
 - كل اختبارات الترحيل والاستعادة على قواعد اختبارية مؤقتة.
 - لا تعتبر أي مرحلة مكتملة دون اختبارات قبول موثقة لكل شرط.
+
+
+
+## 7. Follow-up implementation — 2026-12-05 (supersedes affected rows above)
+
+### Implemented
+- v21 backfills pre-v20 sales-return aggregate counters into legacy return headers/items, preserving returned quantities and batch allocations. Original return timestamps and tenders remain explicitly unknown when the old source did not store them.
+- v22 adds supplier cash refunds tied to purchase-return documents. Refunds are capped by the remaining return amount and actual supplier credit, and post a cash movement plus a balanced journal.
+- v23 adds transactional idempotency storage with canonical request comparison and response replay. Reusing a key with different input is rejected with HTTP 409.
+- v24 adds owner drawings account 3400.
+- v25 adds safe cash account 1110, journals drawer over/short, moves counted-minus-kept cash to safe cash at close, supports owner-only safe-to-drawer transfers, and backfills historical closed-session transfers.
+- v26 adds customer advances 2300 and repair service revenue 4400, with SQL backfill for historic repair payments, refunds and delivery revenue recognition.
+- Repair payment runtime now journals deposits/collections/refunds and recognizes service revenue/receivables at delivery.
+- Purchase-return quantity checks, duplicate-line checks, batch validation and stock mutation run within one transaction.
+- Opening balances are accepted only for balanced balance-sheet accounts that are not operational control accounts.
+- Accounting reconciliation reports trial balance, cash drawer, safe cash, customer receivables, supplier payables, customer advances and weighted-average inventory differences.
+- Journal-only reversal of business source entries is blocked. Opening-balance entries can be reversed idempotently.
+
+### Idempotency coverage
+Sale/purchase creation and returns, supplier/customer payments and refunds, cash movement and close, stock adjustment, warehouse transfer, inventory-count approval, batch receipt/disposal, repair payment/delivery, opening balance and opening-balance reversal now support idempotency keys. The key remains optional for compatibility. Other mutation routes remain uncovered and this is not yet a claim of universal idempotency.
+
+### Evidence
+- Intermediate code SHA `ee724ade1eb40f362101bb39fd3d1ca7f63b539d` passed [GitHub Actions 47444260753](https://github.com/mghalaosimi-web/NASR-MARKET-PRO-/actions/runs/47444260753): 122 tests passed; analysis completed with 71 info diagnostics and no blocking analyzer errors.
+- A later migration test failed because its fixture omitted required `customers.phone`; the fixture was corrected. The later current-head CI run is required before treating that correction as verified.
+- Current branch head is tracked in PR #1; exact-head Linux and Windows verification remain pending. Do not carry the intermediate 122-test result forward to a later SHA.
+
+### Remaining accounting/operational blockers
+- No complete cancellation/reversal workflows for sales, purchases, repair tickets or transfers. Business journals cannot be reversed independently of the source document.
+- General opening balances for customers, suppliers, cash, bank, inventory and customer advances require operational subledger import paths; these are intentionally blocked from the generic opening-balance endpoint.
+- Bank/e-wallet reconciliation is not implemented.
+- Inventory reconciliation uses weighted-average product cost; batch-specific costing and batch-level stock counts remain incomplete.
+- Remote outbox delivery, retry/backoff and conflict resolution remain incomplete.
+- Security/transport acceptance and a disposable restore rehearsal remain release blockers.
