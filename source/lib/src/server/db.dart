@@ -912,4 +912,107 @@ const _migrations = <String>[
   CREATE INDEX idx_sale_return_items_sale_item ON sale_return_items(sale_item_id);
   ''',
 
+
+  // v21: ترحيل المرتجعات القديمة المسجلة في العدادات التجميعية إلى مستندات.
+  // لا نخترع تاريخ المرتجع أو وسيلة الدفع؛ وقت الإنشاء هو وقت الترحيل،
+  // ووسيلة الدفع تبقى legacy_unknown حتى لا تُنسب حركة نقدية إلى وسيلة خاطئة.
+  '''
+  WITH legacy AS (
+    SELECT
+      s.id AS sale_id,
+      MAX(0, s.returned_cents - COALESCE((
+        SELECT SUM(sr.total_cents) FROM sale_returns sr WHERE sr.sale_id = s.id
+      ), 0)) AS remaining_value,
+      MAX(0, COALESCE((
+        SELECT SUM(CASE WHEN cm.amount_cents < 0 THEN -cm.amount_cents ELSE cm.amount_cents END)
+        FROM cash_moves cm
+        WHERE cm.type = 'sale_refund' AND cm.ref_type = 'sale' AND cm.ref_id = s.id
+      ), 0) - COALESCE((
+        SELECT SUM(sr.cash_back_cents) FROM sale_returns sr WHERE sr.sale_id = s.id
+      ), 0)) AS remaining_cash_back
+    FROM sales s
+    WHERE s.returned_cents > COALESCE((
+      SELECT SUM(sr.total_cents) FROM sale_returns sr WHERE sr.sale_id = s.id
+    ), 0)
+       OR EXISTS (
+         SELECT 1 FROM sale_items si
+         WHERE si.sale_id = s.id
+           AND COALESCE(si.returned_qty_milli, si.returned_qty * 1000) >
+             COALESCE((SELECT SUM(sri.quantity_milli) FROM sale_return_items sri WHERE sri.sale_item_id = si.id), 0)
+       )
+  ),
+  numbered AS (
+    SELECT legacy.*, ROW_NUMBER() OVER (ORDER BY sale_id) AS rn
+    FROM legacy
+  )
+  INSERT INTO sale_returns(
+    id, return_no, sale_id, total_cents, cash_back_cents, payment_method,
+    idempotency_key, note, user_id, created_at
+  )
+  SELECT
+    'legacy-pre-v20-' || sale_id,
+    (SELECT COALESCE(MAX(return_no), 0) FROM sale_returns) + rn,
+    sale_id,
+    remaining_value,
+    remaining_cash_back,
+    'legacy_unknown',
+    NULL,
+    'ترحيل آلي من عدادات المرتجعات القديمة قبل v20؛ لا تتوفر تفاصيل تاريخ المرتجع أو وسيلة الاسترداد الأصلية.',
+    NULL,
+    datetime('now')
+  FROM numbered;
+
+  INSERT INTO sale_return_items(
+    id, sale_return_id, sale_item_id, product_id, quantity_milli,
+    base_quantity_milli, unit_price_cents, cost_cents, returned_batch_allocations
+  )
+  SELECT
+    'legacy-pre-v20-item-' || si.id,
+    sr.id,
+    si.id,
+    si.product_id,
+    MAX(0, COALESCE(si.returned_qty_milli, si.returned_qty * 1000) -
+      COALESCE((SELECT SUM(sri.quantity_milli) FROM sale_return_items sri WHERE sri.sale_item_id = si.id), 0)),
+    MAX(0, COALESCE(si.returned_base_qty_milli, si.returned_qty * 1000) -
+      COALESCE((SELECT SUM(sri.base_quantity_milli) FROM sale_return_items sri WHERE sri.sale_item_id = si.id), 0)),
+    si.unit_price_cents,
+    si.cost_cents,
+    COALESCE(si.returned_batch_allocations, '[]')
+  FROM sale_items si
+  JOIN sale_returns sr ON sr.id = 'legacy-pre-v20-' || si.sale_id
+  WHERE COALESCE(si.returned_qty_milli, si.returned_qty * 1000) >
+    COALESCE((SELECT SUM(sri.quantity_milli) FROM sale_return_items sri WHERE sri.sale_item_id = si.id), 0);
+  ''',
+
+  // v22: تسويات المبالغ التي يردها المورد فعلياً بعد مستند مرتجع الشراء.
+  '''
+  CREATE TABLE supplier_refunds (
+    id                  TEXT PRIMARY KEY,
+    supplier_id         TEXT NOT NULL REFERENCES suppliers(id) ON DELETE RESTRICT,
+    purchase_return_id  TEXT NOT NULL REFERENCES purchase_returns(id) ON DELETE RESTRICT,
+    amount_cents        INTEGER NOT NULL CHECK (amount_cents > 0),
+    method              TEXT NOT NULL,
+    idempotency_key     TEXT UNIQUE,
+    note                TEXT,
+    user_id             TEXT REFERENCES users(id),
+    created_at          TEXT NOT NULL
+  );
+  CREATE INDEX idx_supplier_refunds_supplier ON supplier_refunds(supplier_id, created_at);
+  CREATE INDEX idx_supplier_refunds_return ON supplier_refunds(purchase_return_id, created_at);
+  ''',
+
+  // v23: سجل idempotency موحد لعمليات API المالية والمخزنية.
+  // يُحفظ مع المستند داخل المعاملة نفسها؛ نفس المفتاح مع payload مختلف يُرفض.
+  '''
+  CREATE TABLE idempotency_requests (
+    scope           TEXT NOT NULL,
+    request_key     TEXT NOT NULL,
+    request_json    TEXT NOT NULL,
+    response_json   TEXT NOT NULL,
+    created_at      TEXT NOT NULL,
+    PRIMARY KEY(scope, request_key)
+  );
+  CREATE INDEX idx_idempotency_created ON idempotency_requests(created_at);
+  ''',
+
 ];
