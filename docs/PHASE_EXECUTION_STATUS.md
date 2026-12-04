@@ -214,3 +214,12 @@ This section supersedes the earlier status rows for historical returns, supplier
 
 ### Safety boundary
 All edits in this follow-up target only `feature/supermarket-batches-weight`. PR #1 remains draft/open/unmerged. No change was made to `main`, no production database was opened, no production migration was executed, and no deployment or release was performed.
+
+
+
+## Exact-head verification update — 2026-12-05
+- Source SHA `de28a1665436e874e46046f168d765869f3777df` passed exact-head PR validation [47445330679](https://github.com/mghalaosimi-web/NASR-MARKET-PRO-/actions/runs/47445330679) and push validation [47445322970](https://github.com/mghalaosimi-web/NASR-MARKET-PRO-/actions/runs/47445322970).
+- Flutter analyzer completed without blocking errors; 71 info-level diagnostics remain.
+- **123 tests passed** on that exact source SHA. This includes the corrected v25-to-v26 repair-ledger migration fixture with required phone and normalized-phone fields.
+- Windows job `145434090925` in push run [47445322970](https://github.com/mghalaosimi-web/NASR-MARKET-PRO-/actions/runs/47445322970) had started but had not yet completed Flutter installation, Windows packaging, installer smoke or artifact upload at the time of this update. Windows remains unaccepted until those steps pass.
+- This report update is documentation-only; the tested application source SHA remains `de28a1665436e874e46046f168d765869f3777df`.
