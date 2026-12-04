@@ -186,8 +186,15 @@ extension _InventoryRoutes on AbdulmalikErpServer {
 
   Future<Object?> _approveCount(Request req, AuthUser u) async {
     final id = req.params['id']!;
+    final body = await _body(req);
+    final key = _validatedIdempotencyKey(body);
     final now = nowIso();
-    final result = db.transaction(() {
+    var replayed = false;
+    final response = db.transaction(() {
+      if (key != null) {
+        final replay = _idempotencyReplay('inventory_count_approve:$id', key, body);
+        if (replay != null) { replayed = true; return replay; }
+      }
       final count = db.selectOne('SELECT * FROM inventory_counts WHERE id = ?', [id]);
       if (count == null) throw ApiError(404, 'مستند الجرد غير موجود');
       if (count['status'] != 'draft') throw ApiError(409, 'مستند الجرد ليس في حالة مسودة');
@@ -248,12 +255,16 @@ extension _InventoryRoutes on AbdulmalikErpServer {
         'negativeAdjustmentCents': negativeValue,
         'items': [for (final line in lines) {'productId': line['product_id'], 'expectedQtyMilli': line['expected_qty_milli'], 'actualQtyMilli': line['actual_qty_milli']}],
       });
-      return {'positiveAdjustmentCents': positiveValue, 'negativeAdjustmentCents': negativeValue, 'lineCount': lines.length};
+      final result = <String, Object?>{'count': {'positiveAdjustmentCents': positiveValue, 'negativeAdjustmentCents': negativeValue, 'lineCount': lines.length}};
+      if (key != null) _rememberIdempotency('inventory_count_approve:$id', key, body, result);
+      return result;
     });
-    _audit(u.id, 'inventory.count.approve', 'inventory_count', id, 'اعتماد الجرد');
-    _broadcast('products');
-    _broadcast('stock');
-    return {'count': result};
+    if (!replayed) {
+      _audit(u.id, 'inventory.count.approve', 'inventory_count', id, 'اعتماد الجرد');
+      _broadcast('products');
+      _broadcast('stock');
+    }
+    return response;
   }
 
   Object? _warehouseStock(Request req, AuthUser u) {
