@@ -231,6 +231,11 @@ void applyPendingRestore(String dataDir) {
   if (!zip.existsSync()) {
     throw StateError('ملف النسخة الاحتياطية المطلوب استعادته غير موجود؛ تم الاحتفاظ بعلامة الاستعادة.');
   }
+  final backupRoot = p.normalize(p.absolute(p.join(dataDir, 'backups')));
+  final selectedZip = p.normalize(zip.absolute.path);
+  if (!p.isWithin(backupRoot, selectedZip)) {
+    throw StateError('مسار النسخة الاحتياطية خارج مجلد النسخ المعتمد؛ تم الاحتفاظ بعلامة الاستعادة.');
+  }
 
   Directory? stage;
   final stamp = DateTime.now().millisecondsSinceEpoch;
@@ -299,7 +304,7 @@ void applyPendingRestore(String dataDir) {
       }
     }
     if (rollbackError != null) {
-      throw StateError('فشلت الاستعادة (\$error) وفشل التراجع الآمن (\$rollbackError). احتفظ بمجلد ${safety.path} يدوياً.');
+      throw StateError('فشلت الاستعادة ($error) وفشل التراجع الآمن ($rollbackError). احتفظ بمجلد ${safety.path} يدوياً.');
     }
     rethrow;
   } finally {
