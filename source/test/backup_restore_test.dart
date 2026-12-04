@@ -53,42 +53,42 @@ void main() {
   }
 
   test('accepts a complete NASR backup after SQLite integrity preflight', () {
-    final source = makeDatabase('\${dir.path}/source.db', 'from-backup');
-    final zip = makeArchive('\${dir.path}/valid.zip', source);
+    final source = makeDatabase('${dir.path}/source.db', 'from-backup');
+    final zip = makeArchive('${dir.path}/valid.zip', source);
     expect(backupArchiveIsValid(zip.path), isTrue);
   });
 
   test('rejects a corrupt archive without changing the active database', () {
-    final active = makeDatabase('\${dir.path}/nasr_market.db', 'keep-me');
-    final zip = File('\${dir.path}/corrupt.zip')..writeAsBytesSync([1, 2, 3, 4, 5]);
-    File('\${dir.path}/restore.pending').writeAsStringSync(zip.path);
+    final active = makeDatabase('${dir.path}/nasr_market.db', 'keep-me');
+    final zip = File('${dir.path}/corrupt.zip')..writeAsBytesSync([1, 2, 3, 4, 5]);
+    File('${dir.path}/restore.pending').writeAsStringSync(zip.path);
 
     expect(backupArchiveIsValid(zip.path), isFalse);
     expect(() => applyPendingRestore(dir.path), throwsA(isA<FormatException>()));
     expect(markerIn(active.path), 'keep-me');
-    expect(File('\${dir.path}/restore.pending').existsSync(), isTrue);
+    expect(File('${dir.path}/restore.pending').existsSync(), isTrue);
   });
 
   test('restores database and assets, retaining a pre-restore safety snapshot', () {
-    final active = makeDatabase('\${dir.path}/nasr_market.db', 'old-data');
-    final source = makeDatabase('\${dir.path}/source.db', 'restored-data');
-    Directory('\${dir.path}/backups').createSync(recursive: true);
-    final backup = makeArchive('\${dir.path}/backups/valid.zip', source);
-    File('\${dir.path}/restore.pending').writeAsStringSync(backup.path);
-    File('\${dir.path}/logo.png').writeAsBytesSync([9, 8, 7]);
-    Directory('\${dir.path}/files').createSync();
-    File('\${dir.path}/files/photo.bin').writeAsBytesSync([6, 5, 4]);
+    final active = makeDatabase('${dir.path}/nasr_market.db', 'old-data');
+    final source = makeDatabase('${dir.path}/source.db', 'restored-data');
+    Directory('${dir.path}/backups').createSync(recursive: true);
+    final backup = makeArchive('${dir.path}/backups/valid.zip', source);
+    File('${dir.path}/restore.pending').writeAsStringSync(backup.path);
+    File('${dir.path}/logo.png').writeAsBytesSync([9, 8, 7]);
+    Directory('${dir.path}/files').createSync();
+    File('${dir.path}/files/photo.bin').writeAsBytesSync([6, 5, 4]);
 
     applyPendingRestore(dir.path);
 
     expect(markerIn(active.path), 'restored-data');
-    expect(File('\${dir.path}/restore.pending').existsSync(), isFalse);
-    expect(Directory('\${dir.path}/files').existsSync(), isTrue);
-    expect(Directory('\${dir.path}/backups').listSync().any((e) => e.path.contains('before-restore-')), isTrue);
+    expect(File('${dir.path}/restore.pending').existsSync(), isFalse);
+    expect(Directory('${dir.path}/files').existsSync(), isTrue);
+    expect(Directory('${dir.path}/backups').listSync().any((e) => e.path.contains('before-restore-')), isTrue);
   });
 
   test('rejects path traversal entries', () {
-    final source = makeDatabase('\${dir.path}/source.db', 'safe');
+    final source = makeDatabase('${dir.path}/source.db', 'safe');
     final bytes = source.readAsBytesSync();
     final manifest = utf8.encode(
       '{"app":"nasr_market_pro","version":"1.0.0+1","createdAt":"2026-12-05T00:00:00Z"}',
@@ -97,9 +97,9 @@ void main() {
       ..addFile(ArchiveFile('nasr_market.db', bytes.length, bytes))
       ..addFile(ArchiveFile('../escape.txt', 1, [1]))
       ..addFile(ArchiveFile('backup.json', manifest.length, manifest));
-    final zip = File('\${dir.path}/traversal.zip')
+    final zip = File('${dir.path}/traversal.zip')
       ..writeAsBytesSync(ZipEncoder().encode(archive));
     expect(backupArchiveIsValid(zip.path), isFalse);
-    expect(File('\${dir.parent.path}/escape.txt').existsSync(), isFalse);
+    expect(File('${dir.parent.path}/escape.txt').existsSync(), isFalse);
   });
 }
