@@ -222,13 +222,20 @@ void main() {
     expect(cash['session']['byType']['repair_payment'], 50000);
     expect(cash['session']['expectedCashCents'], 48000);
 
-    final closed = await cashier.post('/api/cash/close', {'countedCashCents': 47500, 'keptCashCents': 10000});
+    final closePayload = {'countedCashCents': 47500, 'keptCashCents': 10000, 'idempotencyKey': 'cash-close-key-0001'};
+    final closed = await cashier.post('/api/cash/close', closePayload);
+    final closeReplay = await cashier.post('/api/cash/close', closePayload);
+    expect(closed['closed']['id'], closeReplay['closed']['id']);
     expect(closed['closed']['differenceCents'], -500);
 
     // الوردية الجديدة بتبدأ بالفلوس اللي اتسابت في الدرج
     cash = await cashier.get('/api/cash/current');
     expect(cash['session']['openingCashCents'], 10000);
     expect(cash['session']['expectedCashCents'], 10000);
+    final reconciliation = await owner.get('/api/accounting/reconciliation');
+    final cashChecks = (reconciliation['checks'] as List).where((check) => const {'cash_drawer', 'safe_cash'}.contains(check['name'])).toList();
+    expect(cashChecks.length, 2);
+    expect(cashChecks.every((check) => check['reconciled'] == true), true);
 
     final sessions = await owner.get('/api/cash/sessions');
     expect((sessions['sessions'] as List).length, 2);
