@@ -170,7 +170,7 @@ extension _AccountingRoutes on AbdulmalikErpServer {
     if (rawLines is! List || rawLines.length < 2 || rawLines.length > 100) {
       throw ApiError(400, 'يجب إدخال سطرين إلى 100 سطر في القيد الافتتاحي');
     }
-    const subledgerControlCodes = {'1100', '1110', '1200', '1300', '1400', '1500', '2100'};
+    const subledgerControlCodes = {'1100', '1110', '1200', '1300', '1400', '1500', '2100', '2300'};
     final seenAccounts = <String>{};
     final lines = <Map<String, Object?>>[];
     var debitTotal = 0;
@@ -383,6 +383,9 @@ extension _AccountingRoutes on AbdulmalikErpServer {
     final supplierSubledger = db.select('SELECT id FROM suppliers').fold<int>(
       0, (sum, row) => sum + _supplierBalance(row['id'] as String),
     );
+    final customerAdvancesSubledger = db.selectOne(
+      "SELECT COALESCE(SUM((SELECT COALESCE(SUM(p.amount_cents), 0) FROM payments p WHERE p.ticket_id = t.id)), 0) AS balance FROM tickets t WHERE t.status <> 'delivered'",
+    )!['balance'] as int;
     final inventorySubledger = db.selectOne(
       'SELECT COALESCE(SUM((qty_milli * cost_cents + 500) / 1000), 0) AS value FROM products WHERE active = 1',
     )!['value'] as int;
@@ -410,6 +413,7 @@ extension _AccountingRoutes on AbdulmalikErpServer {
       {'name': 'safe_cash', 'accountCode': '1110', 'generalLedgerCents': glBalance('1110'), 'subledgerCents': safeCashSubledger},
       {'name': 'customer_receivables', 'accountCode': '1400', 'generalLedgerCents': glBalance('1400'), 'subledgerCents': customerSubledger},
       {'name': 'supplier_payables', 'accountCode': '2100', 'generalLedgerCents': glBalance('2100'), 'subledgerCents': -supplierSubledger},
+      {'name': 'customer_advances', 'accountCode': '2300', 'generalLedgerCents': -glBalance('2300'), 'subledgerCents': customerAdvancesSubledger},
       {'name': 'inventory_valuation', 'accountCode': '1300', 'generalLedgerCents': glBalance('1300'), 'subledgerCents': inventorySubledger},
     ].map((check) {
       final delta = (check['generalLedgerCents'] as int) - (check['subledgerCents'] as int);
