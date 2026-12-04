@@ -1036,12 +1036,12 @@ const _migrations = <String>[
   WITH transfers AS (
     SELECT r.id AS session_id,
       'legacy-cash-safe-' || r.id AS move_id,
-      MAX(0, COALESCE(r.counted_cash_cents, r.expected_cash_cents, 0) - COALESCE(r.kept_cash_cents, 0)) AS amount_cents,
+      MAX(0, COALESCE(r.counted_cash_cents, r.expected_cash_cents, 0) - COALESCE(r.kept_cash_cents, COALESCE(r.counted_cash_cents, r.expected_cash_cents, 0))) AS amount_cents,
       r.closed_at AS moved_at,
       r.closed_by AS user_id
     FROM register_sessions r
     WHERE r.closed_at IS NOT NULL
-      AND COALESCE(r.counted_cash_cents, r.expected_cash_cents, 0) > COALESCE(r.kept_cash_cents, 0)
+      AND COALESCE(r.counted_cash_cents, r.expected_cash_cents, 0) > COALESCE(r.kept_cash_cents, COALESCE(r.counted_cash_cents, r.expected_cash_cents, 0))
       AND NOT EXISTS (
         SELECT 1 FROM cash_moves cm
         WHERE cm.type = 'cash_to_safe' AND cm.ref_type = 'register_session' AND cm.ref_id = r.id
@@ -1055,13 +1055,13 @@ const _migrations = <String>[
   WITH transfers AS (
     SELECT r.id AS session_id,
       'legacy-cash-safe-' || r.id AS entry_id,
-      MAX(0, COALESCE(r.counted_cash_cents, r.expected_cash_cents, 0) - COALESCE(r.kept_cash_cents, 0)) AS amount_cents,
+      MAX(0, COALESCE(r.counted_cash_cents, r.expected_cash_cents, 0) - COALESCE(r.kept_cash_cents, COALESCE(r.counted_cash_cents, r.expected_cash_cents, 0))) AS amount_cents,
       r.closed_at AS moved_at,
       r.closed_by AS user_id,
       ROW_NUMBER() OVER (ORDER BY r.closed_at, r.id) AS rn
     FROM register_sessions r
     WHERE r.closed_at IS NOT NULL
-      AND COALESCE(r.counted_cash_cents, r.expected_cash_cents, 0) > COALESCE(r.kept_cash_cents, 0)
+      AND COALESCE(r.counted_cash_cents, r.expected_cash_cents, 0) > COALESCE(r.kept_cash_cents, COALESCE(r.counted_cash_cents, r.expected_cash_cents, 0))
       AND EXISTS (
         SELECT 1 FROM cash_moves cm
         WHERE cm.type = 'cash_to_safe' AND cm.ref_type = 'register_session' AND cm.ref_id = r.id
@@ -1077,7 +1077,7 @@ const _migrations = <String>[
 
   INSERT INTO journal_lines(id, entry_id, line_no, account_id, description, debit_cents, credit_cents)
   SELECT 'legacy-cash-safe-debit-' || r.id, 'legacy-cash-safe-' || r.id, 1, 'acc-1110',
-    'نقدية محفوظة بالخزنة', MAX(0, COALESCE(r.counted_cash_cents, r.expected_cash_cents, 0) - COALESCE(r.kept_cash_cents, 0)), 0
+    'نقدية محفوظة بالخزنة', MAX(0, COALESCE(r.counted_cash_cents, r.expected_cash_cents, 0) - COALESCE(r.kept_cash_cents, COALESCE(r.counted_cash_cents, r.expected_cash_cents, 0))), 0
   FROM register_sessions r
   WHERE r.closed_at IS NOT NULL
     AND EXISTS (SELECT 1 FROM journal_entries e WHERE e.id = 'legacy-cash-safe-' || r.id AND e.source_type = 'cash_to_safe')
@@ -1085,7 +1085,7 @@ const _migrations = <String>[
 
   INSERT INTO journal_lines(id, entry_id, line_no, account_id, description, debit_cents, credit_cents)
   SELECT 'legacy-cash-safe-credit-' || r.id, 'legacy-cash-safe-' || r.id, 2, 'acc-1100',
-    'تخفيض نقدية درج نقطة البيع', 0, MAX(0, COALESCE(r.counted_cash_cents, r.expected_cash_cents, 0) - COALESCE(r.kept_cash_cents, 0))
+    'تخفيض نقدية درج نقطة البيع', 0, MAX(0, COALESCE(r.counted_cash_cents, r.expected_cash_cents, 0) - COALESCE(r.kept_cash_cents, COALESCE(r.counted_cash_cents, r.expected_cash_cents, 0)))
   FROM register_sessions r
   WHERE r.closed_at IS NOT NULL
     AND EXISTS (SELECT 1 FROM journal_entries e WHERE e.id = 'legacy-cash-safe-' || r.id AND e.source_type = 'cash_to_safe')
