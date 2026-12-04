@@ -692,7 +692,7 @@ extension _TicketRoutes on AbdulmalikErpServer {
     );
   }
 
-  void _insertPayment(String ticketId, int amount, PaymentMethod method, PaymentKind kind, String? note, String userId) {
+  String _insertPayment(String ticketId, int amount, PaymentMethod method, PaymentKind kind, String? note, String userId) {
     final ticket = db.selectOne('SELECT id, number, status FROM tickets WHERE id = ?', [ticketId]);
     if (ticket == null) throw ApiError(404, 'تذكرة الصيانة غير موجودة');
     final paymentId = _uuid.v4();
@@ -734,6 +734,7 @@ extension _TicketRoutes on AbdulmalikErpServer {
       'ticketId': ticketId, 'amountCents': signedAmount, 'method': method.name, 'kind': kind.name,
     });
     _event(ticketId, 'payment', to: '$signedAmount', note: '${kind.label} • ${method.label}', userId: userId);
+    return paymentId;
   }
 
   int _cents(Object? raw, String label) {
