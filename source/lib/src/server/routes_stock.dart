@@ -118,10 +118,11 @@ extension _StockRoutes on AbdulmalikErpServer {
     final method = PaymentMethod.parse(body['method'] as String?);
     final key = _validatedIdempotencyKey(body);
     final paymentId = _uuid.v4();
+    var paymentReplayed = false;
     final result = db.transaction(() {
       if (key != null) {
         final replay = _idempotencyReplay('supplier_payment:$id', key, body);
-        if (replay != null) return replay;
+        if (replay != null) { paymentReplayed = true; return replay; }
       }
       db.execute(
         'INSERT INTO supplier_payments(id, supplier_id, amount_cents, method, note, user_id, created_at) VALUES(?, ?, ?, ?, ?, ?, ?)',
@@ -143,12 +144,11 @@ extension _StockRoutes on AbdulmalikErpServer {
       if (key != null) _rememberIdempotency('supplier_payment:$id', key, body, response);
       return response;
     });
-    if (result['supplier'] != null && key == null || result['supplier'] != null && result['supplier'] is Map) {
-      // Audit/broadcast are harmless on replay; the ledger mutation itself is protected by the transaction key.
+    if (!paymentReplayed) {
+      _audit(u.id, 'supplier.payment', 'supplier', id, '${s['name']}: ${_money(amount)}');
+      _broadcast('suppliers');
+      _broadcast('cash');
     }
-    _audit(u.id, 'supplier.payment', 'supplier', id, '${s['name']}: ${_money(amount)}');
-    _broadcast('suppliers');
-    _broadcast('cash');
     return result;
   }
 
@@ -162,9 +162,10 @@ extension _StockRoutes on AbdulmalikErpServer {
     final method = PaymentMethod.parse(body['method'] as String?);
     final key = _validatedIdempotencyKey(body);
     final refundId = _uuid.v4();
+    var refundReplayed = false;
     final result = db.transaction(() {
       final replay = key == null ? null : _idempotencyReplay('supplier_refund:$supplierId', key, body);
-      if (replay != null) return replay;
+      if (replay != null) { refundReplayed = true; return replay; }
       final supplier = db.selectOne('SELECT * FROM suppliers WHERE id = ?', [supplierId]);
       if (supplier == null) throw ApiError(404, 'هذا المورد غير موجود');
       final purchaseReturn = db.selectOne(
@@ -205,9 +206,11 @@ extension _StockRoutes on AbdulmalikErpServer {
       if (key != null) _rememberIdempotency('supplier_refund:$supplierId', key, body, response);
       return response;
     });
-    _audit(u.id, 'supplier.refund', 'supplier', supplierId, '${_money(amount)}');
-    _broadcast('suppliers');
-    _broadcast('cash');
+    if (!refundReplayed) {
+      _audit(u.id, 'supplier.refund', 'supplier', supplierId, '${_money(amount)}');
+      _broadcast('suppliers');
+      _broadcast('cash');
+    }
     return result;
   }
 
