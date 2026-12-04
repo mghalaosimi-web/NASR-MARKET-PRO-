@@ -60,7 +60,8 @@ void main() {
 
   test('rejects a corrupt archive without changing the active database', () {
     final active = makeDatabase('${dir.path}/nasr_market.db', 'keep-me');
-    final zip = File('${dir.path}/corrupt.zip')..writeAsBytesSync([1, 2, 3, 4, 5]);
+    Directory('${dir.path}/backups').createSync(recursive: true);
+    final zip = File('${dir.path}/backups/corrupt.zip')..writeAsBytesSync([1, 2, 3, 4, 5]);
     File('${dir.path}/restore.pending').writeAsStringSync(zip.path);
 
     expect(backupArchiveIsValid(zip.path), isFalse);
