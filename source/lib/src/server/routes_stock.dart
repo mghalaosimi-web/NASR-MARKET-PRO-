@@ -179,7 +179,10 @@ extension _StockRoutes on AbdulmalikErpServer {
         [returnId],
       )!['amount'] as int;
       final remaining = (purchaseReturn['total_cents'] as int) - alreadyRefunded;
-      if (amount > remaining) throw ApiError(409, 'مبلغ الاسترداد يتجاوز المتبقي من قيمة مرتجع المورد');
+      final supplierCreditAvailable = (-_supplierBalance(supplierId)).clamp(0, remaining);
+      if (amount > remaining || amount > supplierCreditAvailable) {
+        throw ApiError(409, 'مبلغ الاسترداد يتجاوز رصيد المورد الدائن المتاح بعد تسوية المستحقات');
+      }
       final now = nowIso();
       db.execute(
         'INSERT INTO supplier_refunds(id, supplier_id, purchase_return_id, amount_cents, method, idempotency_key, note, user_id, created_at) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?)',
