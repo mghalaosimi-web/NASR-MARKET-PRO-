@@ -24,7 +24,7 @@ void main() {
     db.execute("INSERT INTO shop(id, name) VALUES ('shop-1', 'Test shop')");
     db.execute("INSERT INTO settings(key, value) VALUES ('marker', '$marker')");
     db.userVersion = 20;
-    db.dispose();
+    db.close();
     return File(path);
   }
 
@@ -48,7 +48,7 @@ void main() {
     try {
       return db.select("SELECT value FROM settings WHERE key = 'marker'").single['value'] as String;
     } finally {
-      db.dispose();
+      db.close();
     }
   }
 
