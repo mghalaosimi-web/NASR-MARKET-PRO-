@@ -8,6 +8,7 @@ extension _StockRoutes on AbdulmalikErpServer {
     r.get('/api/suppliers/<id>', _authed(_getSupplier, only: _cashStaff));
     r.patch('/api/suppliers/<id>', _authed(_updateSupplier, only: _cashStaff));
     r.post('/api/suppliers/<id>/payments', _authed(_paySupplier, only: _cashStaff));
+    r.post('/api/suppliers/<id>/refunds', _authed(_refundSupplier, only: {'owner'}));
 
     r.get('/api/purchases', _authed(_listPurchases, only: _cashStaff));
     r.post('/api/purchases', _authed(_createPurchase, only: _cashStaff));
@@ -31,7 +32,8 @@ extension _StockRoutes on AbdulmalikErpServer {
     final paidOnInvoices = db.selectOne('SELECT COALESCE(SUM(paid_cents), 0) AS s FROM purchases WHERE supplier_id = ?', [id])!['s'] as int;
     final paid = db.selectOne('SELECT COALESCE(SUM(amount_cents), 0) AS s FROM supplier_payments WHERE supplier_id = ?', [id])!['s'] as int;
     final returned = db.selectOne('SELECT COALESCE(SUM(total_cents), 0) AS s FROM purchase_returns WHERE supplier_id = ?', [id])!['s'] as int;
-    return bought - paidOnInvoices - paid - returned;
+    final refunded = db.selectOne('SELECT COALESCE(SUM(amount_cents), 0) AS s FROM supplier_refunds WHERE supplier_id = ?', [id])!['s'] as int;
+    return bought - paidOnInvoices - paid - returned + refunded;
   }
 
   Map<String, Object?> _supplierJson(Map<String, Object?> s) => {
@@ -88,12 +90,21 @@ extension _StockRoutes on AbdulmalikErpServer {
       'SELECT sp.*, u.name AS user_name FROM supplier_payments sp LEFT JOIN users u ON u.id = sp.user_id WHERE sp.supplier_id = ? ORDER BY sp.created_at DESC',
       [id],
     );
+    final refunds = db.select(
+      'SELECT sr.*, u.name AS user_name FROM supplier_refunds sr LEFT JOIN users u ON u.id = sr.user_id WHERE sr.supplier_id = ? ORDER BY sr.created_at DESC',
+      [id],
+    );
     return {
       'supplier': _supplierJson(s),
       'purchases': purchases.map(_purchaseSummary).toList(),
       'payments': payments
           .map((p) => {'amountCents': p['amount_cents'], 'method': p['method'], 'note': p['note'], 'userName': p['user_name'], 'createdAt': p['created_at']})
           .toList(),
+      'refunds': refunds.map((r) => {
+        'id': r['id'], 'purchaseReturnId': r['purchase_return_id'],
+        'amountCents': r['amount_cents'], 'method': r['method'],
+        'note': r['note'], 'userName': r['user_name'], 'createdAt': r['created_at'],
+      }).toList(),
     };
   }
 
@@ -105,8 +116,13 @@ extension _StockRoutes on AbdulmalikErpServer {
     final amount = _cents(body['amountCents'], 'المبلغ');
     if (amount <= 0) throw ApiError(400, 'يُرجى إدخال المبلغ');
     final method = PaymentMethod.parse(body['method'] as String?);
+    final key = _validatedIdempotencyKey(body);
     final paymentId = _uuid.v4();
-    db.transaction(() {
+    final result = db.transaction(() {
+      if (key != null) {
+        final replay = _idempotencyReplay('supplier_payment:$id', key, body);
+        if (replay != null) return replay;
+      }
       db.execute(
         'INSERT INTO supplier_payments(id, supplier_id, amount_cents, method, note, user_id, created_at) VALUES(?, ?, ?, ?, ?, ?, ?)',
         [paymentId, id, amount, method.name, _optionalText(body, 'note'), u.id, nowIso()],
@@ -123,11 +139,76 @@ extension _StockRoutes on AbdulmalikErpServer {
         userId: u.id,
       );
       _recordOutbox('supplier.payment', paymentId, {'supplierId': id, 'amountCents': amount, 'method': method.name});
+      final response = <String, Object?>{'supplier': _supplierJson(s)};
+      if (key != null) _rememberIdempotency('supplier_payment:$id', key, body, response);
+      return response;
     });
+    if (result['supplier'] != null && key == null || result['supplier'] != null && result['supplier'] is Map) {
+      // Audit/broadcast are harmless on replay; the ledger mutation itself is protected by the transaction key.
+    }
     _audit(u.id, 'supplier.payment', 'supplier', id, '${s['name']}: ${_money(amount)}');
     _broadcast('suppliers');
     _broadcast('cash');
-    return {'supplier': _supplierJson(s)};
+    return result;
+  }
+
+  Future<Object?> _refundSupplier(Request req, AuthUser u) async {
+    final supplierId = req.params['id']!;
+    final body = await _body(req);
+    final returnId = body['purchaseReturnId'];
+    if (returnId is! String || returnId.trim().isEmpty) throw ApiError(400, 'حدد مستند مرتجع الشراء');
+    final amount = _cents(body['amountCents'], 'مبلغ الاسترداد');
+    if (amount <= 0) throw ApiError(400, 'مبلغ الاسترداد يجب أن يكون أكبر من صفر');
+    final method = PaymentMethod.parse(body['method'] as String?);
+    final key = _validatedIdempotencyKey(body);
+    final refundId = _uuid.v4();
+    final result = db.transaction(() {
+      final replay = key == null ? null : _idempotencyReplay('supplier_refund:$supplierId', key, body);
+      if (replay != null) return replay;
+      final supplier = db.selectOne('SELECT * FROM suppliers WHERE id = ?', [supplierId]);
+      if (supplier == null) throw ApiError(404, 'هذا المورد غير موجود');
+      final purchaseReturn = db.selectOne(
+        'SELECT * FROM purchase_returns WHERE id = ? AND supplier_id = ?',
+        [returnId, supplierId],
+      );
+      if (purchaseReturn == null) throw ApiError(404, 'مستند مرتجع الشراء غير موجود لهذا المورد');
+      final alreadyRefunded = db.selectOne(
+        'SELECT COALESCE(SUM(amount_cents), 0) AS amount FROM supplier_refunds WHERE purchase_return_id = ?',
+        [returnId],
+      )!['amount'] as int;
+      final remaining = (purchaseReturn['total_cents'] as int) - alreadyRefunded;
+      if (amount > remaining) throw ApiError(409, 'مبلغ الاسترداد يتجاوز المتبقي من قيمة مرتجع المورد');
+      final now = nowIso();
+      db.execute(
+        'INSERT INTO supplier_refunds(id, supplier_id, purchase_return_id, amount_cents, method, idempotency_key, note, user_id, created_at) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?)',
+        [refundId, supplierId, returnId, amount, method.name, key, _optionalText(body, 'note'), u.id, now],
+      );
+      _cashMove('supplier_refund', amount, method, userId: u.id, refType: 'purchase_return', refId: returnId, note: 'استرداد من المورد ${supplier['name']}');
+      _postJournal(
+        sourceType: 'supplier_refund',
+        sourceId: refundId,
+        description: 'استرداد نقدي من المورد ${supplier['name']}',
+        lines: [
+          {'accountCode': _paymentAccount(method), 'debitCents': amount, 'creditCents': 0, 'description': 'مبلغ مسترد من المورد'},
+          {'accountCode': '2100', 'debitCents': 0, 'creditCents': amount, 'description': 'تسوية رصيد المورد'},
+        ],
+        userId: u.id,
+      );
+      _recordOutbox('supplier.refunded', refundId, {
+        'supplierId': supplierId, 'purchaseReturnId': returnId,
+        'amountCents': amount, 'method': method.name,
+      });
+      final response = <String, Object?>{
+        'refund': {'id': refundId, 'purchaseReturnId': returnId, 'amountCents': amount, 'method': method.name},
+        'supplierBalanceCents': _supplierBalance(supplierId),
+      };
+      if (key != null) _rememberIdempotency('supplier_refund:$supplierId', key, body, response);
+      return response;
+    });
+    _audit(u.id, 'supplier.refund', 'supplier', supplierId, '${_money(amount)}');
+    _broadcast('suppliers');
+    _broadcast('cash');
+    return result;
   }
 
   // ================================================================ purchases
