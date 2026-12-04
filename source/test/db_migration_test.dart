@@ -57,7 +57,7 @@ void main() {
     );
 
     // Simulate a real v19 file: v20+ objects do not exist and user_version is 19.
-    db.execute("DELETE FROM accounts WHERE id IN ('acc-3400', 'acc-1110')");
+    db.execute("DELETE FROM accounts WHERE id IN ('acc-3400', 'acc-1110', 'acc-2300', 'acc-4400')");
     db.raw.execute('DROP TABLE supplier_refunds');
     db.raw.execute('DROP TABLE idempotency_requests');
     db.raw.execute('DROP TABLE sale_return_items');
