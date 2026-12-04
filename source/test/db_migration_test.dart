@@ -85,4 +85,58 @@ void main() {
   });
 
 
+  test('v25 upgrades historical repair payments and delivery into balanced double-entry journals', () async {
+    final dir = await Directory.systemTemp.createTemp('nasr_repair_ledger_backfill');
+    final path = '${dir.path}/repair.db';
+    var db = AppDb.open(path);
+    final now = DateTime.utc(2026, 2, 1).toIso8601String();
+    db.execute(
+      'INSERT INTO customers(id, name, created_at, updated_at) VALUES(?, ?, ?, ?)',
+      ['legacy-repair-customer', 'عميل صيانة قديم', now, now],
+    );
+    db.execute(
+      'INSERT INTO tickets(id, number, customer_id, brand, model, status, pickup_pin, public_token, created_at, updated_at, final_cents, delivered_at) '
+      "VALUES('legacy-repair-ticket', 1, 'legacy-repair-customer', 'Samsung', 'A55', 'delivered', '1234', 'legacy-repair-token', ?, ?, 10000, '2026-02-01T11:00:00.000Z')",
+      [now, now],
+    );
+    db.execute(
+      'INSERT INTO payments(id, ticket_id, amount_cents, method, kind, created_at) VALUES(?, ?, ?, ?, ?, ?)',
+      ['legacy-repair-deposit', 'legacy-repair-ticket', 4000, 'cash', 'deposit', '2026-02-01T10:00:00.000Z'],
+    );
+    db.execute(
+      'INSERT INTO payments(id, ticket_id, amount_cents, method, kind, created_at) VALUES(?, ?, ?, ?, ?, ?)',
+      ['legacy-repair-late-payment', 'legacy-repair-ticket', 2000, 'instapay', 'payment', '2026-02-01T12:00:00.000Z'],
+    );
+    db.execute(
+      'INSERT INTO payments(id, ticket_id, amount_cents, method, kind, created_at) VALUES(?, ?, ?, ?, ?, ?)',
+      ['legacy-repair-refund', 'legacy-repair-ticket', -500, 'cash', 'refund', '2026-02-01T13:00:00.000Z'],
+    );
+
+    db.execute("DELETE FROM accounts WHERE id IN ('acc-2300', 'acc-4400')");
+    db.raw.userVersion = 25;
+    db.close();
+
+    db = AppDb.open(path);
+    final entries = db.select('SELECT source_type, source_id FROM journal_entries ORDER BY entry_no');
+    expect(entries.where((e) => e['source_type'] == 'repair_payment').length, 2);
+    expect(entries.where((e) => e['source_type'] == 'repair_refund').length, 1);
+    expect(entries.where((e) => e['source_type'] == 'repair_delivery').length, 1);
+    final delivery = db.selectOne(
+      "SELECT e.id FROM journal_entries e WHERE e.source_type = 'repair_delivery' AND e.source_id = 'legacy-repair-ticket'",
+    )!;
+    final deliveryLines = db.select(
+      'SELECT a.code, l.debit_cents, l.credit_cents FROM journal_lines l JOIN accounts a ON a.id = l.account_id WHERE l.entry_id = ?',
+      [delivery['id']],
+    );
+    expect(deliveryLines.where((l) => l['code'] == '2300').single['debit_cents'], 4000);
+    expect(deliveryLines.where((l) => l['code'] == '1400').fold<int>(0, (s, l) => s + (l['debit_cents'] as int)), 6000);
+    expect(deliveryLines.where((l) => l['code'] == '4400').single['credit_cents'], 10000);
+    final totals = db.selectOne('SELECT SUM(debit_cents) AS debit, SUM(credit_cents) AS credit FROM journal_lines')!;
+    expect(totals['debit'], totals['credit']);
+
+    db.close();
+    await dir.delete(recursive: true);
+  });
+
+
 }
