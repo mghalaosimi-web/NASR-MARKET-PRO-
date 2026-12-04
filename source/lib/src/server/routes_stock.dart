@@ -161,10 +161,11 @@ extension _StockRoutes on AbdulmalikErpServer {
     if (amount <= 0) throw ApiError(400, 'مبلغ الاسترداد يجب أن يكون أكبر من صفر');
     final method = PaymentMethod.parse(body['method'] as String?);
     final key = _validatedIdempotencyKey(body);
+    final idempotencyBody = <String, dynamic>{...body, '_supplierId': supplierId};
     final refundId = _uuid.v4();
     var refundReplayed = false;
     final result = db.transaction(() {
-      final replay = key == null ? null : _idempotencyReplay('supplier_refund:$supplierId', key, body);
+      final replay = key == null ? null : _idempotencyReplay('supplier_refund', key, idempotencyBody);
       if (replay != null) { refundReplayed = true; return replay; }
       final supplier = db.selectOne('SELECT * FROM suppliers WHERE id = ?', [supplierId]);
       if (supplier == null) throw ApiError(404, 'هذا المورد غير موجود');
@@ -203,7 +204,7 @@ extension _StockRoutes on AbdulmalikErpServer {
         'refund': {'id': refundId, 'purchaseReturnId': returnId, 'amountCents': amount, 'method': method.name},
         'supplierBalanceCents': _supplierBalance(supplierId),
       };
-      if (key != null) _rememberIdempotency('supplier_refund:$supplierId', key, body, response);
+      if (key != null) _rememberIdempotency('supplier_refund', key, idempotencyBody, response);
       return response;
     });
     if (!refundReplayed) {
