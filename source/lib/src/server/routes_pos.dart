@@ -861,30 +861,27 @@ extension _PosRoutes on AbdulmalikErpServer {
       throw ApiError(400, 'مفتاح منع التكرار غير صحيح');
     }
     final method = PaymentMethod.parse(body['method'] as String?);
+    final idempotencyBody = <String, dynamic>{...body, '_saleId': id};
+    var replayed = false;
 
     // All reads that determine returnable quantities now occur inside BEGIN IMMEDIATE.
     // This serializes concurrent returns and prevents two requests from returning
     // the same remaining quantity.
     final result = db.transaction(() {
+      if (idempotencyKey != null) {
+        final replay = _idempotencyReplay('sale_return', idempotencyKey, idempotencyBody);
+        if (replay != null) {
+          replayed = true;
+          return <String, Object?>{...replay, 'replayed': true};
+        }
+      }
       final sale = db.selectOne('SELECT * FROM sales WHERE id = ?', [id]);
       if (sale == null) throw ApiError(404, 'الفاتورة غير موجودة');
 
       if (idempotencyKey != null) {
-        final existing = db.selectOne(
-          'SELECT * FROM sale_returns WHERE idempotency_key = ?',
-          [idempotencyKey],
-        );
-        if (existing != null) {
-          if (existing['sale_id'] != id) {
-            throw ApiError(409, 'مفتاح منع التكرار مستخدم لمرتجع فاتورة أخرى');
-          }
-          return <String, Object?>{
-            'returnId': existing['id'],
-            'returnNumber': existing['return_no'],
-            'refundCents': existing['cash_back_cents'],
-            'returnValueCents': existing['total_cents'],
-            'replayed': true,
-          };
+        final legacyKey = db.selectOne('SELECT id FROM sale_returns WHERE idempotency_key = ?', [idempotencyKey]);
+        if (legacyKey != null) {
+          throw ApiError(409, 'مفتاح منع التكرار مستخدم في سجل أقدم لا يحتوي بصمة الطلب؛ أرسل مفتاحاً جديداً');
         }
       }
 
@@ -1058,13 +1055,15 @@ extension _PosRoutes on AbdulmalikErpServer {
         ],
       });
 
-      return <String, Object?>{
+      final response = <String, Object?>{
         'returnId': returnId,
         'returnNumber': returnNo,
         'refundCents': cashBack,
         'returnValueCents': value,
         'replayed': false,
       };
+      if (idempotencyKey != null) _rememberIdempotency('sale_return', idempotencyKey, idempotencyBody, response);
+      return response;
     });
 
     if (result['replayed'] != true) {
