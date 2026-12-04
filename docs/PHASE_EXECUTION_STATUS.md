@@ -153,7 +153,7 @@ This section records review evidence only. It does not authorize merging, releas
 ### Implementation on the feature branch
 - Restore staging now validates the ZIP checksum, application manifest (app, version and timestamp), required database/manifest entries, duplicate critical entries, supported entry paths, per-entry and total expanded-size limits, and rejects path traversal.
 - The selected restore archive must resolve inside the managed dataDir/backups directory; arbitrary external paths are rejected.
-- The staged SQLite database is opened separately and checked with full PRAGMA integrity_check, expected shop and settings tables, and supported schema version range 1–20 before the active database is touched.
+- The staged SQLite database is opened separately and checked with full PRAGMA integrity_check, expected shop and settings tables, and supported schema version range 1–26 before the active database is touched.
 - Startup restore extracts into a staging directory on the same data volume, retains the previous database/WAL/SHM/logo/files in a before-restore timestamped safety directory, swaps staged content into place, and attempts rollback on any swap failure.
 - The restore.pending marker is retained on validation or replacement failure and removed only after successful replacement.
 - Added source/test/backup_restore_test.dart: valid backup preflight, corrupt archive rejection with active DB preservation and pending marker retention, successful restore with a pre-restore safety copy, and path-traversal rejection.
@@ -170,3 +170,47 @@ This section records review evidence only. It does not authorize merging, releas
 - ZIP expansion limits are checked after the archive decoder materializes entries. Review the archive decoder's resource limits or upgrade strategy before accepting untrusted backup files in production.
 - Backup retention, off-device copy verification, and a documented recovery runbook remain operational acceptance work.
 - Restore status: implementation added; production acceptance remains partial/pending. Keep PR #1 draft and do not merge or release based on the intermediate test run.
+
+
+
+## Independent accounting, returns and idempotency follow-up — 2026-12-05
+This section supersedes the earlier status rows for historical returns, supplier settlement, accounting, idempotency, backup schema range, and the earlier statement that no safe source changes were made.
+
+### Implemented on feature/supermarket-batches-weight
+- **Migration v21 — legacy sales returns:** creates a deterministic legacy return document for pre-v20 aggregate return counters and associated returned quantities/batch allocations. It records the migration time as the document creation time and labels the original return date/payment tender as unknown; it does not invent either.
+- **Migration v22 — supplier refunds:** adds supplier_refunds linked to supplier and purchase-return documents. POST /api/suppliers/:id/refunds accepts a payment method and amount, creates a cash movement and balanced journal entry, and caps the refund at both the unrefunded return value and the supplier's actual credit balance. Supplier balance calculation now includes refunds.
+- **Migration v23 — idempotency ledger:** adds idempotency_requests with a unique (scope, request_key), canonical request JSON and stored response JSON. Same key/same payload replays the original response; same key/different payload returns HTTP 409. The record is written in the same database transaction as the mutation.
+- **Idempotency coverage expanded:** sale and purchase creation/returns; supplier/customer payments and supplier refunds; cash movements/close; stock adjustments; warehouse transfers; inventory-count approval; batch receipt/disposal; repair payments/delivery; opening balances and opening-balance reversal. The key remains optional for compatibility; clients must send idempotencyKey to receive retry protection. Other mutation routes are not yet covered.
+- **Migration v24 — owner drawings:** adds account 3400 and journals owner withdrawals.
+- **Migration v25 — safe cash:** adds account 1110, journals over/short cash at drawer close, transfers retained drawer cash to the safe account, supports owner-only safe-to-drawer transfers, and backfills historical counted-minus-kept cash movements from closed register sessions. Null historical kept-cash values are conservatively treated as retained in the drawer.
+- **Migration v26 — repair accounting:** adds customer advances (2300) and repair service revenue (4400), and backfills historical repair payments/refunds and delivery revenue recognition into balanced journals.
+- **Repair accounting runtime:** deposits and pre-delivery collections credit customer advances; delivery recognizes service revenue and the remaining receivable; post-delivery collections reduce receivables; refunds post to advances or contra-revenue based on ticket state.
+- **Purchase-return concurrency:** moved returnable-quantity checks and stock/batch writes into one transaction, rejects duplicate purchase-item lines in one return, and binds idempotency to the purchase ID and exact payload.
+- **Opening balances:** POST /api/accounting/opening-balances accepts balanced balance-sheet entries and an effective date. It rejects customer, supplier, inventory, cash, bank and customer-advance control accounts until their operational subledgers can be seeded consistently.
+- **Reconciliation:** GET /api/accounting/reconciliation compares trial balance, cash drawer, safe cash, customer receivables (sales and delivered repair tickets), supplier payables, customer advances and weighted-average inventory value. It returns differences rather than silently adjusting balances.
+- **Unsafe journal reversal blocked:** journal-only reversal is restricted to opening-balance entries. Sale, purchase, repair and inventory source documents cannot have their ledger entry reversed independently of the operational document.
+
+### Verification evidence and current-head status
+- Intermediate code head `ee724ade1eb40f362101bb39fd3d1ca7f63b539d` passed GitHub Actions run [47444260753](https://github.com/mghalaosimi-web/NASR-MARKET-PRO-/actions/runs/47444260753): Flutter analysis completed with 71 info-level diagnostics and no blocking analyzer errors; **122 tests passed**.
+- A subsequent test run found a fixture defect (the migration test omitted the required customer phone). The fixture was corrected on the feature branch; no production data was involved.
+- Current source head at report time: `a3d3420a6e8eb6a1851141e96d2eb431715f0cbd`. Exact-head PR validation [47444715384](https://github.com/mghalaosimi-web/NASR-MARKET-PRO-/actions/runs/47444715384) and push validation [47444705951](https://github.com/mghalaosimi-web/NASR-MARKET-PRO-/actions/runs/47444705951) were queued when this report was written. Therefore the 122-test result above is not claimed for the current head.
+- Windows build/installer/smoke results for the current head are not yet verified.
+
+### Acceptance status
+| Area | Status | Evidence / remaining work |
+|---|---|---|
+| Pre-v20 sales returns | Implemented; CI pending on current head | v21 backfill test added; source tender/date remain explicitly unknown where unavailable |
+| Supplier return cash settlement | Implemented; CI pending | Supplier credit cap, cash movement, balanced journal and idempotent replay test added |
+| Purchase return atomicity | Implemented; CI pending | Validation and stock/batch mutation are in one transaction; concurrent same-stock behavior still needs stress testing |
+| Double-entry repair/cash operations | Implemented for covered operations; CI pending | Runtime journals and v26 historical repair-payment backfill added |
+| Opening balances | Partial | General-ledger opening entries supported only for non-control balance-sheet accounts; detailed operational subledger opening imports are still missing |
+| Reconciliation | Partial | Drawer, safe, receivables, payables, advances and weighted-average inventory checks exist; bank/e-wallet reconciliation and batch-cost valuation are not complete |
+| Idempotency | Partial | Core financial and stock mutations listed above; keys are optional and remaining mutating endpoints need coverage |
+| Source-document cancellations | Incomplete / blocker | No complete sale, purchase, repair-ticket or transfer cancellation workflow yet. Direct journal-only reversal is blocked to prevent ledger/stock/cash divergence |
+| Full stock valuation | Partial | Reconciliation uses weighted-average product cost; batch-specific costing/FIFO and batch-level stock counts remain open |
+| Multi-device synchronization | Incomplete | Durable outbox exists, but remote worker, retry/backoff and conflict resolution remain unaccepted |
+| Windows installer | Pending current HEAD | Earlier run evidence must not be carried forward to this source SHA |
+| Production readiness | Not accepted | Current-head CI, Windows, real restore drill, operational acceptance, source-document cancellations and remaining reconciliation gates are open |
+
+### Safety boundary
+All edits in this follow-up target only `feature/supermarket-batches-weight`. PR #1 remains draft/open/unmerged. No change was made to `main`, no production database was opened, no production migration was executed, and no deployment or release was performed.
