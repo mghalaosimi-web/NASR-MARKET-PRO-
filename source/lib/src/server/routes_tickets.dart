@@ -610,7 +610,7 @@ extension _TicketRoutes on AbdulmalikErpServer {
     if (amount == 0) throw ApiError(400, 'يُرجى إدخال المبلغ');
     final method = PaymentMethod.parse(body['method'] as String?);
     var replayed = false;
-    final result = db.transaction(() {
+    db.transaction(() {
       if (key != null) {
         final replay = _idempotencyReplay('repair_payment', key, idempotencyBody);
         if (replay != null) { replayed = true; return replay; }
