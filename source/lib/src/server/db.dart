@@ -1099,6 +1099,124 @@ const _migrations = <String>[
   VALUES('acc-2300', '2300', 'دفعات مقدمة من العملاء', 'acc-2000', 'liability', 'credit', 1, 1, datetime('now'), datetime('now'));
   INSERT INTO accounts(id, code, name, parent_id, account_type, normal_balance, is_active, allow_posting, created_at, updated_at)
   VALUES('acc-4400', '4400', 'إيرادات خدمات الصيانة', 'acc-4000', 'revenue', 'credit', 1, 1, datetime('now'), datetime('now'));
+
+  -- Backfill historical repair payment/refund events into the double-entry ledger.
+  WITH pending AS (
+    SELECT
+      'legacy-repair-payment-' || p.id AS entry_id,
+      CASE WHEN p.amount_cents < 0 THEN 'repair_refund' ELSE 'repair_payment' END AS source_type,
+      p.id AS source_id,
+      substr(p.created_at, 1, 10) AS entry_date,
+      'ترحيل دفعة صيانة تاريخية للتذكرة ' || p.ticket_id AS description,
+      p.user_id AS user_id
+    FROM payments p
+    JOIN tickets t ON t.id = p.ticket_id
+    WHERE p.amount_cents <> 0
+      AND NOT EXISTS (
+        SELECT 1 FROM journal_entries e
+        WHERE e.source_type IN ('repair_payment', 'repair_refund') AND e.source_id = p.id
+      )
+    UNION ALL
+    SELECT
+      'legacy-repair-delivery-' || t.id,
+      'repair_delivery',
+      t.id,
+      substr(t.delivered_at, 1, 10),
+      'ترحيل إيراد صيانة تاريخي للتذكرة ' || t.id,
+      t.delivered_by
+    FROM tickets t
+    WHERE t.status = 'delivered' AND t.delivered_at IS NOT NULL AND COALESCE(t.final_cents, 0) > 0
+      AND NOT EXISTS (
+        SELECT 1 FROM journal_entries e WHERE e.source_type = 'repair_delivery' AND e.source_id = t.id
+      )
+  ),
+  numbered AS (
+    SELECT pending.*, ROW_NUMBER() OVER (ORDER BY entry_date, entry_id) AS rn FROM pending
+  )
+  INSERT INTO journal_entries(id, entry_no, entry_date, description, source_type, source_id, status, user_id, created_at)
+  SELECT entry_id, (SELECT COALESCE(MAX(entry_no), 0) FROM journal_entries) + rn,
+    entry_date, description, source_type, source_id, 'posted', user_id, datetime('now')
+  FROM numbered;
+
+  INSERT INTO journal_lines(id, entry_id, line_no, account_id, description, debit_cents, credit_cents)
+  SELECT
+    'legacy-repair-payment-debit-' || p.id,
+    'legacy-repair-payment-' || p.id,
+    1,
+    CASE WHEN p.amount_cents > 0 THEN
+      CASE WHEN p.method = 'cash' THEN 'acc-1100' ELSE 'acc-1200' END
+    ELSE
+      CASE WHEN t.status = 'delivered' AND t.delivered_at IS NOT NULL AND p.created_at > t.delivered_at THEN 'acc-4300' ELSE 'acc-2300' END
+    END,
+    'مدين دفعة صيانة تاريخية',
+    ABS(p.amount_cents),
+    0
+  FROM payments p
+  JOIN tickets t ON t.id = p.ticket_id
+  WHERE p.amount_cents <> 0
+    AND EXISTS (SELECT 1 FROM journal_entries e WHERE e.id = 'legacy-repair-payment-' || p.id)
+    AND NOT EXISTS (SELECT 1 FROM journal_lines l WHERE l.id = 'legacy-repair-payment-debit-' || p.id);
+
+  INSERT INTO journal_lines(id, entry_id, line_no, account_id, description, debit_cents, credit_cents)
+  SELECT
+    'legacy-repair-payment-credit-' || p.id,
+    'legacy-repair-payment-' || p.id,
+    2,
+    CASE WHEN p.amount_cents > 0 THEN
+      CASE WHEN t.status = 'delivered' AND t.delivered_at IS NOT NULL AND p.created_at > t.delivered_at THEN 'acc-1400' ELSE 'acc-2300' END
+    ELSE
+      CASE WHEN p.method = 'cash' THEN 'acc-1100' ELSE 'acc-1200' END
+    END,
+    'دائن دفعة صيانة تاريخية',
+    0,
+    ABS(p.amount_cents)
+  FROM payments p
+  JOIN tickets t ON t.id = p.ticket_id
+  WHERE p.amount_cents <> 0
+    AND EXISTS (SELECT 1 FROM journal_entries e WHERE e.id = 'legacy-repair-payment-' || p.id)
+    AND NOT EXISTS (SELECT 1 FROM journal_lines l WHERE l.id = 'legacy-repair-payment-credit-' || p.id);
+
+  INSERT INTO journal_lines(id, entry_id, line_no, account_id, description, debit_cents, credit_cents)
+  SELECT
+    'legacy-repair-delivery-advance-' || t.id,
+    'legacy-repair-delivery-' || t.id,
+    1,
+    'acc-2300',
+    'تسوية دفعات العميل المقدمة',
+    MIN(MAX(COALESCE((SELECT SUM(p.amount_cents) FROM payments p WHERE p.ticket_id = t.id AND p.created_at <= t.delivered_at), 0), 0), t.final_cents),
+    0
+  FROM tickets t
+  WHERE t.status = 'delivered' AND t.delivered_at IS NOT NULL AND COALESCE(t.final_cents, 0) > 0
+    AND EXISTS (SELECT 1 FROM journal_entries e WHERE e.id = 'legacy-repair-delivery-' || t.id)
+    AND MIN(MAX(COALESCE((SELECT SUM(p.amount_cents) FROM payments p WHERE p.ticket_id = t.id AND p.created_at <= t.delivered_at), 0), 0), t.final_cents) > 0;
+
+  INSERT INTO journal_lines(id, entry_id, line_no, account_id, description, debit_cents, credit_cents)
+  SELECT
+    'legacy-repair-delivery-receivable-' || t.id,
+    'legacy-repair-delivery-' || t.id,
+    CASE WHEN MIN(MAX(COALESCE((SELECT SUM(p.amount_cents) FROM payments p WHERE p.ticket_id = t.id AND p.created_at <= t.delivered_at), 0), 0), t.final_cents) > 0 THEN 2 ELSE 1 END,
+    'acc-1400',
+    'المتبقي على العميل عند التسليم',
+    t.final_cents - MIN(MAX(COALESCE((SELECT SUM(p.amount_cents) FROM payments p WHERE p.ticket_id = t.id AND p.created_at <= t.delivered_at), 0), 0), t.final_cents),
+    0
+  FROM tickets t
+  WHERE t.status = 'delivered' AND t.delivered_at IS NOT NULL AND COALESCE(t.final_cents, 0) > 0
+    AND EXISTS (SELECT 1 FROM journal_entries e WHERE e.id = 'legacy-repair-delivery-' || t.id)
+    AND t.final_cents - MIN(MAX(COALESCE((SELECT SUM(p.amount_cents) FROM payments p WHERE p.ticket_id = t.id AND p.created_at <= t.delivered_at), 0), 0), t.final_cents) > 0;
+
+  INSERT INTO journal_lines(id, entry_id, line_no, account_id, description, debit_cents, credit_cents)
+  SELECT
+    'legacy-repair-delivery-revenue-' || t.id,
+    'legacy-repair-delivery-' || t.id,
+    3,
+    'acc-4400',
+    'إيراد خدمات الصيانة',
+    0,
+    t.final_cents
+  FROM tickets t
+  WHERE t.status = 'delivered' AND t.delivered_at IS NOT NULL AND COALESCE(t.final_cents, 0) > 0
+    AND EXISTS (SELECT 1 FROM journal_entries e WHERE e.id = 'legacy-repair-delivery-' || t.id)
+    AND NOT EXISTS (SELECT 1 FROM journal_lines l WHERE l.id = 'legacy-repair-delivery-revenue-' || t.id);
   ''',
 
 ];
