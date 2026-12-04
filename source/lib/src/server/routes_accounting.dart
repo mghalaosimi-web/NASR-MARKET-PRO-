@@ -388,7 +388,7 @@ extension _AccountingRoutes on AbdulmalikErpServer {
       0, (sum, row) => sum + _supplierBalance(row['id'] as String),
     );
     final customerAdvancesSubledger = db.selectOne(
-      "SELECT COALESCE(SUM((SELECT COALESCE(SUM(p.amount_cents), 0) FROM payments p WHERE p.ticket_id = t.id)), 0) AS balance FROM tickets t WHERE t.status <> 'delivered'",
+      "SELECT COALESCE(SUM(CASE WHEN t.status = 'delivered' AND t.delivered_at IS NOT NULL THEN MAX(0, COALESCE((SELECT SUM(p.amount_cents) FROM payments p WHERE p.ticket_id = t.id AND p.created_at <= t.delivered_at), 0) - COALESCE(t.final_cents, 0)) WHEN t.status <> 'delivered' THEN COALESCE((SELECT SUM(p.amount_cents) FROM payments p WHERE p.ticket_id = t.id), 0) ELSE 0 END), 0) AS balance FROM tickets t",
     )!['balance'] as int;
     final inventorySubledger = db.selectOne(
       'SELECT COALESCE(SUM((qty_milli * cost_cents + 500) / 1000), 0) AS value FROM products WHERE active = 1',
