@@ -139,7 +139,7 @@ Directory _extractValidatedBackup(String zipPath, String parentDir) {
     throw const FormatException('Invalid backup entry count');
   }
 
-  final stage = Directory(p.join(parentDir, '.restore-stage-\${DateTime.now().microsecondsSinceEpoch}'))
+  final stage = Directory(p.join(parentDir, '.restore-stage-${DateTime.now().microsecondsSinceEpoch}'))
     ..createSync(recursive: true);
   var dbCount = 0;
   var manifestCount = 0;
@@ -188,7 +188,7 @@ Directory _extractValidatedBackup(String zipPath, String parentDir) {
     if (manifest is! Map<String, dynamic> ||
         manifest['app'] != 'nasr_market_pro' ||
         manifest['version'] is! String ||
-        DateTime.tryParse('\${manifest['createdAt'] ?? ''}') == null) {
+        DateTime.tryParse('${manifest['createdAt'] ?? ''}') == null) {
       throw const FormatException('Backup manifest is invalid');
     }
 
@@ -237,8 +237,8 @@ void applyPendingRestore(String dataDir) {
   final safety = Directory(p.join(dataDir, 'backups', 'before-restore-$stamp'))
     ..createSync(recursive: true);
   final dbFile = File(p.join(dataDir, 'nasr_market.db'));
-  final walFile = File('\${dbFile.path}-wal');
-  final shmFile = File('\${dbFile.path}-shm');
+  final walFile = File('${dbFile.path}-wal');
+  final shmFile = File('${dbFile.path}-shm');
   final logoFile = File(p.join(dataDir, 'logo.png'));
   final filesDir = Directory(p.join(dataDir, 'files'));
   final moved = <String, String>{};
@@ -299,7 +299,7 @@ void applyPendingRestore(String dataDir) {
       }
     }
     if (rollbackError != null) {
-      throw StateError('فشلت الاستعادة (\$error) وفشل التراجع الآمن (\$rollbackError). احتفظ بمجلد \${safety.path} يدوياً.');
+      throw StateError('فشلت الاستعادة (\$error) وفشل التراجع الآمن (\$rollbackError). احتفظ بمجلد ${safety.path} يدوياً.');
     }
     rethrow;
   } finally {
