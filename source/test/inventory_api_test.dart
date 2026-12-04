@@ -773,4 +773,67 @@ void main() {
     expect(batches.single['qtyMilli'], 2000);
   });
 
+  test('supplier return cash settlement is capped, journaled and idempotent', () async {
+    final product = await createProduct('تسوية مرتجع مورد');
+    final supplier = (await owner.post('/api/suppliers', {'name': 'مورد التسوية النقدية'}))['supplier'] as Map<String, dynamic>;
+    final purchase = await owner.post('/api/purchases', {
+      'supplierId': supplier['id'],
+      'items': [{'productId': product['id'], 'qty': 10, 'unitCostCents': 2000}],
+      'paidCents': 0,
+      'method': 'cash',
+    });
+    final purchaseId = purchase['purchase']['id'] as String;
+    final detail = await owner.get('/api/purchases/$purchaseId');
+    final itemId = (detail['items'] as List).single['id'] as String;
+    final returned = await owner.post('/api/purchases/$purchaseId/return', {
+      'items': [{'purchaseItemId': itemId, 'quantityMilli': 5000}],
+    });
+    final returnId = returned['return']['id'] as String;
+    expect((await owner.get('/api/suppliers/${supplier['id']}'))['supplier']['balanceCents'], -10000);
+
+    final payload = {
+      'purchaseReturnId': returnId,
+      'amountCents': 4000,
+      'method': 'cash',
+      'idempotencyKey': 'supplier-refund-key-01',
+    };
+    final first = await owner.post('/api/suppliers/${supplier['id']}/refunds', payload);
+    final replay = await owner.post('/api/suppliers/${supplier['id']}/refunds', payload);
+    expect(first['refund']['id'], replay['refund']['id']);
+    expect(first['supplierBalanceCents'], -6000);
+    expect(replay['supplierBalanceCents'], -6000);
+
+    await expectApiError(
+      owner.post('/api/suppliers/${supplier['id']}/refunds', {...payload, 'amountCents': 3000}),
+      409,
+    );
+    await expectApiError(
+      owner.post('/api/suppliers/${supplier['id']}/refunds', {
+        'purchaseReturnId': returnId,
+        'amountCents': 7000,
+        'method': 'cash',
+      }),
+      409,
+    );
+
+    final finalRefund = await owner.post('/api/suppliers/${supplier['id']}/refunds', {
+      'purchaseReturnId': returnId,
+      'amountCents': 6000,
+      'method': 'cash',
+      'idempotencyKey': 'supplier-refund-key-02',
+    });
+    expect(finalRefund['supplierBalanceCents'], 0);
+    final supplierDetail = await owner.get('/api/suppliers/${supplier['id']}');
+    expect((supplierDetail['refunds'] as List).length, 2);
+    final journal = await owner.get('/api/accounting/journal');
+    final entries = (journal['entries'] as List).where((e) => e['sourceType'] == 'supplier_refund').toList();
+    expect(entries.length, 2);
+    for (final entry in entries) {
+      expect(entry['debitCents'], entry['creditCents']);
+    }
+    final cash = await owner.get('/api/cash/current');
+    expect(cash['session']['byType']['supplier_refund'], 10000);
+  });
+
+
 }
