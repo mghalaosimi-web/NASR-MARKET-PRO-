@@ -228,6 +228,10 @@ void main() {
     final first = await owner.post('/api/purchases', payload);
     final second = await owner.post('/api/purchases', payload);
     expect(first['purchase']['id'], second['purchase']['id']);
+    await expectApiError(
+      owner.post('/api/purchases', {...payload, 'paidCents': 1500}),
+      409,
+    );
 
     final stored = await owner.get('/api/products', query: {'q': 'شراء مرة واحدة'});
     expect((stored['products'] as List).single['qty'], 2);
