@@ -396,7 +396,7 @@ extension _AccountingRoutes on AbdulmalikErpServer {
       }
     }
     final safeCashSubledger = db.selectOne(
-      "SELECT COALESCE(SUM(-amount_cents), 0) AS amount FROM cash_moves WHERE type = 'cash_to_safe'",
+      "SELECT COALESCE(SUM(CASE WHEN type = 'cash_to_safe' THEN -amount_cents WHEN type = 'cash_from_safe' THEN -amount_cents ELSE 0 END), 0) AS amount FROM cash_moves",
     )!['amount'] as int;
     final checks = <Map<String, Object?>>[
       {'name': 'cash_drawer', 'accountCode': '1100', 'generalLedgerCents': glBalance('1100'), 'subledgerCents': drawerSubledger},
