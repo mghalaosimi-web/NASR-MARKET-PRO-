@@ -213,6 +213,11 @@ extension _AccountingRoutes on AbdulmalikErpServer {
         final replay = _idempotencyReplay('accounting_opening_balance', key, body);
         if (replay != null) { replayed = true; return replay; }
       }
+      final priorOpening = db.selectOne(
+        "SELECT id FROM journal_entries WHERE source_type = 'opening_balance' AND entry_date = ? AND status = 'posted' LIMIT 1",
+        [entryDate],
+      );
+      if (priorOpening != null) throw ApiError(409, 'يوجد قيد أرصدة افتتاحية مرحّل لهذا التاريخ؛ اعكسه قبل إعادة الاستيراد');
       final entryId = _postJournal(
         sourceType: 'opening_balance',
         sourceId: sourceId,
