@@ -134,7 +134,7 @@ Directory _extractValidatedBackup(String zipPath, String parentDir) {
     throw const FormatException('Invalid backup archive size');
   }
 
-  final archive = ZipDecoder().decodeBytes(zip.readAsBytesSync());
+  final archive = ZipDecoder().decodeBytes(zip.readAsBytesSync(), verify: true);
   if (archive.files.isEmpty || archive.files.length > 10000) {
     throw const FormatException('Invalid backup entry count');
   }
