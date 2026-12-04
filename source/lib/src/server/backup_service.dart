@@ -161,7 +161,7 @@ Directory _extractValidatedBackup(String zipPath, String parentDir) {
       }
 
       final bytes = entry.content;
-      if (bytes is! List<int> || bytes.length != entry.size || bytes.length > 64 * 1024 * 1024) {
+      if (bytes.length != entry.size || bytes.length > 64 * 1024 * 1024) {
         throw const FormatException('Invalid backup entry payload');
       }
       totalBytes += bytes.length;
@@ -174,7 +174,7 @@ Directory _extractValidatedBackup(String zipPath, String parentDir) {
         throw const FormatException('Duplicate database or manifest entry');
       }
 
-      final target = File(p.join(stage.path, ...parts));
+      final target = File(p.joinAll([stage.path, ...parts]));
       target.parent.createSync(recursive: true);
       target.writeAsBytesSync(bytes, flush: true);
     }
@@ -187,9 +187,12 @@ Directory _extractValidatedBackup(String zipPath, String parentDir) {
     final manifest = jsonDecode(utf8.decode(manifestFile.readAsBytesSync()));
     if (manifest is! Map<String, dynamic> ||
         manifest['app'] != 'nasr_market_pro' ||
-        manifest['version'] is! String ||
-        DateTime.tryParse('${manifest['createdAt'] ?? ''}') == null) {
+        manifest['version'] is! String) {
       throw const FormatException('Backup manifest is invalid');
+    }
+    final createdAt = manifest['createdAt'];
+    if (createdAt is! String || DateTime.tryParse(createdAt) == null) {
+      throw const FormatException('Backup manifest timestamp is invalid');
     }
 
     final databasePath = p.join(stage.path, 'nasr_market.db');
@@ -311,6 +314,9 @@ void applyPendingRestore(String dataDir) {
     if (stage != null && stage.existsSync()) stage.deleteSync(recursive: true);
   }
 }
+
+Future<void> backupInBackground(String outPath, String snapshotPath, String dbName, String dataDir, String infoJson) =>
+    Isolate.run(() => writeBackupZip(outPath, snapshotPath, dbName, dataDir, infoJson));
 
 /// بيكتب ملف النسخة الاحتياطية على الديسك مباشرة (بيتنادى في Isolate لوحده).
 Future<void> writeBackupZip(String outPath, String snapshotPath, String dbName, String dataDir, String infoJson) async {
