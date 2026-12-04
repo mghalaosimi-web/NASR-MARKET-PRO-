@@ -64,6 +64,34 @@ void main() {
     }
   });
 
+
+  test('schema v19 upgrades to v20 without losing existing sales', () async {
+    final dir = await Directory.systemTemp.createTemp('nasr_schema_upgrade');
+    final path = '${dir.path}/upgrade.db';
+    var db = AppDb.open(path);
+    final now = DateTime.utc(2026, 1, 1).toIso8601String();
+    db.execute(
+      'INSERT INTO sales(id, number, subtotal_cents, discount_cents, total_cents, paid_cents, returned_cents, created_at) '
+      'VALUES(?, ?, ?, ?, ?, ?, ?, ?)',
+      ['legacy-sale-v19', 1, 1000, 0, 1000, 1000, 0, now],
+    );
+    db.execute('DROP TABLE sale_return_items');
+    db.execute('DROP TABLE sale_returns');
+    db.execute('PRAGMA user_version = 19');
+    db.close();
+
+    db = AppDb.open(path);
+    try {
+      expect(db.raw.userVersion, 20);
+      expect(db.selectOne('SELECT id FROM sales WHERE id = ?', ['legacy-sale-v19'])!['id'], 'legacy-sale-v19');
+      expect(db.selectOne("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'sale_returns'")!['name'], 'sale_returns');
+      expect(db.selectOne("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'sale_return_items'")!['name'], 'sale_return_items');
+    } finally {
+      db.close();
+      await dir.delete(recursive: true);
+    }
+  });
+
   test('unit factors must be positive and dimensions are explicit', () async {
     final dir = await Directory.systemTemp.createTemp('nasr_inventory_constraints');
     final db = AppDb.open('${dir.path}/inventory.db');
