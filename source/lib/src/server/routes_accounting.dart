@@ -1,6 +1,61 @@
 part of 'api_server.dart';
 
 extension _AccountingRoutes on AbdulmalikErpServer {
+  Object? _canonicalJsonValue(Object? value) {
+    if (value is Map) {
+      final keys = value.keys.map((key) => key.toString()).toList()..sort();
+      return <String, Object?>{
+        for (final key in keys) key: _canonicalJsonValue(value[key]),
+      };
+    }
+    if (value is List) return value.map(_canonicalJsonValue).toList();
+    return value;
+  }
+
+  String _idempotencyRequestJson(Map<String, dynamic> body) =>
+      jsonEncode(_canonicalJsonValue(body));
+
+  String? _validatedIdempotencyKey(Map<String, dynamic> body) {
+    final raw = body['idempotencyKey'];
+    if (raw == null) return null;
+    if (raw is! String) throw ApiError(400, 'مفتاح منع التكرار غير صحيح');
+    final key = raw.trim();
+    if (key.length < 8 || key.length > 128) {
+      throw ApiError(400, 'مفتاح منع التكرار يجب أن يكون بين 8 و128 حرفاً');
+    }
+    return key;
+  }
+
+  Map<String, Object?>? _idempotencyReplay(
+    String scope,
+    String key,
+    Map<String, dynamic> body,
+  ) {
+    final existing = db.selectOne(
+      'SELECT request_json, response_json FROM idempotency_requests WHERE scope = ? AND request_key = ?',
+      [scope, key],
+    );
+    if (existing == null) return null;
+    if (existing['request_json'] != _idempotencyRequestJson(body)) {
+      throw ApiError(409, 'مفتاح منع التكرار مستخدم سابقاً لطلب مختلف');
+    }
+    final decoded = jsonDecode(existing['response_json'] as String);
+    if (decoded is! Map) throw ApiError(500, 'تعذر قراءة نتيجة الطلب السابق');
+    return Map<String, Object?>.from(decoded);
+  }
+
+  void _rememberIdempotency(
+    String scope,
+    String key,
+    Map<String, dynamic> body,
+    Map<String, Object?> response,
+  ) {
+    db.execute(
+      'INSERT INTO idempotency_requests(scope, request_key, request_json, response_json, created_at) VALUES(?, ?, ?, ?, ?)',
+      [scope, key, _idempotencyRequestJson(body), jsonEncode(response), nowIso()],
+    );
+  }
+
   void _registerAccountingRoutes(Router r) {
     r.get('/api/accounting/accounts', _authed(_listAccounts, only: {'owner'}));
     r.post('/api/accounting/accounts', _authed(_createAccount, only: {'owner'}));
