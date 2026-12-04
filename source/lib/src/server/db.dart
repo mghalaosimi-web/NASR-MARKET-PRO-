@@ -551,4 +551,672 @@ const _migrations = <String>[
      OR (length(phone_norm) = 12 AND substr(phone_norm, 1, 3) = '966')
      OR (length(phone_norm) = 9 AND substr(phone_norm, 1, 1) = '5');
   ''',
+
+  // v10: أساس الوحدات المتعددة والدفعات والمستودعات مع ترحيل آمن للأرصدة القديمة.
+  '''
+  ALTER TABLE products ADD COLUMN qty_milli INTEGER NOT NULL DEFAULT 0;
+  UPDATE products SET qty_milli = qty * 1000;
+
+  ALTER TABLE stock_moves ADD COLUMN qty_change_milli INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE stock_moves ADD COLUMN qty_after_milli INTEGER NOT NULL DEFAULT 0;
+  UPDATE stock_moves
+  SET qty_change_milli = qty_change * 1000,
+      qty_after_milli = qty_after * 1000;
+
+  ALTER TABLE sale_items ADD COLUMN qty_milli INTEGER NOT NULL DEFAULT 0;
+  UPDATE sale_items SET qty_milli = qty * 1000;
+  ALTER TABLE purchase_items ADD COLUMN qty_milli INTEGER NOT NULL DEFAULT 0;
+  UPDATE purchase_items SET qty_milli = qty * 1000;
+
+  CREATE TABLE warehouses (
+    id           TEXT PRIMARY KEY,
+    name         TEXT NOT NULL,
+    code         TEXT NOT NULL UNIQUE,
+    is_default   INTEGER NOT NULL DEFAULT 0 CHECK (is_default IN (0, 1)),
+    active       INTEGER NOT NULL DEFAULT 1 CHECK (active IN (0, 1)),
+    created_at   TEXT NOT NULL,
+    updated_at   TEXT NOT NULL
+  );
+  INSERT INTO warehouses(id, name, code, is_default, active, created_at, updated_at)
+  VALUES('default-warehouse', 'المستودع الرئيسي', 'MAIN', 1, 1, datetime('now'), datetime('now'));
+
+  CREATE TABLE product_units (
+    id              TEXT PRIMARY KEY,
+    product_id      TEXT NOT NULL REFERENCES products(id) ON DELETE RESTRICT,
+    name            TEXT NOT NULL,
+    dimension       TEXT NOT NULL CHECK (dimension IN ('count', 'mass', 'volume', 'length')),
+    factor_milli    INTEGER NOT NULL CHECK (factor_milli > 0),
+    barcode         TEXT UNIQUE,
+    price_cents     INTEGER CHECK (price_cents IS NULL OR price_cents >= 0),
+    is_base         INTEGER NOT NULL DEFAULT 0 CHECK (is_base IN (0, 1)),
+    active          INTEGER NOT NULL DEFAULT 1 CHECK (active IN (0, 1)),
+    created_at      TEXT NOT NULL,
+    updated_at      TEXT NOT NULL,
+    UNIQUE(product_id, name)
+  );
+  CREATE UNIQUE INDEX idx_product_units_one_base
+    ON product_units(product_id) WHERE is_base = 1;
+  CREATE INDEX idx_product_units_product ON product_units(product_id, active);
+
+  CREATE TABLE product_batches (
+    id              TEXT PRIMARY KEY,
+    product_id      TEXT NOT NULL REFERENCES products(id) ON DELETE RESTRICT,
+    warehouse_id    TEXT NOT NULL REFERENCES warehouses(id) ON DELETE RESTRICT,
+    batch_number    TEXT NOT NULL,
+    manufacture_date TEXT,
+    expiry_date     TEXT,
+    received_qty_milli INTEGER NOT NULL CHECK (received_qty_milli >= 0),
+    qty_milli       INTEGER NOT NULL CHECK (qty_milli >= 0),
+    cost_cents      INTEGER NOT NULL CHECK (cost_cents >= 0),
+    status          TEXT NOT NULL DEFAULT 'active'
+                    CHECK (status IN ('active', 'quarantined', 'damaged', 'expired', 'closed')),
+    source_type     TEXT,
+    source_id       TEXT,
+    created_by      TEXT REFERENCES users(id),
+    created_at      TEXT NOT NULL,
+    updated_at      TEXT NOT NULL,
+    UNIQUE(product_id, warehouse_id, batch_number)
+  );
+  CREATE INDEX idx_product_batches_fefo
+    ON product_batches(product_id, warehouse_id, status, expiry_date, created_at);
+  CREATE INDEX idx_product_batches_expiry
+    ON product_batches(expiry_date) WHERE status = 'active';
+
+  CREATE TABLE warehouse_stock (
+    warehouse_id    TEXT NOT NULL REFERENCES warehouses(id) ON DELETE RESTRICT,
+    product_id      TEXT NOT NULL REFERENCES products(id) ON DELETE RESTRICT,
+    qty_milli       INTEGER NOT NULL DEFAULT 0,
+    updated_at      TEXT NOT NULL,
+    PRIMARY KEY(warehouse_id, product_id)
+  );
+  INSERT INTO warehouse_stock(warehouse_id, product_id, qty_milli, updated_at)
+  SELECT 'default-warehouse', id, qty_milli, updated_at FROM products;
+
+  ALTER TABLE stock_moves ADD COLUMN warehouse_id TEXT REFERENCES warehouses(id);
+  ALTER TABLE stock_moves ADD COLUMN batch_id TEXT REFERENCES product_batches(id);
+  ALTER TABLE stock_moves ADD COLUMN unit_id TEXT REFERENCES product_units(id);
+  UPDATE stock_moves SET warehouse_id = 'default-warehouse';
+
+  ALTER TABLE sale_items ADD COLUMN product_unit_id TEXT REFERENCES product_units(id);
+  ALTER TABLE sale_items ADD COLUMN batch_allocations TEXT NOT NULL DEFAULT '[]';
+  ALTER TABLE purchase_items ADD COLUMN product_unit_id TEXT REFERENCES product_units(id);
+  ALTER TABLE purchase_items ADD COLUMN batch_id TEXT REFERENCES product_batches(id);
+
+  CREATE INDEX idx_stock_moves_warehouse ON stock_moves(warehouse_id, product_id, id);
+  CREATE INDEX idx_warehouse_stock_product ON warehouse_stock(product_id, warehouse_id);
+  ''',
+
+  // v11: دليل الحسابات ودفتر اليومية المزدوج غير القابل للتعديل.
+  '''
+  CREATE TABLE accounts (
+    id              TEXT PRIMARY KEY,
+    code            TEXT NOT NULL UNIQUE,
+    name            TEXT NOT NULL,
+    parent_id       TEXT REFERENCES accounts(id) ON DELETE RESTRICT,
+    account_type    TEXT NOT NULL CHECK (account_type IN ('asset', 'liability', 'equity', 'revenue', 'contra_revenue', 'cogs', 'expense')),
+    normal_balance  TEXT NOT NULL CHECK (normal_balance IN ('debit', 'credit')),
+    is_active       INTEGER NOT NULL DEFAULT 1 CHECK (is_active IN (0, 1)),
+    allow_posting   INTEGER NOT NULL DEFAULT 1 CHECK (allow_posting IN (0, 1)),
+    created_at      TEXT NOT NULL,
+    updated_at      TEXT NOT NULL
+  );
+  CREATE INDEX idx_accounts_parent ON accounts(parent_id, code);
+
+  CREATE TABLE journal_entries (
+    id              TEXT PRIMARY KEY,
+    entry_no        INTEGER NOT NULL UNIQUE,
+    entry_date      TEXT NOT NULL,
+    description     TEXT NOT NULL,
+    source_type     TEXT NOT NULL,
+    source_id       TEXT NOT NULL,
+    status          TEXT NOT NULL DEFAULT 'posted' CHECK (status IN ('posted', 'reversed')),
+    reversal_of     TEXT REFERENCES journal_entries(id),
+    user_id         TEXT REFERENCES users(id),
+    created_at      TEXT NOT NULL,
+    UNIQUE(source_type, source_id)
+  );
+  CREATE INDEX idx_journal_entries_date ON journal_entries(entry_date, entry_no);
+  CREATE INDEX idx_journal_entries_source ON journal_entries(source_type, source_id);
+
+  CREATE TABLE journal_lines (
+    id              TEXT PRIMARY KEY,
+    entry_id        TEXT NOT NULL REFERENCES journal_entries(id) ON DELETE RESTRICT,
+    line_no         INTEGER NOT NULL,
+    account_id      TEXT NOT NULL REFERENCES accounts(id) ON DELETE RESTRICT,
+    description     TEXT,
+    debit_cents     INTEGER NOT NULL DEFAULT 0 CHECK (debit_cents >= 0),
+    credit_cents    INTEGER NOT NULL DEFAULT 0 CHECK (credit_cents >= 0),
+    CHECK ((debit_cents > 0 AND credit_cents = 0) OR (credit_cents > 0 AND debit_cents = 0)),
+    UNIQUE(entry_id, line_no)
+  );
+  CREATE INDEX idx_journal_lines_account ON journal_lines(account_id, entry_id);
+
+  INSERT INTO accounts(id, code, name, parent_id, account_type, normal_balance, allow_posting, created_at, updated_at) VALUES
+    ('acc-1000', '1000', 'الأصول', NULL, 'asset', 'debit', 0, datetime('now'), datetime('now')),
+    ('acc-1100', '1100', 'الصندوق', 'acc-1000', 'asset', 'debit', 1, datetime('now'), datetime('now')),
+    ('acc-1200', '1200', 'البنوك', 'acc-1000', 'asset', 'debit', 1, datetime('now'), datetime('now')),
+    ('acc-1300', '1300', 'المخزون', 'acc-1000', 'asset', 'debit', 1, datetime('now'), datetime('now')),
+    ('acc-1400', '1400', 'العملاء', 'acc-1000', 'asset', 'debit', 1, datetime('now'), datetime('now')),
+    ('acc-1500', '1500', 'موردون مدفوع لهم مقدماً', 'acc-1000', 'asset', 'debit', 1, datetime('now'), datetime('now')),
+    ('acc-1600', '1600', 'الأصول الثابتة', 'acc-1000', 'asset', 'debit', 1, datetime('now'), datetime('now')),
+    ('acc-2000', '2000', 'الالتزامات', NULL, 'liability', 'credit', 0, datetime('now'), datetime('now')),
+    ('acc-2100', '2100', 'الموردون', 'acc-2000', 'liability', 'credit', 1, datetime('now'), datetime('now')),
+    ('acc-2200', '2200', 'مصروفات مستحقة', 'acc-2000', 'liability', 'credit', 1, datetime('now'), datetime('now')),
+    ('acc-3000', '3000', 'حقوق الملكية', NULL, 'equity', 'credit', 0, datetime('now'), datetime('now')),
+    ('acc-3100', '3100', 'رأس المال', 'acc-3000', 'equity', 'credit', 1, datetime('now'), datetime('now')),
+    ('acc-3200', '3200', 'الأرباح المحتجزة', 'acc-3000', 'equity', 'credit', 1, datetime('now'), datetime('now')),
+    ('acc-3300', '3300', 'نتيجة الفترة', 'acc-3000', 'equity', 'credit', 1, datetime('now'), datetime('now')),
+    ('acc-4000', '4000', 'الإيرادات', NULL, 'revenue', 'credit', 0, datetime('now'), datetime('now')),
+    ('acc-4100', '4100', 'مبيعات التجزئة', 'acc-4000', 'revenue', 'credit', 1, datetime('now'), datetime('now')),
+    ('acc-4200', '4200', 'إيرادات أخرى', 'acc-4000', 'revenue', 'credit', 1, datetime('now'), datetime('now')),
+    ('acc-4300', '4300', 'مردودات المبيعات', 'acc-4000', 'contra_revenue', 'debit', 1, datetime('now'), datetime('now')),
+    ('acc-5000', '5000', 'تكلفة المبيعات', NULL, 'cogs', 'debit', 0, datetime('now'), datetime('now')),
+    ('acc-5100', '5100', 'تكلفة البضاعة المباعة', 'acc-5000', 'cogs', 'debit', 1, datetime('now'), datetime('now')),
+    ('acc-6000', '6000', 'المصروفات', NULL, 'expense', 'debit', 0, datetime('now'), datetime('now')),
+    ('acc-6100', '6100', 'الإيجار', 'acc-6000', 'expense', 'debit', 1, datetime('now'), datetime('now')),
+    ('acc-6200', '6200', 'الرواتب', 'acc-6000', 'expense', 'debit', 1, datetime('now'), datetime('now')),
+    ('acc-6300', '6300', 'الكهرباء', 'acc-6000', 'expense', 'debit', 1, datetime('now'), datetime('now')),
+    ('acc-6400', '6400', 'النقل', 'acc-6000', 'expense', 'debit', 1, datetime('now'), datetime('now')),
+    ('acc-6500', '6500', 'الصيانة', 'acc-6000', 'expense', 'debit', 1, datetime('now'), datetime('now')),
+    ('acc-6900', '6900', 'مصروفات تشغيلية أخرى', 'acc-6000', 'expense', 'debit', 1, datetime('now'), datetime('now'));
+  ''',
+
+  // v12: توثيق كميات الأساس والدفعات التي استهلكها البيع والدفعات التي أعادها المرتجع.
+  '''
+  ALTER TABLE sale_items ADD COLUMN base_qty_milli INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE sale_items ADD COLUMN returned_qty_milli INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE sale_items ADD COLUMN returned_batch_allocations TEXT NOT NULL DEFAULT '[]';
+  UPDATE sale_items
+  SET base_qty_milli = qty * 1000,
+      returned_qty_milli = returned_qty * 1000;
+  ''',
+
+  // v13: فصل كمية الوحدة المباعة عن كمية الأساس المرتجعة لدعم البيع الكسري والتعبئة.
+  '''
+  ALTER TABLE sale_items ADD COLUMN returned_base_qty_milli INTEGER NOT NULL DEFAULT 0;
+  UPDATE sale_items SET returned_base_qty_milli = returned_qty * 1000;
+  ''',
+
+  // v14: idempotency keys and durable local outbox for commercial operations.
+  '''
+  ALTER TABLE sales ADD COLUMN idempotency_key TEXT;
+  CREATE UNIQUE INDEX idx_sales_idempotency ON sales(idempotency_key) WHERE idempotency_key IS NOT NULL;
+  ALTER TABLE purchases ADD COLUMN idempotency_key TEXT;
+  CREATE UNIQUE INDEX idx_purchases_idempotency ON purchases(idempotency_key) WHERE idempotency_key IS NOT NULL;
+
+  CREATE TABLE sync_outbox (
+    id              TEXT PRIMARY KEY,
+    event_type      TEXT NOT NULL,
+    entity_id       TEXT NOT NULL,
+    payload_json    TEXT NOT NULL,
+    status          TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'processing', 'synced', 'failed')),
+    attempts        INTEGER NOT NULL DEFAULT 0,
+    last_error      TEXT,
+    created_at      TEXT NOT NULL,
+    updated_at      TEXT NOT NULL,
+    synced_at       TEXT,
+    UNIQUE(event_type, entity_id)
+  );
+  CREATE INDEX idx_sync_outbox_pending ON sync_outbox(status, created_at);
+  ''',
+
+  // v15: حفظ كمية الأساس وتكلفة الأساس في كل بند شراء متعدد الوحدات.
+  '''
+  ALTER TABLE purchase_items ADD COLUMN base_qty_milli INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE purchase_items ADD COLUMN base_unit_cost_cents INTEGER NOT NULL DEFAULT 0;
+  UPDATE purchase_items
+  SET base_qty_milli = qty * 1000,
+      base_unit_cost_cents = unit_cost_cents;
+  ''',
+
+  // v16: مستندات تحويل المخزون بين المستودعات وسجل بنود التحويل.
+  '''
+  CREATE TABLE inventory_transfers (
+    id                  TEXT PRIMARY KEY,
+    transfer_no         INTEGER NOT NULL UNIQUE,
+    from_warehouse_id   TEXT NOT NULL REFERENCES warehouses(id) ON DELETE RESTRICT,
+    to_warehouse_id     TEXT NOT NULL REFERENCES warehouses(id) ON DELETE RESTRICT,
+    status              TEXT NOT NULL DEFAULT 'posted' CHECK (status IN ('posted', 'reversed')),
+    note                TEXT,
+    user_id             TEXT REFERENCES users(id),
+    created_at          TEXT NOT NULL,
+    CHECK (from_warehouse_id <> to_warehouse_id)
+  );
+  CREATE INDEX idx_inventory_transfers_date ON inventory_transfers(created_at, transfer_no);
+
+  CREATE TABLE inventory_transfer_items (
+    id                  TEXT PRIMARY KEY,
+    transfer_id         TEXT NOT NULL REFERENCES inventory_transfers(id) ON DELETE RESTRICT,
+    product_id          TEXT NOT NULL REFERENCES products(id) ON DELETE RESTRICT,
+    source_batch_id     TEXT REFERENCES product_batches(id) ON DELETE RESTRICT,
+    destination_batch_id TEXT REFERENCES product_batches(id) ON DELETE RESTRICT,
+    quantity_milli      INTEGER NOT NULL CHECK (quantity_milli > 0)
+  );
+  CREATE INDEX idx_transfer_items_transfer ON inventory_transfer_items(transfer_id);
+  CREATE INDEX idx_transfer_items_product ON inventory_transfer_items(product_id);
+  ''',
+
+  // v17: مستندات الجرد الفعلي مع لقطة رصيد تمنع اعتماد عدّ قديم بعد حركة جديدة.
+  '''
+  CREATE TABLE inventory_counts (
+    id              TEXT PRIMARY KEY,
+    count_no        INTEGER NOT NULL UNIQUE,
+    warehouse_id    TEXT NOT NULL REFERENCES warehouses(id) ON DELETE RESTRICT,
+    status          TEXT NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'approved', 'cancelled')),
+    note            TEXT,
+    created_by      TEXT REFERENCES users(id),
+    approved_by     TEXT REFERENCES users(id),
+    created_at      TEXT NOT NULL,
+    approved_at     TEXT
+  );
+  CREATE INDEX idx_inventory_counts_date ON inventory_counts(created_at, count_no);
+
+  CREATE TABLE inventory_count_items (
+    id                  TEXT PRIMARY KEY,
+    count_id            TEXT NOT NULL REFERENCES inventory_counts(id) ON DELETE RESTRICT,
+    product_id          TEXT NOT NULL REFERENCES products(id) ON DELETE RESTRICT,
+    expected_qty_milli  INTEGER NOT NULL,
+    expected_updated_at TEXT,
+    actual_qty_milli    INTEGER CHECK (actual_qty_milli IS NULL OR actual_qty_milli >= 0),
+    difference_qty_milli INTEGER,
+    cost_cents          INTEGER NOT NULL DEFAULT 0,
+    UNIQUE(count_id, product_id)
+  );
+  CREATE INDEX idx_inventory_count_items_count ON inventory_count_items(count_id);
+  ''',
+
+  // v18: مستندات مرتجعات المشتريات وربط الكميات المرتجعة ببنود وفواتير الموردين.
+  '''
+  ALTER TABLE purchase_items ADD COLUMN returned_qty_milli INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE purchase_items ADD COLUMN returned_base_qty_milli INTEGER NOT NULL DEFAULT 0;
+
+  CREATE TABLE purchase_returns (
+    id              TEXT PRIMARY KEY,
+    return_no       INTEGER NOT NULL UNIQUE,
+    purchase_id     TEXT NOT NULL REFERENCES purchases(id) ON DELETE RESTRICT,
+    supplier_id     TEXT REFERENCES suppliers(id) ON DELETE RESTRICT,
+    total_cents     INTEGER NOT NULL CHECK (total_cents >= 0),
+    note            TEXT,
+    user_id         TEXT REFERENCES users(id),
+    created_at      TEXT NOT NULL,
+    idempotency_key TEXT UNIQUE
+  );
+  CREATE INDEX idx_purchase_returns_purchase ON purchase_returns(purchase_id, return_no);
+
+  CREATE TABLE purchase_return_items (
+    id                      TEXT PRIMARY KEY,
+    purchase_return_id      TEXT NOT NULL REFERENCES purchase_returns(id) ON DELETE RESTRICT,
+    purchase_item_id        TEXT NOT NULL REFERENCES purchase_items(id) ON DELETE RESTRICT,
+    product_id              TEXT NOT NULL REFERENCES products(id) ON DELETE RESTRICT,
+    batch_id                TEXT REFERENCES product_batches(id) ON DELETE RESTRICT,
+    quantity_milli          INTEGER NOT NULL CHECK (quantity_milli > 0),
+    base_quantity_milli     INTEGER NOT NULL CHECK (base_quantity_milli > 0),
+    unit_cost_cents         INTEGER NOT NULL CHECK (unit_cost_cents >= 0),
+    base_unit_cost_cents    INTEGER NOT NULL CHECK (base_unit_cost_cents >= 0)
+  );
+  CREATE INDEX idx_purchase_return_items_return ON purchase_return_items(purchase_return_id);
+  ''',
+
+  // v19: فرض تفرد الباركود عبر جدول المنتجات ووحدات التعبئة على مستوى SQLite.
+  '''
+  CREATE TRIGGER trg_products_barcode_unique_units_insert
+  BEFORE INSERT ON products
+  WHEN NEW.barcode IS NOT NULL AND EXISTS (SELECT 1 FROM product_units WHERE barcode = NEW.barcode)
+  BEGIN SELECT RAISE(ABORT, 'barcode already assigned to a product unit'); END;
+
+  CREATE TRIGGER trg_products_barcode_unique_units_update
+  BEFORE UPDATE OF barcode ON products
+  WHEN NEW.barcode IS NOT NULL AND EXISTS (SELECT 1 FROM product_units WHERE barcode = NEW.barcode)
+  BEGIN SELECT RAISE(ABORT, 'barcode already assigned to a product unit'); END;
+
+  CREATE TRIGGER trg_product_units_barcode_unique_products_insert
+  BEFORE INSERT ON product_units
+  WHEN NEW.barcode IS NOT NULL AND EXISTS (SELECT 1 FROM products WHERE barcode = NEW.barcode)
+  BEGIN SELECT RAISE(ABORT, 'barcode already assigned to a product'); END;
+
+  CREATE TRIGGER trg_product_units_barcode_unique_products_update
+  BEFORE UPDATE OF barcode ON product_units
+  WHEN NEW.barcode IS NOT NULL AND EXISTS (SELECT 1 FROM products WHERE barcode = NEW.barcode)
+  BEGIN SELECT RAISE(ABORT, 'barcode already assigned to a product'); END;
+  ''',
+
+
+  // v20: مستندات مرتجعات البيع وبنودها مع مفتاح منع التكرار.
+  '''
+  CREATE TABLE sale_returns (
+    id                TEXT PRIMARY KEY,
+    return_no         INTEGER NOT NULL UNIQUE,
+    sale_id           TEXT NOT NULL REFERENCES sales(id) ON DELETE RESTRICT,
+    total_cents       INTEGER NOT NULL CHECK (total_cents >= 0),
+    cash_back_cents   INTEGER NOT NULL DEFAULT 0 CHECK (cash_back_cents >= 0),
+    payment_method    TEXT NOT NULL,
+    idempotency_key   TEXT UNIQUE,
+    note              TEXT,
+    user_id           TEXT REFERENCES users(id),
+    created_at        TEXT NOT NULL
+  );
+  CREATE INDEX idx_sale_returns_sale ON sale_returns(sale_id, return_no);
+
+  CREATE TABLE sale_return_items (
+    id                         TEXT PRIMARY KEY,
+    sale_return_id             TEXT NOT NULL REFERENCES sale_returns(id) ON DELETE RESTRICT,
+    sale_item_id               TEXT NOT NULL REFERENCES sale_items(id) ON DELETE RESTRICT,
+    product_id                 TEXT REFERENCES products(id) ON DELETE RESTRICT,
+    quantity_milli             INTEGER NOT NULL CHECK (quantity_milli > 0),
+    base_quantity_milli        INTEGER NOT NULL CHECK (base_quantity_milli >= 0),
+    unit_price_cents           INTEGER NOT NULL CHECK (unit_price_cents >= 0),
+    cost_cents                 INTEGER NOT NULL CHECK (cost_cents >= 0),
+    returned_batch_allocations TEXT NOT NULL DEFAULT '[]'
+  );
+  CREATE INDEX idx_sale_return_items_return ON sale_return_items(sale_return_id);
+  CREATE INDEX idx_sale_return_items_sale_item ON sale_return_items(sale_item_id);
+  ''',
+
+
+  // v21: ترحيل المرتجعات القديمة المسجلة في العدادات التجميعية إلى مستندات.
+  // لا نخترع تاريخ المرتجع أو وسيلة الدفع؛ وقت الإنشاء هو وقت الترحيل،
+  // ووسيلة الدفع تبقى legacy_unknown حتى لا تُنسب حركة نقدية إلى وسيلة خاطئة.
+  '''
+  WITH legacy AS (
+    SELECT
+      s.id AS sale_id,
+      MAX(0, s.returned_cents - COALESCE((
+        SELECT SUM(sr.total_cents) FROM sale_returns sr WHERE sr.sale_id = s.id
+      ), 0)) AS remaining_value,
+      MAX(0, COALESCE((
+        SELECT SUM(CASE WHEN cm.amount_cents < 0 THEN -cm.amount_cents ELSE cm.amount_cents END)
+        FROM cash_moves cm
+        WHERE cm.type = 'sale_refund' AND cm.ref_type = 'sale' AND cm.ref_id = s.id
+      ), 0) - COALESCE((
+        SELECT SUM(sr.cash_back_cents) FROM sale_returns sr WHERE sr.sale_id = s.id
+      ), 0)) AS remaining_cash_back
+    FROM sales s
+    WHERE s.returned_cents > COALESCE((
+      SELECT SUM(sr.total_cents) FROM sale_returns sr WHERE sr.sale_id = s.id
+    ), 0)
+       OR EXISTS (
+         SELECT 1 FROM sale_items si
+         WHERE si.sale_id = s.id
+           AND COALESCE(si.returned_qty_milli, si.returned_qty * 1000) >
+             COALESCE((SELECT SUM(sri.quantity_milli) FROM sale_return_items sri WHERE sri.sale_item_id = si.id), 0)
+       )
+  ),
+  numbered AS (
+    SELECT legacy.*, ROW_NUMBER() OVER (ORDER BY sale_id) AS rn
+    FROM legacy
+  )
+  INSERT INTO sale_returns(
+    id, return_no, sale_id, total_cents, cash_back_cents, payment_method,
+    idempotency_key, note, user_id, created_at
+  )
+  SELECT
+    'legacy-pre-v20-' || sale_id,
+    (SELECT COALESCE(MAX(return_no), 0) FROM sale_returns) + rn,
+    sale_id,
+    remaining_value,
+    remaining_cash_back,
+    'legacy_unknown',
+    NULL,
+    'ترحيل آلي من عدادات المرتجعات القديمة قبل v20؛ لا تتوفر تفاصيل تاريخ المرتجع أو وسيلة الاسترداد الأصلية.',
+    NULL,
+    datetime('now')
+  FROM numbered;
+
+  INSERT INTO sale_return_items(
+    id, sale_return_id, sale_item_id, product_id, quantity_milli,
+    base_quantity_milli, unit_price_cents, cost_cents, returned_batch_allocations
+  )
+  SELECT
+    'legacy-pre-v20-item-' || si.id,
+    sr.id,
+    si.id,
+    si.product_id,
+    MAX(0, COALESCE(si.returned_qty_milli, si.returned_qty * 1000) -
+      COALESCE((SELECT SUM(sri.quantity_milli) FROM sale_return_items sri WHERE sri.sale_item_id = si.id), 0)),
+    MAX(0, (CASE WHEN COALESCE(si.returned_base_qty_milli, 0) > 0
+      THEN si.returned_base_qty_milli
+      ELSE COALESCE(si.returned_qty_milli, si.returned_qty * 1000)
+    END) - COALESCE((SELECT SUM(sri.base_quantity_milli) FROM sale_return_items sri WHERE sri.sale_item_id = si.id), 0)),
+    si.unit_price_cents,
+    si.cost_cents,
+    COALESCE(si.returned_batch_allocations, '[]')
+  FROM sale_items si
+  JOIN sale_returns sr ON sr.id = 'legacy-pre-v20-' || si.sale_id
+  WHERE COALESCE(si.returned_qty_milli, si.returned_qty * 1000) >
+    COALESCE((SELECT SUM(sri.quantity_milli) FROM sale_return_items sri WHERE sri.sale_item_id = si.id), 0);
+  ''',
+
+  // v22: تسويات المبالغ التي يردها المورد فعلياً بعد مستند مرتجع الشراء.
+  '''
+  CREATE TABLE supplier_refunds (
+    id                  TEXT PRIMARY KEY,
+    supplier_id         TEXT NOT NULL REFERENCES suppliers(id) ON DELETE RESTRICT,
+    purchase_return_id  TEXT NOT NULL REFERENCES purchase_returns(id) ON DELETE RESTRICT,
+    amount_cents        INTEGER NOT NULL CHECK (amount_cents > 0),
+    method              TEXT NOT NULL,
+    idempotency_key     TEXT UNIQUE,
+    note                TEXT,
+    user_id             TEXT REFERENCES users(id),
+    created_at          TEXT NOT NULL
+  );
+  CREATE INDEX idx_supplier_refunds_supplier ON supplier_refunds(supplier_id, created_at);
+  CREATE INDEX idx_supplier_refunds_return ON supplier_refunds(purchase_return_id, created_at);
+  ''',
+
+  // v23: سجل idempotency موحد لعمليات API المالية والمخزنية.
+  // يُحفظ مع المستند داخل المعاملة نفسها؛ نفس المفتاح مع payload مختلف يُرفض.
+  '''
+  CREATE TABLE idempotency_requests (
+    scope           TEXT NOT NULL,
+    request_key     TEXT NOT NULL,
+    request_json    TEXT NOT NULL,
+    response_json   TEXT NOT NULL,
+    created_at      TEXT NOT NULL,
+    PRIMARY KEY(scope, request_key)
+  );
+  CREATE INDEX idx_idempotency_created ON idempotency_requests(created_at);
+  ''',
+
+
+  // v24: حساب مسحوبات المالك المقابل لحركات السحب اليدوي من الخزنة.
+  '''
+  INSERT INTO accounts(id, code, name, parent_id, account_type, normal_balance, is_active, allow_posting, created_at, updated_at)
+  VALUES('acc-3400', '3400', 'مسحوبات المالك', 'acc-3000', 'equity', 'debit', 1, 1, datetime('now'), datetime('now'));
+  ''',
+
+
+  // v25: فصل النقدية المحفوظة خارج درج نقطة البيع عن رصيد الدرج اليومي.
+  '''
+  INSERT INTO accounts(id, code, name, parent_id, account_type, normal_balance, is_active, allow_posting, created_at, updated_at)
+  VALUES('acc-1110', '1110', 'نقدية محفوظة بالخزنة', 'acc-1000', 'asset', 'debit', 1, 1, datetime('now'), datetime('now'));
+
+  -- Existing closed sessions previously carried cash out of the drawer without
+  -- an explicit asset-to-asset transfer. Reclassify the counted-minus-kept
+  -- amount so the historical drawer and safe subledgers agree with the GL.
+  WITH transfers AS (
+    SELECT r.id AS session_id,
+      'legacy-cash-safe-' || r.id AS move_id,
+      MAX(0, COALESCE(r.counted_cash_cents, r.expected_cash_cents, 0) - COALESCE(r.kept_cash_cents, COALESCE(r.counted_cash_cents, r.expected_cash_cents, 0))) AS amount_cents,
+      r.closed_at AS moved_at,
+      r.closed_by AS user_id
+    FROM register_sessions r
+    WHERE r.closed_at IS NOT NULL
+      AND COALESCE(r.counted_cash_cents, r.expected_cash_cents, 0) > COALESCE(r.kept_cash_cents, COALESCE(r.counted_cash_cents, r.expected_cash_cents, 0))
+      AND NOT EXISTS (
+        SELECT 1 FROM cash_moves cm
+        WHERE cm.type = 'cash_to_safe' AND cm.ref_type = 'register_session' AND cm.ref_id = r.id
+      )
+  )
+  INSERT INTO cash_moves(id, session_id, type, amount_cents, method, category, ref_type, ref_id, note, user_id, created_at)
+  SELECT move_id, session_id, 'cash_to_safe', -amount_cents, 'cash', NULL, 'register_session', session_id,
+    'ترحيل نقدية تاريخية من الدرج إلى الخزنة الآمنة', user_id, moved_at
+  FROM transfers WHERE amount_cents > 0;
+
+  WITH transfers AS (
+    SELECT r.id AS session_id,
+      'legacy-cash-safe-' || r.id AS entry_id,
+      MAX(0, COALESCE(r.counted_cash_cents, r.expected_cash_cents, 0) - COALESCE(r.kept_cash_cents, COALESCE(r.counted_cash_cents, r.expected_cash_cents, 0))) AS amount_cents,
+      r.closed_at AS moved_at,
+      r.closed_by AS user_id,
+      ROW_NUMBER() OVER (ORDER BY r.closed_at, r.id) AS rn
+    FROM register_sessions r
+    WHERE r.closed_at IS NOT NULL
+      AND COALESCE(r.counted_cash_cents, r.expected_cash_cents, 0) > COALESCE(r.kept_cash_cents, COALESCE(r.counted_cash_cents, r.expected_cash_cents, 0))
+      AND EXISTS (
+        SELECT 1 FROM cash_moves cm
+        WHERE cm.type = 'cash_to_safe' AND cm.ref_type = 'register_session' AND cm.ref_id = r.id
+          AND cm.id = 'legacy-cash-safe-' || r.id
+      )
+  )
+  INSERT INTO journal_entries(id, entry_no, entry_date, description, source_type, source_id, status, user_id, created_at)
+  SELECT entry_id, (SELECT COALESCE(MAX(entry_no), 0) FROM journal_entries) + rn,
+    substr(moved_at, 1, 10), 'ترحيل نقدية محفوظة تاريخية من الوردية ' || session_id,
+    'cash_to_safe', entry_id, 'posted', user_id, moved_at
+  FROM transfers WHERE amount_cents > 0
+    AND NOT EXISTS (SELECT 1 FROM journal_entries e WHERE e.source_type = 'cash_to_safe' AND e.source_id = entry_id);
+
+  INSERT INTO journal_lines(id, entry_id, line_no, account_id, description, debit_cents, credit_cents)
+  SELECT 'legacy-cash-safe-debit-' || r.id, 'legacy-cash-safe-' || r.id, 1, 'acc-1110',
+    'نقدية محفوظة بالخزنة', MAX(0, COALESCE(r.counted_cash_cents, r.expected_cash_cents, 0) - COALESCE(r.kept_cash_cents, COALESCE(r.counted_cash_cents, r.expected_cash_cents, 0))), 0
+  FROM register_sessions r
+  WHERE r.closed_at IS NOT NULL
+    AND EXISTS (SELECT 1 FROM journal_entries e WHERE e.id = 'legacy-cash-safe-' || r.id AND e.source_type = 'cash_to_safe')
+    AND NOT EXISTS (SELECT 1 FROM journal_lines l WHERE l.id = 'legacy-cash-safe-debit-' || r.id);
+
+  INSERT INTO journal_lines(id, entry_id, line_no, account_id, description, debit_cents, credit_cents)
+  SELECT 'legacy-cash-safe-credit-' || r.id, 'legacy-cash-safe-' || r.id, 2, 'acc-1100',
+    'تخفيض نقدية درج نقطة البيع', 0, MAX(0, COALESCE(r.counted_cash_cents, r.expected_cash_cents, 0) - COALESCE(r.kept_cash_cents, COALESCE(r.counted_cash_cents, r.expected_cash_cents, 0)))
+  FROM register_sessions r
+  WHERE r.closed_at IS NOT NULL
+    AND EXISTS (SELECT 1 FROM journal_entries e WHERE e.id = 'legacy-cash-safe-' || r.id AND e.source_type = 'cash_to_safe')
+    AND NOT EXISTS (SELECT 1 FROM journal_lines l WHERE l.id = 'legacy-cash-safe-credit-' || r.id);
+  ''',
+
+
+  // v26: حساب إيراد خدمات الصيانة وسلف العملاء لقيود دورة التذاكر.
+  '''
+  INSERT INTO accounts(id, code, name, parent_id, account_type, normal_balance, is_active, allow_posting, created_at, updated_at)
+  VALUES('acc-2300', '2300', 'دفعات مقدمة من العملاء', 'acc-2000', 'liability', 'credit', 1, 1, datetime('now'), datetime('now'));
+  INSERT INTO accounts(id, code, name, parent_id, account_type, normal_balance, is_active, allow_posting, created_at, updated_at)
+  VALUES('acc-4400', '4400', 'إيرادات خدمات الصيانة', 'acc-4000', 'revenue', 'credit', 1, 1, datetime('now'), datetime('now'));
+
+  -- Backfill historical repair payment/refund events into the double-entry ledger.
+  WITH pending AS (
+    SELECT
+      'legacy-repair-payment-' || p.id AS entry_id,
+      CASE WHEN p.amount_cents < 0 THEN 'repair_refund' ELSE 'repair_payment' END AS source_type,
+      p.id AS source_id,
+      substr(p.created_at, 1, 10) AS entry_date,
+      'ترحيل دفعة صيانة تاريخية للتذكرة ' || p.ticket_id AS description,
+      p.user_id AS user_id
+    FROM payments p
+    JOIN tickets t ON t.id = p.ticket_id
+    WHERE p.amount_cents <> 0
+      AND NOT EXISTS (
+        SELECT 1 FROM journal_entries e
+        WHERE e.source_type IN ('repair_payment', 'repair_refund') AND e.source_id = p.id
+      )
+    UNION ALL
+    SELECT
+      'legacy-repair-delivery-' || t.id,
+      'repair_delivery',
+      t.id,
+      substr(t.delivered_at, 1, 10),
+      'ترحيل إيراد صيانة تاريخي للتذكرة ' || t.id,
+      t.delivered_by
+    FROM tickets t
+    WHERE t.status = 'delivered' AND t.delivered_at IS NOT NULL AND COALESCE(t.final_cents, 0) > 0
+      AND NOT EXISTS (
+        SELECT 1 FROM journal_entries e WHERE e.source_type = 'repair_delivery' AND e.source_id = t.id
+      )
+  ),
+  numbered AS (
+    SELECT pending.*, ROW_NUMBER() OVER (ORDER BY entry_date, entry_id) AS rn FROM pending
+  )
+  INSERT INTO journal_entries(id, entry_no, entry_date, description, source_type, source_id, status, user_id, created_at)
+  SELECT entry_id, (SELECT COALESCE(MAX(entry_no), 0) FROM journal_entries) + rn,
+    entry_date, description, source_type, source_id, 'posted', user_id, datetime('now')
+  FROM numbered;
+
+  INSERT INTO journal_lines(id, entry_id, line_no, account_id, description, debit_cents, credit_cents)
+  SELECT
+    'legacy-repair-payment-debit-' || p.id,
+    'legacy-repair-payment-' || p.id,
+    1,
+    CASE WHEN p.amount_cents > 0 THEN
+      CASE WHEN p.method = 'cash' THEN 'acc-1100' ELSE 'acc-1200' END
+    ELSE
+      CASE WHEN t.status = 'delivered' AND t.delivered_at IS NOT NULL AND p.created_at > t.delivered_at THEN 'acc-4300' ELSE 'acc-2300' END
+    END,
+    'مدين دفعة صيانة تاريخية',
+    ABS(p.amount_cents),
+    0
+  FROM payments p
+  JOIN tickets t ON t.id = p.ticket_id
+  WHERE p.amount_cents <> 0
+    AND EXISTS (SELECT 1 FROM journal_entries e WHERE e.id = 'legacy-repair-payment-' || p.id)
+    AND NOT EXISTS (SELECT 1 FROM journal_lines l WHERE l.id = 'legacy-repair-payment-debit-' || p.id);
+
+  INSERT INTO journal_lines(id, entry_id, line_no, account_id, description, debit_cents, credit_cents)
+  SELECT
+    'legacy-repair-payment-credit-' || p.id,
+    'legacy-repair-payment-' || p.id,
+    2,
+    CASE WHEN p.amount_cents > 0 THEN
+      CASE WHEN t.status = 'delivered' AND t.delivered_at IS NOT NULL AND p.created_at > t.delivered_at THEN 'acc-1400' ELSE 'acc-2300' END
+    ELSE
+      CASE WHEN p.method = 'cash' THEN 'acc-1100' ELSE 'acc-1200' END
+    END,
+    'دائن دفعة صيانة تاريخية',
+    0,
+    ABS(p.amount_cents)
+  FROM payments p
+  JOIN tickets t ON t.id = p.ticket_id
+  WHERE p.amount_cents <> 0
+    AND EXISTS (SELECT 1 FROM journal_entries e WHERE e.id = 'legacy-repair-payment-' || p.id)
+    AND NOT EXISTS (SELECT 1 FROM journal_lines l WHERE l.id = 'legacy-repair-payment-credit-' || p.id);
+
+  INSERT INTO journal_lines(id, entry_id, line_no, account_id, description, debit_cents, credit_cents)
+  SELECT
+    'legacy-repair-delivery-advance-' || t.id,
+    'legacy-repair-delivery-' || t.id,
+    1,
+    'acc-2300',
+    'تسوية دفعات العميل المقدمة',
+    MIN(MAX(COALESCE((SELECT SUM(p.amount_cents) FROM payments p WHERE p.ticket_id = t.id AND p.created_at <= t.delivered_at), 0), 0), t.final_cents),
+    0
+  FROM tickets t
+  WHERE t.status = 'delivered' AND t.delivered_at IS NOT NULL AND COALESCE(t.final_cents, 0) > 0
+    AND EXISTS (SELECT 1 FROM journal_entries e WHERE e.id = 'legacy-repair-delivery-' || t.id)
+    AND MIN(MAX(COALESCE((SELECT SUM(p.amount_cents) FROM payments p WHERE p.ticket_id = t.id AND p.created_at <= t.delivered_at), 0), 0), t.final_cents) > 0;
+
+  INSERT INTO journal_lines(id, entry_id, line_no, account_id, description, debit_cents, credit_cents)
+  SELECT
+    'legacy-repair-delivery-receivable-' || t.id,
+    'legacy-repair-delivery-' || t.id,
+    CASE WHEN MIN(MAX(COALESCE((SELECT SUM(p.amount_cents) FROM payments p WHERE p.ticket_id = t.id AND p.created_at <= t.delivered_at), 0), 0), t.final_cents) > 0 THEN 2 ELSE 1 END,
+    'acc-1400',
+    'المتبقي على العميل عند التسليم',
+    t.final_cents - MIN(MAX(COALESCE((SELECT SUM(p.amount_cents) FROM payments p WHERE p.ticket_id = t.id AND p.created_at <= t.delivered_at), 0), 0), t.final_cents),
+    0
+  FROM tickets t
+  WHERE t.status = 'delivered' AND t.delivered_at IS NOT NULL AND COALESCE(t.final_cents, 0) > 0
+    AND EXISTS (SELECT 1 FROM journal_entries e WHERE e.id = 'legacy-repair-delivery-' || t.id)
+    AND t.final_cents - MIN(MAX(COALESCE((SELECT SUM(p.amount_cents) FROM payments p WHERE p.ticket_id = t.id AND p.created_at <= t.delivered_at), 0), 0), t.final_cents) > 0;
+
+  INSERT INTO journal_lines(id, entry_id, line_no, account_id, description, debit_cents, credit_cents)
+  SELECT
+    'legacy-repair-delivery-revenue-' || t.id,
+    'legacy-repair-delivery-' || t.id,
+    3,
+    'acc-4400',
+    'إيراد خدمات الصيانة',
+    0,
+    t.final_cents
+  FROM tickets t
+  WHERE t.status = 'delivered' AND t.delivered_at IS NOT NULL AND COALESCE(t.final_cents, 0) > 0
+    AND EXISTS (SELECT 1 FROM journal_entries e WHERE e.id = 'legacy-repair-delivery-' || t.id)
+    AND NOT EXISTS (SELECT 1 FROM journal_lines l WHERE l.id = 'legacy-repair-delivery-revenue-' || t.id);
+  ''',
+
 ];

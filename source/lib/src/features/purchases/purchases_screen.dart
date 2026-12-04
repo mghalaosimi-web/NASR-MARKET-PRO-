@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:uuid/uuid.dart';
 
 import '../../core/format.dart';
 import '../../core/pos_models.dart';
@@ -224,13 +225,23 @@ class _SupplierPayDialogState extends ConsumerState<_SupplierPayDialog> {
 }
 
 class _PurchaseLine {
-  _PurchaseLine(this.product) : cost = product.costCents;
+  _PurchaseLine(this.product, {this.productUnit})
+      : cost = productUnit == null
+            ? product.costCents
+            : ((product.costCents * productUnit.factorMilli + 500) ~/ 1000);
   final Product product;
-  int qty = 1;
+  final ProductUnit? productUnit;
+  int quantityMilli = 1000;
+  int get qty => quantityMilli ~/ 1000;
+  set qty(int value) => quantityMilli = value * 1000;
   int cost;
+  String? batchNumber;
+  String? manufactureDate;
+  String? expiryDate;
   final imeis = <String>[];
 
   int get count => product.serialized ? imeis.length : qty;
+  int get totalCents => product.serialized ? imeis.length * cost : (quantityMilli * cost / 1000).round();
 }
 
 /// فاتورة شراء جديدة: المورد، والأصناف مع الكميات وأسعار الشراء، والأجهزة مع أرقام IMEI.
@@ -252,8 +263,9 @@ class _NewPurchaseScreenState extends ConsumerState<NewPurchaseScreen> {
   Timer? _debounce;
   bool _busy = false;
   String? _error;
+  String? _idempotencyKey;
 
-  int get _total => _lines.fold(0, (s, l) => s + l.count * l.cost);
+  int get _total => _lines.fold(0, (s, l) => s + l.totalCents);
 
   @override
   void dispose() {
@@ -269,9 +281,31 @@ class _NewPurchaseScreenState extends ConsumerState<NewPurchaseScreen> {
     if (mounted) setState(() => _results = (res['products'] as List).map((j) => Product(j as Map<String, dynamic>)).toList());
   }
 
-  void _add(Product p) {
+  Future<void> _add(Product p) async {
+    ProductUnit? productUnit;
+    if (!p.serialized) {
+      try {
+        final response = await ref.read(sessionProvider).value!.api!.get('/api/products/${p.id}/units');
+        final units = (response['units'] as List).map((j) => ProductUnit(j as Map<String, dynamic>)).toList();
+        if (units.length == 1) {
+          productUnit = units.single;
+        } else if (units.length > 1) {
+          productUnit = await showDialog<ProductUnit>(
+            context: context,
+            builder: (_) => _PurchaseUnitPickerDialog(product: p, units: units),
+          );
+          if (productUnit == null) return;
+        }
+      } catch (e) {
+        if (mounted) showMessage(context, errorText(e), error: true);
+        return;
+      }
+    }
+    if (!mounted) return;
     setState(() {
-      if (!_lines.any((l) => l.product.id == p.id)) _lines.add(_PurchaseLine(p));
+      if (!_lines.any((l) => l.product.id == p.id && l.productUnit?.id == productUnit?.id)) {
+        _lines.add(_PurchaseLine(p, productUnit: productUnit));
+      }
       _results = [];
       _search.clear();
       if (!_paidEdited) _paid.text = moneyInput(_total);
@@ -281,25 +315,32 @@ class _NewPurchaseScreenState extends ConsumerState<NewPurchaseScreen> {
   Future<void> _save() async {
     if (_lines.isEmpty) return;
     final paid = _paidEdited ? (parseMoney(_paid.text) ?? 0) : _total;
+    _idempotencyKey ??= const Uuid().v4();
     setState(() {
       _busy = true;
       _error = null;
     });
     try {
       await ref.read(sessionProvider).value!.api!.post('/api/purchases', {
+        'idempotencyKey': _idempotencyKey,
         'supplierId': _supplier?.id,
         'items': [
           for (final l in _lines)
             {
               'productId': l.product.id,
-              'qty': l.qty,
+              'quantityMilli': l.quantityMilli,
+              'productUnitId': l.productUnit?.id,
               'unitCostCents': l.cost,
+              if (l.batchNumber?.trim().isNotEmpty == true) 'batchNumber': l.batchNumber!.trim(),
+              if (l.manufactureDate?.trim().isNotEmpty == true) 'manufactureDate': l.manufactureDate!.trim(),
+              if (l.expiryDate?.trim().isNotEmpty == true) 'expiryDate': l.expiryDate!.trim(),
               if (l.product.serialized) 'units': [for (final i in l.imeis) {'imei': i}],
             },
         ],
         'paidCents': paid,
         'method': _method.name,
       });
+      _idempotencyKey = null;
       ref.invalidate(purchasesProvider);
       ref.invalidate(productsProvider);
       if (!mounted) return;
@@ -406,6 +447,50 @@ class _NewPurchaseScreenState extends ConsumerState<NewPurchaseScreen> {
   }
 }
 
+class _PurchaseUnitPickerDialog extends StatelessWidget {
+  const _PurchaseUnitPickerDialog({required this.product, required this.units});
+  final Product product;
+  final List<ProductUnit> units;
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+        title: Text('اختر وحدة الشراء • ${product.name}'),
+        content: SizedBox(
+          width: 360,
+          child: ListView(
+            shrinkWrap: true,
+            children: [
+              for (final unit in units)
+                ListTile(
+                  title: Text(unit.name),
+                  subtitle: Text('كل وحدة = ${unit.factorMilli / 1000} من وحدة الأساس'),
+                  onTap: () => Navigator.pop(context, unit),
+                ),
+            ],
+          ),
+        ),
+        actions: [TextButton(onPressed: () => Navigator.pop(context), child: const Text('إلغاء'))],
+      );
+}
+
+int? _parsePurchaseQuantityMilli(String raw) {
+  final value = latinDigits(raw.trim()).replaceAll(',', '.');
+  final parts = value.split('.');
+  bool digitsOnly(String text) => text.isNotEmpty && text.codeUnits.every((code) => code >= 48 && code <= 57);
+  if (parts.length > 2 || !digitsOnly(parts.first)) return null;
+  if (parts.length == 2 && (parts[1].length > 3 || !digitsOnly(parts[1]))) return null;
+  final whole = int.tryParse(parts.first);
+  if (whole == null) return null;
+  return whole * 1000 + (parts.length == 1 ? 0 : int.parse(parts[1].padRight(3, '0')));
+}
+
+String _formatPurchaseQuantityMilli(int milli) {
+  final whole = milli ~/ 1000;
+  var fraction = (milli % 1000).toString().padLeft(3, '0');
+  while (fraction.endsWith('0')) { fraction = fraction.substring(0, fraction.length - 1); }
+  return fraction.isEmpty ? whole.toString() : whole.toString() + '.' + fraction;
+}
+
 class _LineEditor extends StatefulWidget {
   const _LineEditor({required this.line, required this.onChanged, required this.onRemove});
   final _PurchaseLine line;
@@ -418,14 +503,20 @@ class _LineEditor extends StatefulWidget {
 
 class _LineEditorState extends State<_LineEditor> {
   late final _cost = TextEditingController(text: moneyInput(widget.line.cost));
-  late final _qty = TextEditingController(text: '${widget.line.qty}');
+  late final _qty = TextEditingController(text: _formatPurchaseQuantityMilli(widget.line.quantityMilli));
   final _imei = TextEditingController();
+  late final _batch = TextEditingController(text: widget.line.batchNumber);
+  late final _manufacture = TextEditingController(text: widget.line.manufactureDate);
+  late final _expiry = TextEditingController(text: widget.line.expiryDate);
 
   @override
   void dispose() {
     _cost.dispose();
     _qty.dispose();
     _imei.dispose();
+    _batch.dispose();
+    _manufacture.dispose();
+    _expiry.dispose();
     super.dispose();
   }
 
@@ -447,7 +538,7 @@ class _LineEditorState extends State<_LineEditor> {
         padding: const EdgeInsets.all(12),
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           Row(children: [
-            Expanded(child: Text(l.product.name, style: const TextStyle().semiBold)),
+            Expanded(child: Text(l.product.name + (l.productUnit == null ? '' : ' • ${l.productUnit!.name}'), style: const TextStyle().semiBold)),
             IconButton(icon: const Icon(Icons.close_rounded), onPressed: widget.onRemove),
           ]),
           Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -456,10 +547,10 @@ class _LineEditorState extends State<_LineEditor> {
                 width: 100,
                 child: TextField(
                   controller: _qty,
-                  keyboardType: TextInputType.number,
+                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
                   decoration: const InputDecoration(labelText: 'الكمية'),
                   onChanged: (v) {
-                    l.qty = int.tryParse(latinDigits(v)) ?? 0;
+                    l.quantityMilli = _parsePurchaseQuantityMilli(v) ?? 0;
                     widget.onChanged();
                   },
                 ),
@@ -469,7 +560,7 @@ class _LineEditorState extends State<_LineEditor> {
             Expanded(
               child: MoneyField(
                 controller: _cost,
-                label: 'سعر شراء القطعة',
+                label: l.productUnit == null ? 'سعر شراء وحدة الأساس' : 'سعر شراء ${l.productUnit!.name}',
                 onChanged: (v) {
                   l.cost = parseMoney(v) ?? 0;
                   widget.onChanged();
@@ -477,6 +568,32 @@ class _LineEditorState extends State<_LineEditor> {
               ),
             ),
           ]),
+          if (!l.product.serialized) ...[
+            const SizedBox(height: 8),
+            TextField(
+              controller: _batch,
+              decoration: const InputDecoration(labelText: 'رقم التشغيلة (اختياري)'),
+              onChanged: (v) => l.batchNumber = v,
+            ),
+            const SizedBox(height: 8),
+            Row(children: [
+              Expanded(
+                child: TextField(
+                  controller: _manufacture,
+                  decoration: const InputDecoration(labelText: 'تاريخ الإنتاج YYYY-MM-DD'),
+                  onChanged: (v) => l.manufactureDate = v,
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: TextField(
+                  controller: _expiry,
+                  decoration: const InputDecoration(labelText: 'تاريخ الانتهاء YYYY-MM-DD'),
+                  onChanged: (v) => l.expiryDate = v,
+                ),
+              ),
+            ]),
+          ],
           if (l.product.serialized) ...[
             const SizedBox(height: 8),
             TextField(
@@ -508,7 +625,7 @@ class _LineEditorState extends State<_LineEditor> {
                 ),
             ]),
           ],
-          Align(alignment: AlignmentDirectional.centerEnd, child: Text('الإجمالي: ${money(l.count * l.cost)}')),
+          Align(alignment: AlignmentDirectional.centerEnd, child: Text('الإجمالي: ${money(l.totalCents)}')),
         ]),
       ),
     );

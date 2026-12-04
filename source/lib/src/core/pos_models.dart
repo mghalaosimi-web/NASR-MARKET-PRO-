@@ -10,6 +10,7 @@ class Product {
         costCents = j['costCents'] as int? ?? 0,
         priceCents = j['priceCents'] as int? ?? 0,
         qty = j['qty'] as int? ?? 0,
+        qtyMilli = j['qtyMilli'] as int? ?? ((j['qty'] as int? ?? 0) * 1000),
         lowStock = j['lowStock'] as int? ?? 0,
         trackStock = j['trackStock'] as bool? ?? true,
         serialized = j['serialized'] as bool? ?? false,
@@ -24,6 +25,7 @@ class Product {
   final int costCents;
   final int priceCents;
   final int qty;
+  final int qtyMilli;
   final int lowStock;
   final bool trackStock;
   final bool serialized;
@@ -31,21 +33,58 @@ class Product {
   final String? notes;
   final String? imageFileId;
 
-  bool get isLow => trackStock && qty <= lowStock;
-  bool get outOfStock => trackStock && qty <= 0;
+  String get formattedQty {
+    final whole = qtyMilli ~/ 1000;
+    var fraction = (qtyMilli % 1000).toString().padLeft(3, '0');
+    while (fraction.endsWith('0')) { fraction = fraction.substring(0, fraction.length - 1); }
+    return fraction.isEmpty ? whole.toString() : whole.toString() + '.' + fraction;
+  }
+
+  bool get isLow => trackStock && qtyMilli <= lowStock * 1000;
+  bool get outOfStock => trackStock && qtyMilli <= 0;
+}
+
+class ProductUnit {
+  ProductUnit(Map<String, dynamic> j)
+      : id = j['id'] as String,
+        productId = j['productId'] as String,
+        name = j['name'] as String,
+        dimension = j['dimension'] as String,
+        factorMilli = j['factorMilli'] as int,
+        barcode = j['barcode'] as String?,
+        priceCents = j['priceCents'] as int?,
+        isBase = j['isBase'] as bool? ?? false;
+
+  final String id;
+  final String productId;
+  final String name;
+  final String dimension;
+  final int factorMilli;
+  final String? barcode;
+  final int? priceCents;
+  final bool isBase;
+
+  bool get isFractionalDimension => dimension == 'mass' || dimension == 'volume';
 }
 
 class CartLine {
-  CartLine(this.product, {this.qty = 1, int? unitPriceCents, this.unit}) : unitPriceCents = unitPriceCents ?? unit?.priceCents ?? product.priceCents;
+  CartLine(this.product, {int qty = 1, int? unitPriceCents, this.unit, this.productUnit})
+      : quantityMilli = qty * 1000,
+        unitPriceCents = unitPriceCents ?? unit?.priceCents ?? productUnit?.priceCents ?? product.priceCents;
 
   final Product product;
 
   /// الجهاز نفسه (لو الصنف هاتف محمول بـ IMEI).
   final PhoneUnit? unit;
-  int qty;
+
+  /// مستوى التعبئة الذي اختاره الكاشير (كرتون/عبوة/كيلو...).
+  final ProductUnit? productUnit;
+  int quantityMilli;
+  int get qty => quantityMilli ~/ 1000;
+  set qty(int value) => quantityMilli = value * 1000;
   int unitPriceCents;
 
-  int get totalCents => qty * unitPriceCents;
+  int get totalCents => (quantityMilli * unitPriceCents / 1000).round();
 }
 
 class SaleSummary {

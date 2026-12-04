@@ -16,6 +16,11 @@ const cashMoveTypes = {
   'deposit': 'إيداع في الخزنة',
   'withdraw': 'سحب من الخزنة',
   'supplier_payment': 'دفعة لمورد',
+  'supplier_refund': 'استرداد من مورد',
+  'cash_overage': 'زيادة جرد الخزنة',
+  'cash_shortage': 'عجز جرد الخزنة',
+  'cash_to_safe': 'تحويل النقدية إلى الخزنة الآمنة',
+  'cash_from_safe': 'سحب نقدية من الخزنة الآمنة',
   'purchase_payment': 'فاتورة شراء',
   'used_purchase': 'شراء جهاز مستعمل',
   'service': 'خدمات ومحافظ',
@@ -62,6 +67,7 @@ extension _PosRoutes on AbdulmalikErpServer {
         'costCents': p['cost_cents'],
         'priceCents': p['price_cents'],
         'qty': p['qty'],
+        'qtyMilli': p['qty_milli'] ?? ((p['qty'] as int) * 1000),
         'lowStock': p['low_stock'],
         'trackStock': p['track_stock'] == 1,
         'serialized': p['serialized'] == 1,
@@ -91,7 +97,7 @@ extension _PosRoutes on AbdulmalikErpServer {
     } else if (qp['section'] == 'general') {
       where.add("(category IS NULL OR category NOT LIKE 'الأكسسوارات::%')");
     }
-    if (qp['low'] == '1') where.add('track_stock = 1 AND qty <= low_stock');
+    if (qp['low'] == '1') where.add('track_stock = 1 AND qty_milli <= low_stock * 1000');
     if (qp['inactive'] == '1') where[0] = 'active = 0';
     final limit = (int.tryParse(qp['limit'] ?? '') ?? 100).clamp(1, 500);
     final offset = int.tryParse(qp['offset'] ?? '') ?? 0;
@@ -109,8 +115,8 @@ extension _PosRoutes on AbdulmalikErpServer {
       summaryWhere.add("(category IS NULL OR category NOT LIKE 'الأكسسوارات::%')");
     }
     final totals = db.selectOne(
-      'SELECT COUNT(*) AS c, COALESCE(SUM(CASE WHEN track_stock = 1 AND qty > 0 THEN qty * cost_cents ELSE 0 END), 0) AS value, '
-      'COALESCE(SUM(CASE WHEN track_stock = 1 AND qty <= low_stock THEN 1 ELSE 0 END), 0) AS low '
+      'SELECT COUNT(*) AS c, COALESCE(SUM(CASE WHEN track_stock = 1 AND qty_milli > 0 THEN CAST((qty_milli * cost_cents + 500) / 1000 AS INTEGER) ELSE 0 END), 0) AS value, '
+      'COALESCE(SUM(CASE WHEN track_stock = 1 AND qty_milli <= low_stock * 1000 THEN 1 ELSE 0 END), 0) AS low '
       'FROM products WHERE ${summaryWhere.join(' AND ')}',
     )!;
     return {
@@ -127,6 +133,15 @@ extension _PosRoutes on AbdulmalikErpServer {
     if (code.isEmpty) return {'product': null};
     final p = db.selectOne('SELECT * FROM products WHERE barcode = ? AND active = 1', [code]);
     if (p != null) return {'product': _productJson(p)};
+    final productUnit = db.selectOne(
+      'SELECT pu.* FROM product_units pu JOIN products p ON p.id = pu.product_id '
+      'WHERE pu.barcode = ? AND pu.active = 1 AND p.active = 1',
+      [code],
+    );
+    if (productUnit != null) {
+      final product = db.selectOne('SELECT * FROM products WHERE id = ?', [productUnit['product_id']])!;
+      return {'product': _productJson(product), 'productUnit': _productUnitJson(productUnit)};
+    }
     final unit = db.selectOne("${_StockRoutes._unitSelect} WHERE (x.imei = ? OR x.imei2 = ?) AND x.status = 'in_stock'", [code, code]);
     if (unit == null) return {'product': null};
     return {
@@ -151,6 +166,9 @@ extension _PosRoutes on AbdulmalikErpServer {
     if (v.length > 64) throw ApiError(400, 'الرمز الشريطي طويل جداً');
     final other = db.selectOne('SELECT id, name FROM products WHERE barcode = ?', [v]);
     if (other != null && other['id'] != exceptId) throw ApiError(409, 'الرمز الشريطي مسجل لصنف آخر: ${other['name']}');
+    if (db.selectOne('SELECT id FROM product_units WHERE barcode = ?', [v]) != null) {
+      throw ApiError(409, 'الرمز الشريطي مستخدم لوحدة تعبئة لصنف آخر');
+    }
     return v;
   }
 
@@ -163,7 +181,7 @@ extension _PosRoutes on AbdulmalikErpServer {
         sum += int.parse(body[j]) * (j.isEven ? 1 : 3);
       }
       final code = '$body${(10 - sum % 10) % 10}';
-      if (db.selectOne('SELECT id FROM products WHERE barcode = ?', [code]) == null) return code;
+      if (db.selectOne('SELECT id FROM products WHERE barcode = ?', [code]) == null && db.selectOne('SELECT id FROM product_units WHERE barcode = ?', [code]) == null) return code;
     }
     throw ApiError(500, 'تعذّر إنشاء رمز شريطي جديد');
   }
@@ -175,6 +193,7 @@ extension _PosRoutes on AbdulmalikErpServer {
     final serialized = body['serialized'] == true;
     // الأجهزة بالـ IMEI كميتها بتيجي من الأجهزة نفسها، مش رقم بيتكتب
     final qty = serialized ? 0 : (body['qty'] is int ? body['qty'] as int : 0);
+    if (qty < 0) throw ApiError(400, 'رصيد أول المدة لا يمكن أن يكون سالباً');
     db.transaction(() {
       db.execute(
         'INSERT INTO products(id, name, barcode, category, cost_cents, price_cents, qty, low_stock, track_stock, serialized, warranty_months, notes, image_file_id, created_at, updated_at) '
@@ -190,7 +209,23 @@ extension _PosRoutes on AbdulmalikErpServer {
           _optionalText(body, 'notes'), _optionalText(body, 'imageFileId'), now, now,
         ],
       );
-      if (qty != 0) _moveStock(id, qty, 'initial', userId: u.id, note: 'رصيد أول المدة');
+      if (qty != 0) {
+        _moveStock(id, qty, 'initial', userId: u.id, note: 'رصيد أول المدة');
+        final openingValue = qty * _cents(body['costCents'] ?? 0, 'تكلفة الوحدة');
+        if (openingValue > 0) {
+          _postJournal(
+            sourceType: 'opening_stock',
+            sourceId: id,
+            description: 'رصيد أول المدة للصنف ${body['name']}',
+            lines: [
+              {'accountCode': '1300', 'debitCents': openingValue, 'creditCents': 0, 'description': 'إثبات مخزون أول المدة'},
+              {'accountCode': '3100', 'debitCents': 0, 'creditCents': openingValue, 'description': 'مقابل رصيد أول المدة'},
+            ],
+            userId: u.id,
+          );
+        }
+        _recordOutbox('inventory.opening_stock', id, {'productId': id, 'quantityMilli': qty * 1000, 'costCents': body['costCents'] ?? 0});
+      }
     });
     _audit(u.id, 'product.create', 'product', id, body['name'] as String?);
     _broadcast('products');
@@ -231,51 +266,128 @@ extension _PosRoutes on AbdulmalikErpServer {
     return {'product': _productJson(db.selectOne('SELECT * FROM products WHERE id = ?', [id])!)};
   }
 
-  /// تمر جميع تغييرات الكمية من هنا لضمان تسجيلها في سجل حركة المخزون.
-  int _moveStock(String productId, int change, String reason, {String? refType, String? refId, String? note, String? userId}) {
-    final p = db.selectOne('SELECT qty, track_stock FROM products WHERE id = ?', [productId]);
+  /// All inventory quantity changes pass through this exact milli-unit ledger.
+  int _moveStock(String productId, int change, String reason, {String? refType, String? refId, String? note, String? userId, bool updateWarehouseStock = true}) =>
+      _moveStockMilli(productId, change * 1000, reason, refType: refType, refId: refId, note: note, userId: userId, updateWarehouseStock: updateWarehouseStock);
+
+  int _moveStockMilli(String productId, int changeMilli, String reason,
+      {String? refType, String? refId, String? note, String? userId, bool updateWarehouseStock = true,
+      bool recordLedger = true, String warehouseId = 'default-warehouse', String? batchId}) {
+    final p = db.selectOne('SELECT qty, qty_milli, track_stock, name FROM products WHERE id = ?', [productId]);
     if (p == null) throw ApiError(400, 'الصنف غير موجود');
     if (p['track_stock'] != 1) return p['qty'] as int;
-    final after = (p['qty'] as int) + change;
-    db.execute('UPDATE products SET qty = ?, updated_at = ? WHERE id = ?', [after, nowIso(), productId]);
-    db.execute(
-      'INSERT INTO stock_moves(product_id, qty_change, qty_after, reason, ref_type, ref_id, note, user_id, created_at) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?)',
-      [productId, change, after, reason, refType, refId, note, userId, nowIso()],
-    );
+    final currentMilli = (p['qty_milli'] as int?) ?? ((p['qty'] as int) * 1000);
+    final afterMilli = currentMilli + changeMilli;
+    final after = afterMilli ~/ 1000;
+    // Final stock validation is inside BEGIN IMMEDIATE, so concurrent sales serialize.
+    if (reason == 'sale' && afterMilli < 0 && db.setting('allow_negative_stock') == '0') {
+      throw ApiError(409, 'نفدت كمية "${p['name']}" أثناء تنفيذ البيع. حدّث السلة ثم أعد المحاولة.');
+    }
+    final now = nowIso();
+    db.execute('UPDATE products SET qty = ?, qty_milli = ?, updated_at = ? WHERE id = ?', [after, afterMilli, now, productId]);
+    if (updateWarehouseStock) {
+      db.execute(
+        'INSERT INTO warehouse_stock(warehouse_id, product_id, qty_milli, updated_at) VALUES(?, ?, ?, ?) '
+        'ON CONFLICT(warehouse_id, product_id) DO UPDATE SET qty_milli = warehouse_stock.qty_milli + excluded.qty_milli, updated_at = excluded.updated_at',
+        [warehouseId, productId, changeMilli, now],
+      );
+    }
+    if (recordLedger) {
+      db.execute(
+        'INSERT INTO stock_moves(product_id, qty_change, qty_after, qty_change_milli, qty_after_milli, warehouse_id, batch_id, reason, ref_type, ref_id, note, user_id, created_at) '
+        'VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+        [productId, changeMilli ~/ 1000, after, changeMilli, afterMilli, warehouseId, batchId, reason, refType, refId, note, userId, now],
+      );
+    }
     return after;
   }
 
   Future<Object?> _adjustStock(Request req, AuthUser u) async {
     final id = req.params['id']!;
-    final p = db.selectOne('SELECT * FROM products WHERE id = ?', [id]);
-    if (p == null) throw ApiError(404, 'هذا الصنف غير موجود');
     final body = await _body(req);
-    int change;
-    if (body['setQty'] is int) {
-      change = (body['setQty'] as int) - (p['qty'] as int);
-    } else if (body['qtyChange'] is int) {
-      change = body['qtyChange'] as int;
-    } else {
-      throw ApiError(400, 'يُرجى إدخال الكمية');
-    }
-    if (change == 0) return {'product': _productJson(p)};
-    if (p['serialized'] == 1) throw ApiError(400, 'تُضاف الأجهزة المسجلة بأرقام IMEI وتُحذف بصورة فردية، ولا تُدار من خلال الجرد');
     final reason = const {'purchase', 'count', 'damaged', 'lost', 'return_supplier', 'other'}.contains(body['reason']) ? body['reason'] as String : 'other';
-    // الاستقبال يقدر يضيف بضاعة وصلت بس، والجرد والتالف لصاحب المحل
-    if (!u.isOwner && (reason != 'purchase' || change <= 0)) throw ApiError(403, 'لا يمكن تعديل الجرد إلا من قِبل مالك المحل. يمكنك إضافة كمية واردة');
-    final paid = u.isOwner && body['costCents'] is int && (body['costCents'] as int) > 0 && change > 0 ? body['costCents'] as int : null;
-    db.transaction(() {
-      if (paid != null) {
-        // سعر الشراء الجديد = متوسط القديم والجديد
-        final oldQty = (p['qty'] as int) < 0 ? 0 : p['qty'] as int;
-        final newCost = ((oldQty * (p['cost_cents'] as int) + paid) / (oldQty + change)).round();
-        db.execute('UPDATE products SET cost_cents = ?, updated_at = ? WHERE id = ?', [newCost, nowIso(), id]);
+    if (!u.isOwner && (reason != 'purchase' || (body['qtyChangeMilli'] is int ? (body['qtyChangeMilli'] as int) <= 0 : (body['qtyChange'] is int ? (body['qtyChange'] as int) <= 0 : true)))) {
+      throw ApiError(403, 'لا يمكن تعديل الجرد إلا من قِبل مالك المحل. يمكنك إضافة كمية واردة');
+    }
+    final key = _validatedIdempotencyKey(body);
+    final adjustmentId = _uuid.v4();
+    final result = db.transaction(() {
+      if (key != null) {
+        final replay = _idempotencyReplay('stock_adjust:$id', key, body);
+        if (replay != null) return (replayed: true, response: replay, changeMilli: 0, productName: '', product: replay['product'] as Map<String, Object?>);
       }
-      _moveStock(id, change, reason, userId: u.id, note: _optionalText(body, 'note'));
+      final product = db.selectOne('SELECT * FROM products WHERE id = ?', [id]);
+      if (product == null) throw ApiError(404, 'هذا الصنف غير موجود');
+      if (product['serialized'] == 1) throw ApiError(400, 'تُضاف الأجهزة المسجلة بأرقام IMEI وتُحذف بصورة فردية، ولا تُدار من خلال الجرد');
+      final batchCount = db.selectOne('SELECT COUNT(*) AS n FROM product_batches WHERE product_id = ?', [id])!['n'] as int;
+      if (batchCount > 0) throw ApiError(409, 'هذا الصنف له تشغيلات؛ استخدم تسوية الدفعة حتى لا يختلف رصيد الدفعات عن رصيد المنتج');
+      final currentMilli = (product['qty_milli'] as int?) ?? ((product['qty'] as int) * 1000);
+      int changeMilli;
+      if (body['setQtyMilli'] is int) {
+        changeMilli = (body['setQtyMilli'] as int) - currentMilli;
+      } else if (body['qtyChangeMilli'] is int) {
+        changeMilli = body['qtyChangeMilli'] as int;
+      } else if (body['setQty'] is int) {
+        changeMilli = (body['setQty'] as int) * 1000 - currentMilli;
+      } else if (body['qtyChange'] is int) {
+        changeMilli = (body['qtyChange'] as int) * 1000;
+      } else {
+        throw ApiError(400, 'يُرجى إدخال الكمية');
+      }
+      if (changeMilli == 0) {
+        final response = <String, Object?>{'product': _productJson(product)};
+        if (key != null) _rememberIdempotency('stock_adjust:$id', key, body, response);
+        return (replayed: false, response: response, changeMilli: 0, productName: product['name'] as String, product: _productJson(product));
+      }
+      if (currentMilli + changeMilli < 0 && db.setting('allow_negative_stock') == '0') {
+        throw ApiError(409, 'لا يمكن أن يصبح رصيد المخزون سالباً');
+      }
+      if (!u.isOwner && (reason != 'purchase' || changeMilli <= 0)) {
+        throw ApiError(403, 'لا يمكن تعديل الجرد إلا من قِبل مالك المحل. يمكنك إضافة كمية واردة');
+      }
+      // Manual purchase receipt costCents is the total incoming value, not a unit price.
+      final incomingTotalCost = u.isOwner && body['costCents'] is int && (body['costCents'] as int) > 0 && changeMilli > 0
+          ? body['costCents'] as int
+          : null;
+      if (incomingTotalCost != null) {
+        final newQtyMilli = currentMilli + changeMilli;
+        final oldCost = product['cost_cents'] as int;
+        final weightedAverage = newQtyMilli <= 0
+            ? ((incomingTotalCost * 1000 + changeMilli ~/ 2) ~/ changeMilli)
+            : ((currentMilli * oldCost + incomingTotalCost * 1000 + newQtyMilli ~/ 2) ~/ newQtyMilli);
+        db.execute('UPDATE products SET cost_cents = ?, updated_at = ? WHERE id = ?', [weightedAverage, nowIso(), id]);
+      }
+      final amount = (changeMilli.abs() * (product['cost_cents'] as int) + 500) ~/ 1000;
+      _moveStockMilli(id, changeMilli, reason, refType: 'adjustment', refId: adjustmentId, userId: u.id, note: _optionalText(body, 'note'));
+      if (amount > 0 && reason != 'purchase') {
+        final lines = changeMilli < 0
+            ? [
+                {'accountCode': '6900', 'debitCents': amount, 'creditCents': 0, 'description': 'فاقد/تالف/تسوية مخزون'},
+                {'accountCode': '1300', 'debitCents': 0, 'creditCents': amount, 'description': 'تخفيض قيمة المخزون'},
+              ]
+            : [
+                {'accountCode': '1300', 'debitCents': amount, 'creditCents': 0, 'description': 'زيادة المخزون بالجرد'},
+                {'accountCode': '4200', 'debitCents': 0, 'creditCents': amount, 'description': 'فروقات جرد موجبة'},
+              ];
+        _postJournal(sourceType: 'inventory_adjustment', sourceId: adjustmentId, description: 'تسوية مخزون ${product['name']}', lines: lines, userId: u.id);
+      }
+      _recordOutbox('inventory.adjusted', adjustmentId, {
+        'productId': id,
+        'quantityChangeMilli': changeMilli,
+        'reason': reason,
+        'costCents': amount,
+        'note': _optionalText(body, 'note'),
+      });
+      final updated = db.selectOne('SELECT * FROM products WHERE id = ?', [id])!;
+      final response = <String, Object?>{'product': _productJson(updated)};
+      if (key != null) _rememberIdempotency('stock_adjust:$id', key, body, response);
+      return (replayed: false, response: response, changeMilli: changeMilli, productName: product['name'] as String, product: _productJson(updated));
     });
-    _audit(u.id, 'product.adjust', 'product', id, '${p['name']}: ${change > 0 ? '+' : ''}$change ($reason)');
-    _broadcast('products');
-    return {'product': _productJson(db.selectOne('SELECT * FROM products WHERE id = ?', [id])!)};
+    if (!result.replayed && result.changeMilli != 0) {
+      _audit(u.id, 'product.adjust', 'product', id, '${result.productName}: ${result.changeMilli > 0 ? '+' : ''}${result.changeMilli} milli ($reason)');
+      _broadcast('products');
+    }
+    return result.response;
   }
 
   Object? _productMoves(Request req, AuthUser u) {
@@ -288,6 +400,8 @@ extension _PosRoutes on AbdulmalikErpServer {
           .map((m) => {
                 'change': m['qty_change'],
                 'after': m['qty_after'],
+                'changeMilli': m['qty_change_milli'] ?? ((m['qty_change'] as int) * 1000),
+                'afterMilli': m['qty_after_milli'] ?? ((m['qty_after'] as int) * 1000),
                 'reason': m['reason'],
                 'refType': m['ref_type'],
                 'refId': m['ref_id'],
@@ -402,26 +516,51 @@ extension _PosRoutes on AbdulmalikErpServer {
 
   Future<Object?> _collectFromCustomer(Request req, AuthUser u) async {
     final id = req.params['id']!;
-    final c = db.selectOne('SELECT * FROM customers WHERE id = ?', [id]);
-    if (c == null) throw ApiError(404, 'العميل غير موجود');
     final body = await _body(req);
     final amount = _cents(body['amountCents'], 'المبلغ');
     if (amount <= 0) throw ApiError(400, 'يُرجى إدخال المبلغ');
-    final balance = _customerBalance(id);
-    if (amount > balance) throw ApiError(400, 'المبلغ أكبر من المستحق على العميل (${_money(balance)})');
     final method = PaymentMethod.parse(body['method'] as String?);
+    final key = _validatedIdempotencyKey(body);
     final pid = _uuid.v4();
-    db.transaction(() {
+    var replayed = false;
+    final result = db.transaction(() {
+      if (key != null) {
+        final replay = _idempotencyReplay('customer_payment:$id', key, body);
+        if (replay != null) {
+          replayed = true;
+          return replay;
+        }
+      }
+      final customer = db.selectOne('SELECT * FROM customers WHERE id = ?', [id]);
+      if (customer == null) throw ApiError(404, 'العميل غير موجود');
+      final balance = _customerBalance(id);
+      if (amount > balance) throw ApiError(400, 'المبلغ أكبر من المستحق على العميل (${_money(balance)})');
       db.execute(
         'INSERT INTO customer_payments(id, customer_id, amount_cents, method, note, user_id, created_at) VALUES(?, ?, ?, ?, ?, ?, ?)',
         [pid, id, amount, method.name, _optionalText(body, 'note'), u.id, nowIso()],
       );
-      _cashMove('customer_payment', amount, method, userId: u.id, refType: 'customer', refId: id, note: c['name'] as String);
+      _cashMove('customer_payment', amount, method, userId: u.id, refType: 'customer', refId: id, note: customer['name'] as String);
+      _postJournal(
+        sourceType: 'customer_payment',
+        sourceId: pid,
+        description: 'تحصيل من العميل ${customer['name']}',
+        lines: [
+          {'accountCode': _paymentAccount(method), 'debitCents': amount, 'creditCents': 0, 'description': 'تحصيل نقدي/بنكي'},
+          {'accountCode': '1400', 'debitCents': 0, 'creditCents': amount, 'description': 'تخفيض رصيد العميل'},
+        ],
+        userId: u.id,
+      );
+      _recordOutbox('customer.payment', pid, {'customerId': id, 'amountCents': amount, 'method': method.name});
+      final response = <String, Object?>{'balanceCents': _customerBalance(id)};
+      if (key != null) _rememberIdempotency('customer_payment:$id', key, body, response);
+      return response;
     });
-    _audit(u.id, 'customer.payment', 'customer', id, '${c['name']}: ${_money(amount)}');
-    _broadcast('customers');
-    _broadcast('cash');
-    return {'balanceCents': _customerBalance(id)};
+    if (!replayed) {
+      _audit(u.id, 'customer.payment', 'customer', id, '${_money(amount)}');
+      _broadcast('customers');
+      _broadcast('cash');
+    }
+    return result;
   }
 
   // ================================================================ sales
@@ -429,6 +568,13 @@ extension _PosRoutes on AbdulmalikErpServer {
   Future<Object?> _createSale(Request req, AuthUser u) async {
     await _requireLicense();
     final body = await _body(req);
+    final idempotencyKey = _validatedIdempotencyKey(body);
+    if (idempotencyKey != null) {
+      final replay = _idempotencyReplay('sale_create', idempotencyKey, body);
+      if (replay != null) return _saleDetail(replay['saleId'] as String, number: replay['number'] as int);
+      final legacyKey = db.selectOne('SELECT id FROM sales WHERE idempotency_key = ?', [idempotencyKey]);
+      if (legacyKey != null) throw ApiError(409, 'مفتاح منع التكرار مستخدم في سجل بيع أقدم؛ أرسل مفتاحاً جديداً');
+    }
     final items = body['items'];
     if (items is! List || items.isEmpty) throw ApiError(400, 'الفاتورة فارغة');
     final customerId = body['customerId'] as String?;
@@ -441,27 +587,54 @@ extension _PosRoutes on AbdulmalikErpServer {
     var subtotal = 0;
     for (final it in items) {
       if (it is! Map) continue;
-      final qty = it['qty'] is int ? it['qty'] as int : 0;
-      if (qty <= 0 || qty > 100000) throw ApiError(400, 'الكمية غير صحيحة');
+      final quantityMilli = it['quantityMilli'] is int
+          ? it['quantityMilli'] as int
+          : (it['qty'] is int ? (it['qty'] as int) * 1000 : 0);
+      if (quantityMilli <= 0 || quantityMilli > 100000000000) throw ApiError(400, 'الكمية غير صحيحة');
       final p = db.selectOne('SELECT * FROM products WHERE id = ? AND active = 1', [it['productId']]);
       if (p == null) throw ApiError(400, 'يوجد صنف في الفاتورة غير موجود');
-      // الهواتف المحمولة بتتباع جهاز جهاز بالـ IMEI
-      Map<String, Object?>? unit;
+
+      Map<String, Object?>? serializedUnit;
+      Map<String, Object?>? productUnit;
       if (p['serialized'] == 1) {
-        unit = db.selectOne('SELECT * FROM units WHERE id = ? AND product_id = ?', [it['unitId'], p['id']]);
-        if (unit == null) throw ApiError(400, 'يُرجى تحديد الجهاز (IMEI) المراد بيعه من "${p['name']}"');
-        if (unit['status'] != 'in_stock') throw ApiError(409, 'الجهاز ${unit['imei']} سبق بيعه');
-        if (qty != 1) throw ApiError(400, 'كل جهاز بـ IMEI بيتباع لوحده');
-        if (lines.any((l) => (l['unit'] as Map?)?['id'] == unit!['id'])) throw ApiError(400, 'الجهاز ${unit['imei']} متكرر في الفاتورة');
+        serializedUnit = db.selectOne('SELECT * FROM units WHERE id = ? AND product_id = ?', [it['unitId'], p['id']]);
+        if (serializedUnit == null) throw ApiError(400, 'يُرجى تحديد الجهاز (IMEI) المراد بيعه من "${p['name']}"');
+        if (serializedUnit['status'] != 'in_stock') throw ApiError(409, 'الجهاز ${serializedUnit['imei']} سبق بيعه');
+        if (quantityMilli != 1000 || it['productUnitId'] != null) throw ApiError(400, 'كل جهاز مسجل بالـ IMEI يباع كوحدة واحدة');
+        if (lines.any((line) => (line['serializedUnit'] as Map?)?['id'] == serializedUnit!['id'])) {
+          throw ApiError(400, 'الجهاز ${serializedUnit['imei']} متكرر في الفاتورة');
+        }
+      } else if (it['productUnitId'] != null) {
+        productUnit = db.selectOne(
+          "SELECT * FROM product_units WHERE id = ? AND product_id = ? AND active = 1",
+          [it['productUnitId'], p['id']],
+        );
+        if (productUnit == null) throw ApiError(400, 'وحدة البيع غير موجودة أو موقوفة');
       }
-      final listPrice = (unit?['price_cents'] as int?) ?? p['price_cents'] as int;
+
+      final factorMilli = productUnit == null ? 1000 : productUnit['factor_milli'] as int;
+      final baseQtyMilli = _toBaseQuantityMilli(quantityMilli, factorMilli);
+      if (serializedUnit == null && p['track_stock'] == 1 &&
+          (p['qty_milli'] as int) < baseQtyMilli &&
+          db.setting('allow_negative_stock') == '0') {
+        throw ApiError(400, 'الكمية المتاحة من "${p['name']}" أقل من الكمية المطلوبة');
+      }
+
+      final listPrice = serializedUnit?['price_cents'] as int? ??
+          productUnit?['price_cents'] as int? ??
+          p['price_cents'] as int;
       final price = it['unitPriceCents'] == null ? listPrice : _cents(it['unitPriceCents'], 'السعر');
       if (price < listPrice && !canDiscount) throw ApiError(403, 'لا يُسمح لك بالبيع بسعر أقل من السعر المحدد');
-      if (unit == null && p['track_stock'] == 1 && (p['qty'] as int) < qty && db.setting('allow_negative_stock') == '0') {
-        throw ApiError(400, 'الكمية المتاحة من "${p['name']}" هي ${p['qty']} بس');
-      }
-      lines.add({'product': p, 'qty': qty, 'price': price, 'unit': unit});
-      subtotal += price * qty;
+      lines.add({
+        'product': p,
+        'qty': quantityMilli ~/ 1000,
+        'qtyMilli': quantityMilli,
+        'baseQtyMilli': baseQtyMilli,
+        'price': price,
+        'serializedUnit': serializedUnit,
+        'productUnit': productUnit,
+      });
+      subtotal += (price * quantityMilli + 500) ~/ 1000;
     }
     final discount = body['discountCents'] == null ? 0 : _cents(body['discountCents'], 'الخصم');
     if (discount > 0 && !canDiscount) throw ApiError(403, 'لا يُسمح لك بإجراء خصم');
@@ -480,32 +653,112 @@ extension _PosRoutes on AbdulmalikErpServer {
 
     final id = _uuid.v4();
     final now = nowIso();
+    String? reusedSaleId;
     final number = db.transaction(() {
+      if (idempotencyKey != null) {
+        final replay = _idempotencyReplay('sale_create', idempotencyKey, body);
+        if (replay != null) {
+          reusedSaleId = replay['saleId'] as String;
+          return replay['number'] as int;
+        }
+        final legacyKey = db.selectOne('SELECT id FROM sales WHERE idempotency_key = ?', [idempotencyKey]);
+        if (legacyKey != null) throw ApiError(409, 'مفتاح منع التكرار مستخدم في سجل بيع أقدم؛ أرسل مفتاحاً جديداً');
+      }
       final number = db.selectOne('SELECT COALESCE(MAX(number), 0) + 1 AS n FROM sales')!['n'] as int;
       final session = _openSessionId(u.id);
       db.execute(
-        'INSERT INTO sales(id, number, customer_id, session_id, subtotal_cents, discount_cents, total_cents, paid_cents, note, user_id, created_at) '
-        'VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-        [id, number, customerId, session, subtotal, discount, total, paid, _optionalText(body, 'note'), u.id, now],
+        'INSERT INTO sales(id, number, customer_id, session_id, subtotal_cents, discount_cents, total_cents, paid_cents, note, user_id, created_at, idempotency_key) '
+        'VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+        [id, number, customerId, session, subtotal, discount, total, paid, _optionalText(body, 'note'), u.id, now, idempotencyKey],
       );
       for (final l in lines) {
         final p = l['product'] as Map<String, Object?>;
-        final unit = l['unit'] as Map<String, Object?>?;
+        final serializedUnit = l['serializedUnit'] as Map<String, Object?>?;
+        final productUnit = l['productUnit'] as Map<String, Object?>?;
+        final quantityMilli = l['qtyMilli'] as int;
+        final baseQtyMilli = l['baseQtyMilli'] as int;
+        final batchAllocations = serializedUnit == null ? _consumeProductBatches(p['id'] as String, baseQtyMilli) : const <Map<String, Object?>>[];
         db.execute(
-          'INSERT INTO sale_items(id, sale_id, product_id, name, qty, unit_price_cents, cost_cents, unit_id) VALUES(?, ?, ?, ?, ?, ?, ?, ?)',
-          [_uuid.v4(), id, p['id'], p['name'], l['qty'], l['price'], unit?['cost_cents'] ?? p['cost_cents'], unit?['id']],
+          'INSERT INTO sale_items(id, sale_id, product_id, name, qty, qty_milli, base_qty_milli, batch_allocations, unit_price_cents, cost_cents, unit_id, product_unit_id) '
+          'VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+          [
+            _uuid.v4(), id, p['id'], p['name'], quantityMilli ~/ 1000, quantityMilli, baseQtyMilli,
+            jsonEncode(batchAllocations), l['price'], serializedUnit?['cost_cents'] ?? p['cost_cents'],
+            serializedUnit?['id'], productUnit?['id'],
+          ],
         );
-        if (unit != null) {
-          db.execute("UPDATE units SET status = 'sold', sale_id = ?, sold_at = ?, updated_at = ? WHERE id = ?", [id, now, now, unit['id']]);
+        if (serializedUnit != null) {
+          db.execute("UPDATE units SET status = 'sold', sale_id = ?, sold_at = ?, updated_at = ? WHERE id = ?", [id, now, now, serializedUnit['id']]);
         }
-        _moveStock(p['id'] as String, -(l['qty'] as int), 'sale', refType: 'sale', refId: id, userId: u.id, note: unit == null ? null : 'IMEI ${unit['imei']}');
+        _moveStockMilli(
+          p['id'] as String,
+          -baseQtyMilli,
+          'sale',
+          refType: 'sale',
+          refId: id,
+          userId: u.id,
+          note: serializedUnit == null ? null : 'IMEI ${serializedUnit['imei']}',
+          updateWarehouseStock: batchAllocations.isEmpty,
+          recordLedger: batchAllocations.isEmpty,
+        );
+        if (batchAllocations.isNotEmpty) {
+          var runningGlobal = (db.selectOne('SELECT qty_milli FROM products WHERE id = ?', [p['id']])!['qty_milli'] as int) + baseQtyMilli;
+          for (final allocation in batchAllocations) {
+            final allocated = allocation['quantityMilli'] as int;
+            runningGlobal -= allocated;
+            db.execute(
+              'INSERT INTO stock_moves(product_id, qty_change, qty_after, qty_change_milli, qty_after_milli, warehouse_id, batch_id, reason, ref_type, ref_id, note, user_id, created_at) '
+              'VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+              [p['id'], -(allocated ~/ 1000), runningGlobal ~/ 1000, -allocated, runningGlobal, allocation['warehouseId'], allocation['batchId'], 'sale', 'sale', id, 'صرف FEFO', u.id, now],
+            );
+          }
+        }
       }
-      if (lines.any((l) => l['unit'] != null)) _broadcast('units');
+      if (lines.any((l) => l['serializedUnit'] != null)) _broadcast('units');
       for (final (method, amount) in payments) {
         _cashMove('sale', amount, method, userId: u.id, refType: 'sale', refId: id, note: 'فاتورة #$number');
       }
+      final costOfGoods = lines.fold<int>(0, (sum, line) {
+        final p = line['product'] as Map<String, Object?>;
+        final unit = line['serializedUnit'] as Map<String, Object?>?;
+        final cost = (unit?['cost_cents'] as int?) ?? (p['cost_cents'] as int);
+        return sum + (cost * (line['baseQtyMilli'] as int) + 500) ~/ 1000;
+      });
+      final journalLines = <Map<String, Object?>>[
+        for (final payment in payments) {'accountCode': _paymentAccount(payment.$1), 'debitCents': payment.$2, 'creditCents': 0, 'description': 'المقبوض من فاتورة البيع'},
+        if (total > paid) {'accountCode': '1400', 'debitCents': total - paid, 'creditCents': 0, 'description': 'ذمم العميل'},
+        if (total > 0) {'accountCode': '4100', 'debitCents': 0, 'creditCents': total, 'description': 'إيراد المبيعات'},
+        if (costOfGoods > 0) {'accountCode': '5100', 'debitCents': costOfGoods, 'creditCents': 0, 'description': 'تكلفة البضاعة المباعة'},
+        if (costOfGoods > 0) {'accountCode': '1300', 'debitCents': 0, 'creditCents': costOfGoods, 'description': 'تخفيض المخزون'},
+      ];
+      if (journalLines.isNotEmpty) {
+        _postJournal(sourceType: 'sale', sourceId: id, description: 'بيع رقم $number', lines: journalLines, userId: u.id);
+      }
+      if (idempotencyKey != null) {
+        _rememberIdempotency('sale_create', idempotencyKey, body, {'saleId': id, 'number': number});
+      }
+      _recordOutbox('sale.created', id, {
+        'id': id,
+        'number': number,
+        'customerId': customerId,
+        'subtotalCents': subtotal,
+        'discountCents': discount,
+        'totalCents': total,
+        'paidCents': paid,
+        'items': [
+          for (final line in lines) {
+            'productId': (line['product'] as Map<String, Object?>)['id'],
+            'quantityMilli': line['qtyMilli'],
+            'baseQuantityMilli': line['baseQtyMilli'],
+            'productUnitId': (line['productUnit'] as Map<String, Object?>?)?['id'],
+            'unitPriceCents': line['price'],
+          },
+        ],
+        'payments': [for (final payment in payments) {'method': payment.$1.name, 'amountCents': payment.$2}],
+      });
       return number;
     });
+    if (reusedSaleId != null) return _saleDetail(reusedSaleId!, number: number);
     _audit(u.id, 'sale.create', 'sale', id, '#$number ${_money(total)}${paid < total ? ' (آجل ${_money(total - paid)})' : ''}');
     _broadcast('products');
     _broadcast('sales');
@@ -581,8 +834,13 @@ extension _PosRoutes on AbdulmalikErpServer {
                 'productId': i['product_id'],
                 'name': i['name'],
                 'qty': i['qty'],
-                'unitPriceCents': i['unit_price_cents'],
+                'qtyMilli': i['qty_milli'],
+                'baseQtyMilli': i['base_qty_milli'],
                 'returnedQty': i['returned_qty'],
+                'returnedQtyMilli': i['returned_qty_milli'],
+                'returnedBaseQtyMilli': i['returned_base_qty_milli'],
+                'productUnitId': i['product_unit_id'],
+                'unitPriceCents': i['unit_price_cents'],
                 'unitId': i['unit_id'],
                 'imei': i['imei'],
                 'condition': i['condition'],
@@ -598,56 +856,234 @@ extension _PosRoutes on AbdulmalikErpServer {
 
   Future<Object?> _returnSale(Request req, AuthUser u) async {
     final id = req.params['id']!;
-    final s = db.selectOne('SELECT * FROM sales WHERE id = ?', [id]);
-    if (s == null) throw ApiError(404, 'الفاتورة غير موجودة');
     final body = await _body(req);
     final wanted = body['items'];
     if (wanted is! List || wanted.isEmpty) throw ApiError(400, 'يُرجى تحديد الأصناف المراد إرجاعها');
-    final method = PaymentMethod.parse(body['method'] as String?);
 
-    var value = 0;
-    final plan = <(Map<String, Object?>, int)>[];
-    for (final w in wanted) {
-      if (w is! Map) continue;
-      final item = db.selectOne('SELECT * FROM sale_items WHERE id = ? AND sale_id = ?', [w['saleItemId'], id]);
-      if (item == null) throw ApiError(400, 'الصنف غير مدرج في هذه الفاتورة');
-      final qty = w['qty'] is int ? w['qty'] as int : 0;
-      final left = (item['qty'] as int) - (item['returned_qty'] as int);
-      if (qty <= 0) continue;
-      if (qty > left) throw ApiError(400, 'لا يمكن إرجاع كمية تتجاوز $left من "${item['name']}"');
-      plan.add((item, qty));
-      value += qty * (item['unit_price_cents'] as int);
+    final rawKey = body['idempotencyKey'];
+    if (rawKey != null && rawKey is! String) throw ApiError(400, 'مفتاح منع التكرار غير صحيح');
+    final idempotencyKey = rawKey is String ? rawKey.trim() : null;
+    if (idempotencyKey != null && (idempotencyKey.length < 8 || idempotencyKey.length > 128)) {
+      throw ApiError(400, 'مفتاح منع التكرار غير صحيح');
     }
-    if (plan.isEmpty) throw ApiError(400, 'يُرجى تحديد الأصناف المراد إرجاعها');
-    // الخصم بيتوزع على الأصناف بالنسبة، فالمرتجع بيتحسب بعد الخصم
-    final subtotal = s['subtotal_cents'] as int;
-    if ((s['discount_cents'] as int) > 0 && subtotal > 0) value = (value * (s['total_cents'] as int) / subtotal).round();
+    final method = PaymentMethod.parse(body['method'] as String?);
+    final idempotencyBody = <String, dynamic>{...body, '_saleId': id};
 
-    // المرتجع بيقلل الآجل الأول، والباقي بيرجع للعميل فلوس
-    final due = (s['total_cents'] as int) - (s['returned_cents'] as int) - (s['paid_cents'] as int);
-    final cashBack = (value - (due > 0 ? due : 0)).clamp(0, value);
+    // All reads that determine returnable quantities now occur inside BEGIN IMMEDIATE.
+    // This serializes concurrent returns and prevents two requests from returning
+    // the same remaining quantity.
+    final result = db.transaction(() {
+      if (idempotencyKey != null) {
+        final replay = _idempotencyReplay('sale_return', idempotencyKey, idempotencyBody);
+        if (replay != null) {
+          return <String, Object?>{...replay, 'replayed': true};
+        }
+      }
+      final sale = db.selectOne('SELECT * FROM sales WHERE id = ?', [id]);
+      if (sale == null) throw ApiError(404, 'الفاتورة غير موجودة');
 
-    db.transaction(() {
-      for (final (item, qty) in plan) {
-        db.execute('UPDATE sale_items SET returned_qty = returned_qty + ? WHERE id = ?', [qty, item['id']]);
+      if (idempotencyKey != null) {
+        final legacyKey = db.selectOne('SELECT id FROM sale_returns WHERE idempotency_key = ?', [idempotencyKey]);
+        if (legacyKey != null) {
+          throw ApiError(409, 'مفتاح منع التكرار مستخدم في سجل أقدم لا يحتوي بصمة الطلب؛ أرسل مفتاحاً جديداً');
+        }
+      }
+
+      var value = 0;
+      final plan = <({Map<String, Object?> item, int qtyMilli, int baseQtyMilli})>[];
+      final seenItems = <String>{};
+      for (final raw in wanted) {
+        if (raw is! Map || raw['saleItemId'] is! String) {
+          throw ApiError(400, 'بيانات بند المرتجع غير صحيحة');
+        }
+        final saleItemId = raw['saleItemId'] as String;
+        if (!seenItems.add(saleItemId)) {
+          throw ApiError(400, 'لا تكرر الصنف نفسه في مستند المرتجع');
+        }
+        final item = db.selectOne(
+          'SELECT * FROM sale_items WHERE id = ? AND sale_id = ?',
+          [saleItemId, id],
+        );
+        if (item == null) throw ApiError(400, 'الصنف غير مدرج في هذه الفاتورة');
+
+        final qtyMilli = raw['quantityMilli'] is int
+            ? raw['quantityMilli'] as int
+            : (raw['qty'] is int ? (raw['qty'] as int) * 1000 : 0);
+        final soldQtyMilli = (item['qty_milli'] as int?) ?? ((item['qty'] as int) * 1000);
+        final returnedQtyMilli = (item['returned_qty_milli'] as int?) ?? ((item['returned_qty'] as int) * 1000);
+        final leftMilli = soldQtyMilli - returnedQtyMilli;
+        if (qtyMilli <= 0) throw ApiError(400, 'كمية المرتجع يجب أن تكون أكبر من صفر');
+        if (qtyMilli > leftMilli) {
+          throw ApiError(400, 'لا يمكن إرجاع كمية تتجاوز الكمية المباعة المتبقية من "${item['name']}"');
+        }
+
+        final soldBaseQtyMilli = (item['base_qty_milli'] as int?) ?? soldQtyMilli;
+        final convertedBase = qtyMilli * soldBaseQtyMilli;
+        if (convertedBase % soldQtyMilli != 0) {
+          throw ApiError(400, 'كمية المرتجع لا تتوافق مع دقة وحدة البيع');
+        }
+        final baseQtyMilli = convertedBase ~/ soldQtyMilli;
+        plan.add((item: item, qtyMilli: qtyMilli, baseQtyMilli: baseQtyMilli));
+        value += (qtyMilli * (item['unit_price_cents'] as int) + 500) ~/ 1000;
+      }
+      if (plan.isEmpty) throw ApiError(400, 'يُرجى تحديد الأصناف المراد إرجاعها');
+
+      // الخصم بيتوزع على الأصناف بالنسبة، فالمرتجع بيتحسب بعد الخصم.
+      final subtotal = sale['subtotal_cents'] as int;
+      if ((sale['discount_cents'] as int) > 0 && subtotal > 0) {
+        value = (value * (sale['total_cents'] as int) + subtotal ~/ 2) ~/ subtotal;
+      }
+
+      // المرتجع بيقلل الآجل الأول، والباقي بيرجع للعميل فلوس.
+      final due = (sale['total_cents'] as int) -
+          (sale['returned_cents'] as int) -
+          (sale['paid_cents'] as int);
+      final cashBack = (value - (due > 0 ? due : 0)).clamp(0, value);
+      final returnId = _uuid.v4();
+      final returnedCost = plan.fold<int>(
+        0,
+        (sum, entry) => sum + ((entry.item['cost_cents'] as int) * entry.baseQtyMilli + 500) ~/ 1000,
+      );
+      final returnNo = db.selectOne(
+        'SELECT COALESCE(MAX(return_no), 0) + 1 AS n FROM sale_returns',
+      )!['n'] as int;
+      final now = nowIso();
+
+      db.execute(
+        'INSERT INTO sale_returns(id, return_no, sale_id, total_cents, cash_back_cents, payment_method, idempotency_key, note, user_id, created_at) '
+        'VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+        [returnId, returnNo, id, value, cashBack, method.name, idempotencyKey, _optionalText(body, 'note'), u.id, now],
+      );
+
+      for (final entry in plan) {
+        final item = entry.item;
+        final qtyMilli = entry.qtyMilli;
+        final baseQtyMilli = entry.baseQtyMilli;
+        final originalBatchAllocations = item['batch_allocations'] as String? ?? '[]';
+        final hasBatchAllocations = (jsonDecode(originalBatchAllocations) as List).isNotEmpty;
+        final returnedBatchAllocations = _restoreProductBatches(item, baseQtyMilli);
+
+        db.execute(
+          'UPDATE sale_items SET returned_qty = (returned_qty_milli + ?) / 1000, '
+          'returned_qty_milli = returned_qty_milli + ?, returned_base_qty_milli = returned_base_qty_milli + ?, '
+          'returned_batch_allocations = ? WHERE id = ?',
+          [qtyMilli, qtyMilli, baseQtyMilli, returnedBatchAllocations, item['id']],
+        );
+        db.execute(
+          'INSERT INTO sale_return_items(id, sale_return_id, sale_item_id, product_id, quantity_milli, base_quantity_milli, unit_price_cents, cost_cents, returned_batch_allocations) '
+          'VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?)',
+          [_uuid.v4(), returnId, item['id'], item['product_id'], qtyMilli, baseQtyMilli,
+            item['unit_price_cents'], item['cost_cents'], returnedBatchAllocations],
+        );
+
         if (item['product_id'] != null) {
-          _moveStock(item['product_id'] as String, qty, 'return', refType: 'sale', refId: id, userId: u.id);
+          _moveStockMilli(
+            item['product_id'] as String,
+            baseQtyMilli,
+            'return',
+            refType: 'sale',
+            refId: id,
+            userId: u.id,
+            updateWarehouseStock: !hasBatchAllocations,
+            recordLedger: !hasBatchAllocations,
+          );
+          if (hasBatchAllocations) {
+            final allocations = (jsonDecode(returnedBatchAllocations) as List).whereType<Map>().toList();
+            var runningGlobal = (db.selectOne(
+              'SELECT qty_milli FROM products WHERE id = ?',
+              [item['product_id']],
+            )!['qty_milli'] as int) - baseQtyMilli;
+            for (final allocation in allocations) {
+              final allocated = allocation['quantityMilli'] as int;
+              runningGlobal += allocated;
+              db.execute(
+                'INSERT INTO stock_moves(product_id, qty_change, qty_after, qty_change_milli, qty_after_milli, warehouse_id, batch_id, reason, ref_type, ref_id, note, user_id, created_at) '
+                'VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+                [item['product_id'], allocated ~/ 1000, runningGlobal ~/ 1000, allocated, runningGlobal,
+                  allocation['warehouseId'], allocation['batchId'], 'return', 'sale', id,
+                  'إرجاع إلى الدفعة الأصلية', u.id, nowIso()],
+              );
+            }
+          }
         }
         if (item['unit_id'] != null) {
-          db.execute("UPDATE units SET status = 'in_stock', sale_id = NULL, sold_at = NULL, updated_at = ? WHERE id = ?", [nowIso(), item['unit_id']]);
+          db.execute(
+            "UPDATE units SET status = 'in_stock', sale_id = NULL, sold_at = NULL, updated_at = ? WHERE id = ?",
+            [nowIso(), item['unit_id']],
+          );
           _broadcast('units');
         }
       }
-      db.execute('UPDATE sales SET returned_cents = returned_cents + ?, paid_cents = paid_cents - ? WHERE id = ?', [value, cashBack, id]);
+
+      db.execute(
+        'UPDATE sales SET returned_cents = returned_cents + ?, paid_cents = paid_cents - ? WHERE id = ?',
+        [value, cashBack, id],
+      );
       if (cashBack > 0) {
-        _cashMove('sale_refund', -cashBack, method, userId: u.id, refType: 'sale', refId: id, note: 'مرتجع فاتورة #${s['number']}');
+        _cashMove(
+          'sale_refund',
+          -cashBack,
+          method,
+          userId: u.id,
+          refType: 'sale',
+          refId: id,
+          note: 'مرتجع فاتورة #${sale['number']}',
+        );
       }
+
+      final journalLines = <Map<String, Object?>>[
+        if (value > 0) {'accountCode': '4300', 'debitCents': value, 'creditCents': 0, 'description': 'مردودات المبيعات'},
+        if (cashBack > 0) {'accountCode': _paymentAccount(method), 'debitCents': 0, 'creditCents': cashBack, 'description': 'المبلغ المعاد للعميل'},
+        if (value > cashBack) {'accountCode': '1400', 'debitCents': 0, 'creditCents': value - cashBack, 'description': 'تخفيض ذمم العميل'},
+        if (returnedCost > 0) {'accountCode': '1300', 'debitCents': returnedCost, 'creditCents': 0, 'description': 'إعادة البضاعة للمخزون'},
+        if (returnedCost > 0) {'accountCode': '5100', 'debitCents': 0, 'creditCents': returnedCost, 'description': 'عكس تكلفة البضاعة المباعة'},
+      ];
+      if (journalLines.isNotEmpty) {
+        _postJournal(
+          sourceType: 'sale_return',
+          sourceId: returnId,
+          description: 'مرتجع فاتورة #${sale['number']}',
+          lines: journalLines,
+          userId: u.id,
+        );
+      }
+      _recordOutbox('sale.returned', returnId, {
+        'saleId': id,
+        'returnNumber': returnNo,
+        'returnValueCents': value,
+        'cashBackCents': cashBack,
+        'method': method.name,
+        'items': [
+          for (final entry in plan)
+            {'saleItemId': entry.item['id'], 'quantityMilli': entry.qtyMilli, 'baseQuantityMilli': entry.baseQtyMilli},
+        ],
+      });
+
+      final response = <String, Object?>{
+        'returnId': returnId,
+        'returnNumber': returnNo,
+        'refundCents': cashBack,
+        'returnValueCents': value,
+        'replayed': false,
+      };
+      if (idempotencyKey != null) _rememberIdempotency('sale_return', idempotencyKey, idempotencyBody, response);
+      return response;
     });
-    _audit(u.id, 'sale.return', 'sale', id, '#${s['number']} ${_money(value)}');
-    _broadcast('products');
-    _broadcast('sales');
-    _broadcast('cash');
-    return {..._saleDetail(id), 'refundCents': cashBack, 'returnValueCents': value};
+
+    if (result['replayed'] != true) {
+      _audit(u.id, 'sale.return', 'sale', id, '#${result['returnNumber']} ${_money(result['returnValueCents'] as int)}');
+      _broadcast('products');
+      _broadcast('sales');
+      _broadcast('cash');
+    }
+    return {
+      ..._saleDetail(id),
+      'refundCents': result['refundCents'],
+      'returnValueCents': result['returnValueCents'],
+      'returnId': result['returnId'],
+      'returnNumber': result['returnNumber'],
+      'idempotentReplay': result['replayed'],
+    };
   }
 
   // ================================================================ cash drawer
@@ -665,13 +1101,15 @@ extension _PosRoutes on AbdulmalikErpServer {
     return id;
   }
 
-  void _cashMove(String type, int amount, PaymentMethod method,
+  String _cashMove(String type, int amount, PaymentMethod method,
       {String? userId, String? refType, String? refId, String? category, String? note}) {
+    final id = _uuid.v4();
     db.execute(
       'INSERT INTO cash_moves(id, session_id, type, amount_cents, method, category, ref_type, ref_id, note, user_id, created_at) '
       'VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-      [_uuid.v4(), _openSessionId(userId), type, amount, method.name, category, refType, refId, note, userId, nowIso()],
+      [id, _openSessionId(userId), type, amount, method.name, category, refType, refId, note, userId, nowIso()],
     );
+    return id;
   }
 
   Map<String, Object?> _sessionSummary(String sessionId, {bool withMoves = false}) {
@@ -731,21 +1169,99 @@ extension _PosRoutes on AbdulmalikErpServer {
   Future<Object?> _addCashMove(Request req, AuthUser u) async {
     final body = await _body(req);
     final type = body['type'];
-    if (!const {'expense', 'deposit', 'withdraw'}.contains(type)) throw ApiError(400, 'نوع الحركة غير صحيح');
+    if (!const {'expense', 'deposit', 'withdraw', 'cash_from_safe'}.contains(type)) throw ApiError(400, 'نوع الحركة غير صحيح');
     final amount = _cents(body['amountCents'], 'المبلغ');
     if (amount <= 0) throw ApiError(400, 'يُرجى إدخال المبلغ');
-    if (type == 'withdraw' && !u.isOwner) throw ApiError(403, 'السحب من الخزنة لصاحب المحل بس');
+    if ((type == 'withdraw' || type == 'cash_from_safe') && !u.isOwner) throw ApiError(403, 'هذه الحركة لصاحب المحل فقط');
     final note = _optionalText(body, 'note');
-    if (type == 'expense' && note == null && _optionalText(body, 'category') == null) throw ApiError(400, 'يُرجى تحديد بند المصروف');
-    final id = db.transaction(() {
-      _cashMove(type as String, type == 'deposit' ? amount : -amount, PaymentMethod.parse(body['method'] as String?),
-          userId: u.id, category: _optionalText(body, 'category'), note: note);
-      return _openSessionId(u.id);
+    final category = _optionalText(body, 'category');
+    if (type == 'expense' && note == null && category == null) throw ApiError(400, 'يُرجى تحديد بند المصروف');
+    final method = PaymentMethod.parse(body['method'] as String?);
+    if (type == 'cash_from_safe' && method != PaymentMethod.cash) {
+      throw ApiError(400, 'التحويل من الخزنة الآمنة إلى الدرج يجب أن يكون نقدياً');
+    }
+    final key = _validatedIdempotencyKey(body);
+    var replayed = false;
+    final response = db.transaction(() {
+      if (key != null) {
+        final replay = _idempotencyReplay('cash_move', key, body);
+        if (replay != null) { replayed = true; return replay; }
+      }
+      if (type == 'cash_from_safe') {
+        final safeBalance = db.selectOne(
+          'SELECT COALESCE(SUM(l.debit_cents - l.credit_cents), 0) AS balance FROM journal_lines l JOIN accounts a ON a.id = l.account_id JOIN journal_entries e ON e.id = l.entry_id WHERE a.code = \'1110\' AND e.status = \'posted\'',
+        )!['balance'] as int;
+        if (amount > safeBalance) throw ApiError(409, 'المبلغ المطلوب أكبر من النقدية المتاحة في الخزنة الآمنة');
+      }
+      final cashMoveId = _cashMove(type as String,
+          (type == 'deposit' || type == 'cash_from_safe') ? amount : -amount,
+          method, userId: u.id, category: category, note: note);
+      if (type == 'expense') {
+        final expenseAccount = switch (category) {
+          'إيجار' => '6100',
+          'رواتب' => '6200',
+          'كهرباء' => '6300',
+          'مواصلات' => '6400',
+          'تصليحات للمحل' => '6500',
+          _ => '6900',
+        };
+        _postJournal(
+          sourceType: 'cash_expense',
+          sourceId: cashMoveId,
+          description: 'مصروف: ${category ?? note ?? ''}',
+          lines: [
+            {'accountCode': expenseAccount, 'debitCents': amount, 'creditCents': 0, 'description': category},
+            {'accountCode': _paymentAccount(method), 'debitCents': 0, 'creditCents': amount, 'description': 'صرف من الصندوق/البنك'},
+          ],
+          userId: u.id,
+        );
+      } else if (type == 'deposit') {
+        _postJournal(
+          sourceType: 'cash_deposit',
+          sourceId: cashMoveId,
+          description: 'إيداع مالك إلى الخزنة/البنك',
+          lines: [
+            {'accountCode': _paymentAccount(method), 'debitCents': amount, 'creditCents': 0, 'description': 'زيادة النقدية'},
+            {'accountCode': '3100', 'debitCents': 0, 'creditCents': amount, 'description': 'رأس مال مودع'},
+          ],
+          userId: u.id,
+        );
+      } else if (type == 'cash_from_safe') {
+        _postJournal(
+          sourceType: 'cash_from_safe',
+          sourceId: cashMoveId,
+          description: 'سحب نقدية من الخزنة الآمنة إلى الدرج',
+          lines: [
+            {'accountCode': '1100', 'debitCents': amount, 'creditCents': 0, 'description': 'زيادة نقدية الدرج'},
+            {'accountCode': '1110', 'debitCents': 0, 'creditCents': amount, 'description': 'تخفيض النقدية المحفوظة'},
+          ],
+          userId: u.id,
+        );
+      } else {
+        _postJournal(
+          sourceType: 'cash_withdrawal',
+          sourceId: cashMoveId,
+          description: 'مسحوبات المالك من الخزنة/البنك',
+          lines: [
+            {'accountCode': '3400', 'debitCents': amount, 'creditCents': 0, 'description': 'مسحوبات المالك'},
+            {'accountCode': _paymentAccount(method), 'debitCents': 0, 'creditCents': amount, 'description': 'تخفيض النقدية'},
+          ],
+          userId: u.id,
+        );
+      }
+      _recordOutbox('cash.$type', cashMoveId, {
+        'amountCents': amount, 'method': method.name, 'category': category, 'note': note,
+      });
+      final sessionId = _openSessionId(u.id);
+      final result = <String, Object?>{'session': _sessionSummary(sessionId)};
+      if (key != null) _rememberIdempotency('cash_move', key, body, result);
+      return result;
     });
-    _audit(u.id, 'cash.$type', 'cash', null, '${_money(amount)} ${note ?? body['category'] ?? ''}');
-    _broadcast('cash');
-    // الشاشة بتعيد تحميل الدرج لوحدها، فمش لازم نبعت الحركات كلها هنا
-    return {'session': _sessionSummary(id)};
+    if (!replayed) {
+      _audit(u.id, 'cash.$type', 'cash', null, '${_money(amount)} ${note ?? body['category'] ?? ''}');
+      _broadcast('cash');
+    }
+    return response;
   }
 
   Future<Object?> _closeCash(Request req, AuthUser u) async {
@@ -753,17 +1269,84 @@ extension _PosRoutes on AbdulmalikErpServer {
     final counted = _cents(body['countedCashCents'], 'النقدية الموجودة في الصندوق');
     final kept = body['keptCashCents'] == null ? counted : _cents(body['keptCashCents'], 'المبلغ المتبقي في الصندوق');
     if (kept > counted) throw ApiError(400, 'المبلغ المتبقي في الصندوق يتجاوز المبلغ الذي جرى إحصاؤه');
-    final id = db.transaction(() => _openSessionId(u.id));
-    final summary = _sessionSummary(id);
-    final expected = summary['expectedCashCents'] as int;
-    db.execute(
-      'UPDATE register_sessions SET closed_by = ?, closed_at = ?, expected_cash_cents = ?, counted_cash_cents = ?, kept_cash_cents = ?, note = ? WHERE id = ?',
-      [u.id, nowIso(), expected, counted, kept, _optionalText(body, 'note'), id],
-    );
-    final diff = counted - expected;
-    _audit(u.id, 'cash.close', 'cash', id, 'متوقع ${_money(expected)} • اتعد ${_money(counted)}${diff != 0 ? ' • فرق ${_money(diff)}' : ''}');
-    _broadcast('cash');
-    return {'closed': _sessionSummary(id)};
+    final key = _validatedIdempotencyKey(body);
+    var replayed = false;
+    final result = db.transaction(() {
+      if (key != null) {
+        final replay = _idempotencyReplay('cash_close', key, body);
+        if (replay != null) { replayed = true; return replay; }
+      }
+      final open = db.selectOne(
+        'SELECT id FROM register_sessions WHERE closed_at IS NULL ORDER BY opened_at DESC LIMIT 1',
+      );
+      if (open == null) throw ApiError(409, 'لا توجد وردية مفتوحة لإغلاقها');
+      final id = open['id'] as String;
+      final summary = _sessionSummary(id);
+      final expected = summary['expectedCashCents'] as int;
+      final difference = counted - expected;
+      if (difference > 0) {
+        final moveId = _cashMove('cash_overage', difference, PaymentMethod.cash,
+            userId: u.id, refType: 'register_session', refId: id, note: 'زيادة جرد الخزنة');
+        _postJournal(
+          sourceType: 'cash_overage',
+          sourceId: moveId,
+          description: 'زيادة فعلية في جرد الخزنة',
+          lines: [
+            {'accountCode': '1100', 'debitCents': difference, 'creditCents': 0, 'description': 'زيادة النقدية الفعلية'},
+            {'accountCode': '4200', 'debitCents': 0, 'creditCents': difference, 'description': 'فروقات خزنة دائنة'},
+          ],
+          userId: u.id,
+        );
+        _recordOutbox('cash.overage', moveId, {'sessionId': id, 'amountCents': difference});
+      } else if (difference < 0) {
+        final shortage = -difference;
+        final moveId = _cashMove('cash_shortage', -shortage, PaymentMethod.cash,
+            userId: u.id, refType: 'register_session', refId: id, note: 'عجز جرد الخزنة');
+        _postJournal(
+          sourceType: 'cash_shortage',
+          sourceId: moveId,
+          description: 'عجز فعلي في جرد الخزنة',
+          lines: [
+            {'accountCode': '6900', 'debitCents': shortage, 'creditCents': 0, 'description': 'عجز الخزنة'},
+            {'accountCode': '1100', 'debitCents': 0, 'creditCents': shortage, 'description': 'نقص النقدية الفعلية'},
+          ],
+          userId: u.id,
+        );
+        _recordOutbox('cash.shortage', moveId, {'sessionId': id, 'amountCents': shortage});
+      }
+      final movedToSafe = counted - kept;
+      if (movedToSafe > 0) {
+        final moveId = _cashMove('cash_to_safe', -movedToSafe, PaymentMethod.cash,
+            userId: u.id, refType: 'register_session', refId: id, note: 'تحويل النقدية المتبقية إلى الخزنة الآمنة');
+        _postJournal(
+          sourceType: 'cash_to_safe',
+          sourceId: moveId,
+          description: 'تحويل فائض درج نقطة البيع إلى النقدية المحفوظة',
+          lines: [
+            {'accountCode': '1110', 'debitCents': movedToSafe, 'creditCents': 0, 'description': 'نقدية محفوظة بالخزنة'},
+            {'accountCode': '1100', 'debitCents': 0, 'creditCents': movedToSafe, 'description': 'تخفيض نقدية درج نقطة البيع'},
+          ],
+          userId: u.id,
+        );
+        _recordOutbox('cash.moved_to_safe', moveId, {'sessionId': id, 'amountCents': movedToSafe});
+      }
+      db.execute(
+        'UPDATE register_sessions SET closed_by = ?, closed_at = ?, expected_cash_cents = ?, counted_cash_cents = ?, kept_cash_cents = ?, note = ? WHERE id = ? AND closed_at IS NULL',
+        [u.id, nowIso(), expected, counted, kept, _optionalText(body, 'note'), id],
+      );
+      final response = <String, Object?>{'closed': _sessionSummary(id)};
+      if (key != null) _rememberIdempotency('cash_close', key, body, response);
+      return response;
+    });
+    if (!replayed) {
+      final closed = result['closed'] as Map;
+      final expected = closed['expectedCashCents'] as int;
+      final difference = counted - expected;
+      _audit(u.id, 'cash.close', 'cash', closed['id'] as String,
+          'متوقع ${_money(expected)} • اتعد ${_money(counted)}${difference != 0 ? ' • فرق ${_money(difference)}' : ''}');
+      _broadcast('cash');
+    }
+    return result;
   }
 
   Object? _cashSessions(Request req, AuthUser u) {

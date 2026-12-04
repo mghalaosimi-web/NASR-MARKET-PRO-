@@ -25,14 +25,16 @@ extension _ReportRoutes on AbdulmalikErpServer {
       range,
     )!;
     final salesCost = sum(
-      'SELECT COALESCE(SUM(i.cost_cents * (i.qty - i.returned_qty)), 0) FROM sale_items i JOIN sales s ON s.id = i.sale_id '
+      'SELECT COALESCE(SUM(CAST((i.cost_cents * (i.base_qty_milli - i.returned_base_qty_milli) + 500) / 1000 AS INTEGER)), 0) FROM sale_items i JOIN sales s ON s.id = i.sale_id '
       'WHERE s.created_at >= ? AND s.created_at < ?',
       range,
     );
     final salesRevenue = salesRow['revenue'] as int;
     final topProducts = db.select(
-      'SELECT i.name, SUM(i.qty - i.returned_qty) AS qty, SUM((i.qty - i.returned_qty) * i.unit_price_cents) AS revenue, '
-      'SUM((i.qty - i.returned_qty) * (i.unit_price_cents - i.cost_cents)) AS profit FROM sale_items i JOIN sales s ON s.id = i.sale_id '
+      'SELECT i.name, SUM((i.qty_milli - i.returned_qty_milli) / 1000.0) AS qty, '
+      'SUM(CAST(((i.qty_milli - i.returned_qty_milli) * i.unit_price_cents + 500) / 1000 AS INTEGER)) AS revenue, '
+      'SUM(CAST(((i.qty_milli - i.returned_qty_milli) * i.unit_price_cents + 500) / 1000 AS INTEGER)) - '
+      'SUM(CAST((i.cost_cents * (i.base_qty_milli - i.returned_base_qty_milli) + 500) / 1000 AS INTEGER)) AS profit FROM sale_items i JOIN sales s ON s.id = i.sale_id '
       'WHERE s.created_at >= ? AND s.created_at < ? GROUP BY i.product_id, i.name HAVING qty > 0 ORDER BY revenue DESC LIMIT 15',
       range,
     );
@@ -152,15 +154,15 @@ extension _ReportRoutes on AbdulmalikErpServer {
     addDaily("SELECT date(created_at, 'localtime') AS d, -SUM(amount_cents) AS v FROM cash_moves WHERE type = 'expense' AND created_at >= ? AND created_at < ? GROUP BY d", 'expenses');
 
     // ---------------- المخزون والذمم (الأرصدة الحالية، وليست مقيدة بالفترة)
-    final stockValue = sum('SELECT COALESCE(SUM(qty * cost_cents), 0) FROM products WHERE active = 1 AND track_stock = 1 AND qty > 0 AND serialized = 0') +
+    final stockValue = sum('SELECT COALESCE(SUM(CAST((qty_milli * cost_cents + 500) / 1000 AS INTEGER)), 0) FROM products WHERE active = 1 AND track_stock = 1 AND qty_milli > 0 AND serialized = 0') +
         sum("SELECT COALESCE(SUM(cost_cents), 0) FROM units WHERE status = 'in_stock'");
     final deadStock = db.select(
-      'SELECT p.name, p.qty, p.qty * p.cost_cents AS value FROM products p WHERE p.active = 1 AND p.track_stock = 1 AND p.qty > 0 AND p.serialized = 0 '
+      'SELECT p.name, p.qty_milli / 1000.0 AS qty, CAST((p.qty_milli * p.cost_cents + 500) / 1000 AS INTEGER) AS value FROM products p WHERE p.active = 1 AND p.track_stock = 1 AND p.qty_milli > 0 AND p.serialized = 0 '
       'AND NOT EXISTS (SELECT 1 FROM sale_items i JOIN sales s ON s.id = i.sale_id WHERE i.product_id = p.id AND s.created_at >= ?) '
       'AND p.created_at < ? ORDER BY value DESC LIMIT 20',
       [DateTime.now().toUtc().subtract(const Duration(days: 60)).toIso8601String(), DateTime.now().toUtc().subtract(const Duration(days: 60)).toIso8601String()],
     );
-    final lowStock = db.select('SELECT name, qty, low_stock FROM products WHERE active = 1 AND track_stock = 1 AND qty <= low_stock ORDER BY qty LIMIT 30');
+    final lowStock = db.select('SELECT name, qty_milli / 1000.0 AS qty, low_stock FROM products WHERE active = 1 AND track_stock = 1 AND qty_milli <= low_stock * 1000 ORDER BY qty_milli LIMIT 30');
     final debtors = <Map<String, Object?>>[];
     for (final c in db.select('SELECT id, name, phone FROM customers')) {
       final b = _customerBalance(c['id'] as String);
