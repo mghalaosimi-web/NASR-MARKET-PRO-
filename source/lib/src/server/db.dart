@@ -1015,4 +1015,11 @@ const _migrations = <String>[
   CREATE INDEX idx_idempotency_created ON idempotency_requests(created_at);
   ''',
 
+
+  // v24: حساب مسحوبات المالك المقابل لحركات السحب اليدوي من الخزنة.
+  '''
+  INSERT INTO accounts(id, code, name, parent_id, account_type, normal_balance, is_active, allow_posting, created_at, updated_at)
+  VALUES('acc-3400', '3400', 'مسحوبات المالك', 'acc-3000', 'equity', 'debit', 1, 1, datetime('now'), datetime('now'));
+  ''',
+
 ];
