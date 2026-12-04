@@ -98,3 +98,51 @@ Known PR limitations that must be closed or explicitly excluded from release: ba
 - Use disposable test databases for all migration and restore experiments.
 - Record exact commit SHA, test commands, results and artifacts for every acceptance gate.
 - Do not mark a phase complete without evidence for each required acceptance criterion.
+
+
+## Independent handoff verification — 2026-12-04 11:33 Asia/Aden
+
+### Repository and PR identity
+- Repository metadata confirms default branch `main`; work branch is `feature/supermarket-batches-weight`.
+- PR #1 is **open, draft, not merged**, targeting `main`. PR head at the start of this review: `5454178f29af57d3cae364d2d965b004e2d7c125`; base SHA: `9e6a8730d09a93c06a70e781c7e99076220f7b55`.
+- The preceding application-source commit remains `c433769a935e843db6fb9c62bae91a19c2b53f8b`; `5454178` is the documentation refresh commit, not an application-code change.
+- No merge, release, deployment, production DB access, or live migration was performed in this review. GitHub's remote refs were inspected; a developer's local working tree cannot be attested from GitHub API evidence.
+
+### Current-HEAD CI evidence
+- The exact current PR HEAD `5454178f29af57d3cae364d2d965b004e2d7c125` has PR workflow run [47257779944](https://github.com/mghalaosimi-web/NASR-MARKET-PRO-/actions/runs/47257779944): both `validate` and `windows` jobs completed successfully.
+- Linux validation on that exact HEAD: `flutter analyze --no-fatal-infos` completed with **68 info-level issues**; `flutter test --reporter expanded` completed with **114 tests passed**.
+- Windows on that exact HEAD: build/package job and installer smoke-test step succeeded. Log confirms: `PASS: installer installed, x64 executable verified, and silent uninstall completed.`
+- Windows installer archive artifact: [NASR-MARKET-PRO-Windows-Setup](https://github.com/mghalaosimi-web/NASR-MARKET-PRO-/actions/runs/47257779944/artifacts/15804163384), artifact ID `15804163384`, size 38,778,576 bytes, archive SHA-256 `65d811ee2b7103e53f0819d3eecd56d2736c4de07329ac75dd3e253ec08ae424`. The installer executable SHA-256 recorded in the Windows job log is `80B3985C5FBB7E4859495DA9984C0FAC50F1766D52637E49451DE9918CD3F1F5`. This is a CI artifact, not a signed production release.
+- The earlier run [47250962170](https://github.com/mghalaosimi-web/NASR-MARKET-PRO-/actions/runs/47250962170) verified application source SHA `c433769a935e843db6fb9c62bae91a19c2b53f8b`; it is not substituted for current-HEAD evidence. The later run above independently covers the documentation-only head as well.
+
+### Handoff status matrix
+| Area | Status | Evidence / remaining work |
+|---|---|---|
+| Branch isolation and PR state | Verified | PR remains open/draft and unmerged; base is main. Remote branch inspected; local clone state unavailable. |
+| Linux tests and static analysis | Verified with caveat | 114 tests pass on current HEAD; 68 info diagnostics remain. |
+| Windows build and installer smoke | Verified with caveat | Current-HEAD job succeeded; x64 install, executable verification and silent uninstall passed. Artifact is unsigned/non-release. |
+| Units, fractional quantities, batches, FEFO, transfers | Partial | Implemented paths and integration coverage exist; full store acceptance and reconciliation are not demonstrated. |
+| Inventory counts | Incomplete | Batch-level counting is not implemented; current count flow rejects products with batch records. |
+| Costing | Partial | Weighted-average costing implemented; FIFO is not implemented. Opening-balance reconciliation remains unresolved. |
+| Sales returns | Partial | Structured v20 records, transactional over-return checks and idempotency regression tests exist; historical pre-v20 returns are not backfilled. |
+| Supplier returns | Partial | Payable adjustment and idempotency exist; cash refund/settlement flow remains absent. |
+| Accounting | Partial | Double-entry posting exists for supported transaction types; full source-document reversal, opening balances and end-to-end reconciliation are not accepted. |
+| Idempotency | Partial | Implemented for selected mutations only; not every mutating operation. |
+| Multi-device sync | Incomplete | Local durable outbox exists; no remote delivery worker/retry/backoff/conflict-resolution protocol. |
+| LAN transport and cryptography | Release blocker | HTTP plaintext on LAN; bespoke encryption requires standard AEAD migration/validation and key lifecycle plan. |
+| Backup/restore | Release blocker | Source review found shallow archive validation and no pre-swap SQLite integrity preflight/atomic rollback proof. No isolated restore drill was executed in this review. |
+| Android | Not accepted | Experimental, unsigned, no real-device acceptance. |
+| Production readiness | Not accepted | Security, restore, batch count, reversals, supplier settlement, synchronization and accounting reconciliation remain open. |
+
+### Independent review conclusion
+Current-HEAD CI is green for both Linux validation and Windows packaging/smoke test. This establishes build/test evidence only; it does not establish operational or accounting correctness in a live shop. No source-code defect was safely changed during this independent verification pass because the remaining blockers require coordinated design and migration/testing rather than a narrow cosmetic patch. No database migration was run in this review.
+
+### Safety and next acceptance gates
+1. Design and test a trusted LAN transport boundary (TLS with manageable trust, or a constrained VPN/tunnel deployment) and verify all HTTP/WebSocket authorization paths.
+2. Replace or independently validate the bespoke secret-box construction using a standard AEAD scheme with backward-compatible data/key migration tests.
+3. Implement staged backup extraction, archive/manifest checks, SQLite `PRAGMA integrity_check`, atomic replacement and rollback; prove restore on disposable clean and upgraded databases.
+4. Add batch-level stock counts and reconcile product, warehouse, batch, stock-movement and general-ledger values.
+5. Complete source-document cancellation/reversal, supplier cash settlement, broader idempotency and remote outbox delivery/conflict handling.
+6. Run a documented store-acceptance scenario with disposable data and hardware; obtain owner approval before any production migration or release.
+
+This section records review evidence only. It does not authorize merging, release, cloud activation, or production database changes.
