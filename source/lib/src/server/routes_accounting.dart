@@ -170,7 +170,7 @@ extension _AccountingRoutes on AbdulmalikErpServer {
     if (rawLines is! List || rawLines.length < 2 || rawLines.length > 100) {
       throw ApiError(400, 'يجب إدخال سطرين إلى 100 سطر في القيد الافتتاحي');
     }
-    const subledgerControlCodes = {'1100', '1200', '1300', '1400', '1500', '2100'};
+    const subledgerControlCodes = {'1100', '1110', '1200', '1300', '1400', '1500', '2100'};
     final seenAccounts = <String>{};
     final lines = <Map<String, Object?>>[];
     var debitTotal = 0;
