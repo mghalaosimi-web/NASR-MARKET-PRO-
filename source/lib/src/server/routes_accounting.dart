@@ -361,8 +361,8 @@ extension _AccountingRoutes on AbdulmalikErpServer {
     final trial = _trialBalance(req, u) as Map<String, Object?>;
     final accounts = (trial['accounts'] as List).whereType<Map>().toList();
     int glBalance(String code) {
-      final row = accounts.cast<Map>().where((a) => a['code'] == code).firstOrNull;
-      return row == null ? 0 : row['balanceCents'] as int;
+      final matching = accounts.where((a) => a['code'] == code).toList();
+      return matching.isEmpty ? 0 : matching.first['balanceCents'] as int;
     }
     final unbalanced = db.select(
       'SELECT e.id, e.entry_no, e.source_type, e.source_id, '
@@ -402,10 +402,29 @@ extension _AccountingRoutes on AbdulmalikErpServer {
 
   Future<Object?> _reverseJournalEntry(Request req, AuthUser u) async {
     final id = req.params['id']!;
+    final body = await _body(req);
+    final key = _validatedIdempotencyKey(body);
+    var replayed = false;
     final result = db.transaction(() {
+      if (key != null) {
+        final replay = _idempotencyReplay('journal_reverse:$id', key, body);
+        if (replay != null) { replayed = true; return replay; }
+      }
       final entry = db.selectOne('SELECT * FROM journal_entries WHERE id = ?', [id]);
       if (entry == null) throw ApiError(404, 'القيد غير موجود');
-      if (entry['status'] == 'reversed') throw ApiError(409, 'القيد معكوس مسبقاً');
+      if (entry['source_type'] != 'opening_balance') {
+        throw ApiError(409, 'لا يجوز عكس قيد العملية منفرداً؛ يجب إلغاء المستند الأصلي عبر مسار عكس تشغيلي يعيد المخزون والخزنة والذمم معاً');
+      }
+      final existingReversal = db.selectOne(
+        "SELECT id FROM journal_entries WHERE source_type = 'reversal' AND source_id = ?",
+        [id],
+      );
+      if (entry['status'] == 'reversed') {
+        if (existingReversal == null) throw ApiError(409, 'القيد معلّم كمعكوس دون وجود قيد عكس مرتبط؛ يلزم فحص محاسبي');
+        final response = <String, Object?>{'reversalEntryId': existingReversal['id'], 'idempotentReplay': true};
+        if (key != null) _rememberIdempotency('journal_reverse:$id', key, body, response);
+        return response;
+      }
       final originalLines = db.select('SELECT * FROM journal_lines WHERE entry_id = ? ORDER BY line_no', [id]);
       final lines = originalLines.map((line) => {
         'accountCode': db.selectOne('SELECT code FROM accounts WHERE id = ?', [line['account_id']])!['code'],
@@ -416,14 +435,20 @@ extension _AccountingRoutes on AbdulmalikErpServer {
       final reversalId = _postJournal(
         sourceType: 'reversal',
         sourceId: id,
-        description: 'عكس القيد رقم ${entry['entry_no']}',
+        description: 'عكس القيد الافتتاحي رقم ${entry['entry_no']}',
         lines: lines,
         userId: u.id,
       );
       db.execute("UPDATE journal_entries SET status = 'reversed' WHERE id = ?", [id]);
-      return reversalId;
+      final response = <String, Object?>{'reversalEntryId': reversalId, 'idempotentReplay': false};
+      if (key != null) _rememberIdempotency('journal_reverse:$id', key, body, response);
+      _recordOutbox('accounting.journal.reversed', reversalId, {'originalEntryId': id});
+      return response;
     });
-    _audit(u.id, 'journal.reverse', 'journal_entry', id, 'عكس القيد');
-    return {'reversalEntryId': result};
+    if (!replayed && result['idempotentReplay'] != true) {
+      _audit(u.id, 'journal.reverse', 'journal_entry', id, 'عكس قيد افتتاحي');
+    }
+    return result;
   }
+
 }
