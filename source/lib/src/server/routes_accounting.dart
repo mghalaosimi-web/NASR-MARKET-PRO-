@@ -389,13 +389,18 @@ extension _AccountingRoutes on AbdulmalikErpServer {
         )!['amount'] as int;
         drawerSubledger = (latestSession['opening_cash_cents'] as int) + movements;
       } else {
-        drawerSubledger = (latestSession['counted_cash_cents'] as int?) ??
+        drawerSubledger = (latestSession['kept_cash_cents'] as int?) ??
+            (latestSession['counted_cash_cents'] as int?) ??
             (latestSession['expected_cash_cents'] as int?) ??
             (latestSession['opening_cash_cents'] as int);
       }
     }
+    final safeCashSubledger = db.selectOne(
+      "SELECT COALESCE(SUM(-amount_cents), 0) AS amount FROM cash_moves WHERE type = 'cash_to_safe'",
+    )!['amount'] as int;
     final checks = <Map<String, Object?>>[
       {'name': 'cash_drawer', 'accountCode': '1100', 'generalLedgerCents': glBalance('1100'), 'subledgerCents': drawerSubledger},
+      {'name': 'safe_cash', 'accountCode': '1110', 'generalLedgerCents': glBalance('1110'), 'subledgerCents': safeCashSubledger},
       {'name': 'customer_receivables', 'accountCode': '1400', 'generalLedgerCents': glBalance('1400'), 'subledgerCents': customerSubledger},
       {'name': 'supplier_payables', 'accountCode': '2100', 'generalLedgerCents': glBalance('2100'), 'subledgerCents': -supplierSubledger},
       {'name': 'inventory_valuation', 'accountCode': '1300', 'generalLedgerCents': glBalance('1300'), 'subledgerCents': inventorySubledger},
@@ -409,7 +414,7 @@ extension _AccountingRoutes on AbdulmalikErpServer {
       'checks': checks,
       'reconciled': trial['balanced'] == true && unbalanced.isEmpty && checks.every((c) => c['reconciled'] == true),
       'limitations': [
-        'تمت مقارنة حساب الصندوق 1100 بآخر وردية؛ حسابات البنوك والمحافظ غير النقدية تحتاج مصالحة منفصلة حسب وسيلة الدفع.',
+        'تمت مقارنة درج نقطة البيع 1100 والنقدية المحفوظة 1110؛ حسابات البنوك والمحافظ غير النقدية تحتاج مصالحة منفصلة حسب وسيلة الدفع.',
         'تقييم المخزون هنا يستخدم متوسط تكلفة المنتج؛ يلزم اعتماد مصالحة تفصيلية حسب تكلفة الدفعة عند اختلاف تكاليف التشغيلات.',
         'الأرصدة الافتتاحية العامة لا تقبل حسابات العملاء والموردين والمخزون والصندوق؛ لهذه الحسابات يلزم استيراد دفاترها الفرعية تفصيلياً.',
       ],
