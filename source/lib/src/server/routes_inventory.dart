@@ -725,6 +725,12 @@ extension _InventoryRoutes on AbdulmalikErpServer {
     final productId = req.params['id']!;
     final batchId = req.params['batchId']!;
     final body = await _body(req);
+    final key = _validatedIdempotencyKey(body);
+    final idempotencyBody = <String, dynamic>{...body, '_productId': productId, '_batchId': batchId};
+    if (key != null) {
+      final replay = _idempotencyReplay('batch_dispose', key, idempotencyBody);
+      if (replay != null) return replay;
+    }
     final quantityMilli = body['quantityMilli'];
     if (quantityMilli is! int || quantityMilli <= 0) throw ApiError(400, 'كمية الإتلاف غير صحيحة');
     final reason = body['reason'];
@@ -732,7 +738,12 @@ extension _InventoryRoutes on AbdulmalikErpServer {
     final note = _optionalText(body, 'note');
     final now = nowIso();
     final journalSourceId = _uuid.v4();
-    final disposedCost = db.transaction(() {
+    var replayed = false;
+    final response = db.transaction(() {
+      if (key != null) {
+        final replay = _idempotencyReplay('batch_dispose', key, idempotencyBody);
+        if (replay != null) { replayed = true; return replay; }
+      }
       final batch = db.selectOne(
         'SELECT * FROM product_batches WHERE id = ? AND product_id = ?',
         [batchId, productId],
@@ -787,19 +798,22 @@ extension _InventoryRoutes on AbdulmalikErpServer {
         );
       }
       _recordOutbox('inventory.batch.disposed', journalSourceId, {
-        'productId': productId,
-        'batchId': batchId,
-        'quantityMilli': quantityMilli,
-        'reason': reason,
-        'costCents': disposedCost,
-        'note': note,
+        'productId': productId, 'batchId': batchId, 'quantityMilli': quantityMilli,
+        'reason': reason, 'costCents': disposedCost, 'note': note,
       });
-      return disposedCost;
+      final result = <String, Object?>{
+        'disposedCostCents': disposedCost,
+        'batch': _batchJson(db.selectOne('SELECT * FROM product_batches WHERE id = ?', [batchId])!),
+      };
+      if (key != null) _rememberIdempotency('batch_dispose', key, idempotencyBody, result);
+      return result;
     });
-    _audit(u.id, 'product.batch.dispose', 'product', productId, '$batchId • $reason • $quantityMilli');
-    _broadcast('products');
-    _broadcast('stock');
-    return {'disposedCostCents': disposedCost, 'batch': _batchJson(db.selectOne('SELECT * FROM product_batches WHERE id = ?', [batchId])!)};
+    if (!replayed) {
+      _audit(u.id, 'product.batch.dispose', 'product', productId, '$batchId • $reason • $quantityMilli');
+      _broadcast('products');
+      _broadcast('stock');
+    }
+    return response;
   }
 
   Object? _expiryOverview(Request req, AuthUser u) {
