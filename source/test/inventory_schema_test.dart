@@ -4,11 +4,11 @@ import 'package:abdulmalik_erp/src/server/db.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  test('inventory and accounting schema v20 creates inventory workflows and global barcode uniqueness triggers safely', () async {
+  test('inventory and accounting schema v26 creates inventory workflows, refund and idempotency tables, and control accounts', () async {
     final dir = await Directory.systemTemp.createTemp('nasr_inventory_schema');
     final db = AppDb.open('${dir.path}/inventory.db');
     try {
-      expect(db.raw.userVersion, 20);
+      expect(db.raw.userVersion, 26);
       expect(db.selectOne("SELECT code FROM accounts WHERE code = '1300'")!['code'], '1300');
       expect(db.selectOne("SELECT allow_posting FROM accounts WHERE code = '1000'")!['allow_posting'], 0);
       expect(db.selectOne('SELECT COUNT(*) AS n FROM warehouses')!['n'], 1);
@@ -65,7 +65,7 @@ void main() {
   });
 
 
-  test('schema v19 upgrades to v20 without losing existing sales', () async {
+  test('schema v19 upgrades to v26 without losing existing sales', () async {
     final dir = await Directory.systemTemp.createTemp('nasr_schema_upgrade');
     final path = '${dir.path}/upgrade.db';
     var db = AppDb.open(path);
@@ -75,6 +75,9 @@ void main() {
       'VALUES(?, ?, ?, ?, ?, ?, ?, ?)',
       ['legacy-sale-v19', 1, 1000, 0, 1000, 1000, 0, now],
     );
+    db.execute("DELETE FROM accounts WHERE id IN ('acc-3400', 'acc-1110', 'acc-2300', 'acc-4400')");
+    db.execute('DROP TABLE idempotency_requests');
+    db.execute('DROP TABLE supplier_refunds');
     db.execute('DROP TABLE sale_return_items');
     db.execute('DROP TABLE sale_returns');
     db.execute('PRAGMA user_version = 19');
@@ -82,7 +85,7 @@ void main() {
 
     db = AppDb.open(path);
     try {
-      expect(db.raw.userVersion, 20);
+      expect(db.raw.userVersion, 26);
       expect(db.selectOne('SELECT id FROM sales WHERE id = ?', ['legacy-sale-v19'])!['id'], 'legacy-sale-v19');
       expect(db.selectOne("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'sale_returns'")!['name'], 'sale_returns');
       expect(db.selectOne("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'sale_return_items'")!['name'], 'sale_return_items');
