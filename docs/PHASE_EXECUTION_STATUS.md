@@ -2,7 +2,7 @@
 
 **Checked:** 2026-12-04  
 **Working branch:** `feature/supermarket-batches-weight`  
-**Current branch head at review:** `9abe5438ccaad5f1fc70a51831e7303beb014983`  
+**Current branch head at review:** `a50f3f496813606c50abbcfc7d04b49d046f9639`  
 **Pull request:** [#1](https://github.com/mghalaosimi-web/NASR-MARKET-PRO-/pull/1) — open, draft, not merged
 
 This document tracks evidence-based phase readiness. A source file or route existing is not acceptance evidence by itself.
@@ -10,9 +10,9 @@ This document tracks evidence-based phase readiness. A source file or route exis
 ## Current verified baseline
 
 - Flutter/Dart desktop application with SQLite and a Shelf HTTP API.
-- Database schema is at migration version 19. Migrations v10–v19 add milli-base quantities, product-specific package units, warehouses, batches/expiry, double-entry accounting, return-allocation details, idempotency/outbox foundations, purchase base-unit costs, warehouse transfers, stock-count documents, supplier purchase returns, and cross-table product/package barcode uniqueness triggers.
+- Database schema is at migration version 20. Migrations v10–v20 add milli-base quantities, product-specific package units, warehouses, batches/expiry, double-entry accounting, return-allocation details, idempotency/outbox foundations, purchase base-unit costs, warehouse transfers, stock-count documents, supplier purchase returns, and cross-table product/package barcode uniqueness triggers, and structured sales-return headers/items with idempotency keys.
 - The current source includes package-unit APIs, fractional POS/purchase quantities, FEFO batch allocation, source-batch restoration on sales returns, batch quarantine/disposal, warehouse transfers, supplier purchase returns, accounting journal/trial-balance endpoints, and local outbox event recording.
-- Latest-head GitHub Actions run: [47249121778](https://github.com/mghalaosimi-web/NASR-MARKET-PRO-/actions/runs/47249121778). The Linux validation job completed successfully: **111 tests passed**; `flutter analyze --no-fatal-infos` completed with **69 info-level diagnostics** and no blocking analyzer errors/warnings. The Windows build/installer job was still running at the time of this update; Windows acceptance is therefore pending for this head.
+- Latest successful baseline run: [47249121778](https://github.com/mghalaosimi-web/NASR-MARKET-PRO-/actions/runs/47249121778) on an earlier commit: **111 tests passed** and analyzer reported **69 info-level diagnostics**. The v20 sales-return changes are on a newer head; latest validation runs [47250364643](https://github.com/mghalaosimi-web/NASR-MARKET-PRO-/actions/runs/47250364643) and [47250357506](https://github.com/mghalaosimi-web/NASR-MARKET-PRO-/actions/runs/47250357506) are pending. Do not treat v20 as CI-verified until these finish.
 - An earlier Windows installer smoke test succeeded on a different, older commit. It is not evidence that the current head has passed Windows packaging.
 - PR #1 remains draft and unmerged. No production database or live store was changed.
 
@@ -25,7 +25,7 @@ This document tracks evidence-based phase readiness. A source file or route exis
 - Stock-count documents with expected-quantity snapshots and stale-snapshot rejection. **Batch-level stock counting is not implemented**; count creation rejects products that have batch records.
 - Supplier purchase returns with stock reduction, supplier payable adjustment, accounting variance and an idempotency key. Cash refund/settlement is not implemented.
 - Double-entry posting for the supported transaction categories, plus journal and trial-balance endpoints.
-- Idempotency keys are present for sale creation, purchase creation and supplier purchase returns. Sales-return idempotency and idempotency for every mutating operation remain incomplete.
+- Idempotency keys are present for sale creation, purchase creation and supplier purchase returns. Sales-return idempotency is now implemented in schema v20 and the return handler checks and commits within one SQLite transaction. Regression tests were added for idempotent replay and concurrent over-return prevention; the latest CI run is still pending. Idempotency for every other mutating operation remains incomplete.
 - Durable local outbox records are written for major commercial operations. A remote delivery worker, retry/backoff transport and multi-device conflict-resolution protocol are not implemented.
 - The integration suite contains explicit cases for package conversions, FEFO, fractional sales/returns, quarantine/disposal, weighted-average costing, transfers, stock counts, supplier returns, barcode uniqueness and overflow boundaries.
 
