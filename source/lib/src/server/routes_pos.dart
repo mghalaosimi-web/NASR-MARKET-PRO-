@@ -305,8 +305,13 @@ extension _PosRoutes on AbdulmalikErpServer {
     if (!u.isOwner && (reason != 'purchase' || (body['qtyChangeMilli'] is int ? (body['qtyChangeMilli'] as int) <= 0 : (body['qtyChange'] is int ? (body['qtyChange'] as int) <= 0 : true)))) {
       throw ApiError(403, 'لا يمكن تعديل الجرد إلا من قِبل مالك المحل. يمكنك إضافة كمية واردة');
     }
+    final key = _validatedIdempotencyKey(body);
     final adjustmentId = _uuid.v4();
     final result = db.transaction(() {
+      if (key != null) {
+        final replay = _idempotencyReplay('stock_adjust:$id', key, body);
+        if (replay != null) return (replayed: true, response: replay, changeMilli: 0, productName: '', product: replay['product'] as Map<String, Object?>);
+      }
       final product = db.selectOne('SELECT * FROM products WHERE id = ?', [id]);
       if (product == null) throw ApiError(404, 'هذا الصنف غير موجود');
       if (product['serialized'] == 1) throw ApiError(400, 'تُضاف الأجهزة المسجلة بأرقام IMEI وتُحذف بصورة فردية، ولا تُدار من خلال الجرد');
@@ -326,7 +331,9 @@ extension _PosRoutes on AbdulmalikErpServer {
         throw ApiError(400, 'يُرجى إدخال الكمية');
       }
       if (changeMilli == 0) {
-        return (changeMilli: 0, productName: product['name'] as String, product: _productJson(product));
+        final response = <String, Object?>{'product': _productJson(product)};
+        if (key != null) _rememberIdempotency('stock_adjust:$id', key, body, response);
+        return (replayed: false, response: response, changeMilli: 0, productName: product['name'] as String, product: _productJson(product));
       }
       if (currentMilli + changeMilli < 0 && db.setting('allow_negative_stock') == '0') {
         throw ApiError(409, 'لا يمكن أن يصبح رصيد المخزون سالباً');
@@ -368,13 +375,15 @@ extension _PosRoutes on AbdulmalikErpServer {
         'note': _optionalText(body, 'note'),
       });
       final updated = db.selectOne('SELECT * FROM products WHERE id = ?', [id])!;
-      return (changeMilli: changeMilli, productName: product['name'] as String, product: _productJson(updated));
+      final response = <String, Object?>{'product': _productJson(updated)};
+      if (key != null) _rememberIdempotency('stock_adjust:$id', key, body, response);
+      return (replayed: false, response: response, changeMilli: changeMilli, productName: product['name'] as String, product: _productJson(updated));
     });
-    if (result.changeMilli != 0) {
+    if (!result.replayed && result.changeMilli != 0) {
       _audit(u.id, 'product.adjust', 'product', id, '${result.productName}: ${result.changeMilli > 0 ? '+' : ''}${result.changeMilli} milli ($reason)');
       _broadcast('products');
     }
-    return {'product': result.product};
+    return result.response ?? <String, Object?>{'product': result.product};
   }
 
   Object? _productMoves(Request req, AuthUser u) {
