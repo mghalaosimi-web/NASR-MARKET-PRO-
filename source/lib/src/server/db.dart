@@ -973,8 +973,10 @@ const _migrations = <String>[
     si.product_id,
     MAX(0, COALESCE(si.returned_qty_milli, si.returned_qty * 1000) -
       COALESCE((SELECT SUM(sri.quantity_milli) FROM sale_return_items sri WHERE sri.sale_item_id = si.id), 0)),
-    MAX(0, COALESCE(si.returned_base_qty_milli, si.returned_qty * 1000) -
-      COALESCE((SELECT SUM(sri.base_quantity_milli) FROM sale_return_items sri WHERE sri.sale_item_id = si.id), 0)),
+    MAX(0, (CASE WHEN COALESCE(si.returned_base_qty_milli, 0) > 0
+      THEN si.returned_base_qty_milli
+      ELSE COALESCE(si.returned_qty_milli, si.returned_qty * 1000)
+    END) - COALESCE((SELECT SUM(sri.base_quantity_milli) FROM sale_return_items sri WHERE sri.sale_item_id = si.id), 0)),
     si.unit_price_cents,
     si.cost_cents,
     COALESCE(si.returned_batch_allocations, '[]')
