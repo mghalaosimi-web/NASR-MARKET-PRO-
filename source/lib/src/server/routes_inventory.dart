@@ -320,9 +320,15 @@ extension _InventoryRoutes on AbdulmalikErpServer {
       }
       items.add((productId: raw['productId'] as String, quantityMilli: raw['quantityMilli'] as int));
     }
+    final key = _validatedIdempotencyKey(body);
     final transferId = _uuid.v4();
     final now = nowIso();
-    final transferNo = db.transaction(() {
+    var replayed = false;
+    final response = db.transaction(() {
+      if (key != null) {
+        final replay = _idempotencyReplay('inventory_transfer', key, body);
+        if (replay != null) { replayed = true; return replay; }
+      }
       final number = (db.selectOne('SELECT COALESCE(MAX(transfer_no), 0) + 1 AS n FROM inventory_transfers')!['n'] as int);
       db.execute(
         'INSERT INTO inventory_transfers(id, transfer_no, from_warehouse_id, to_warehouse_id, status, note, user_id, created_at) '
@@ -441,12 +447,16 @@ extension _InventoryRoutes on AbdulmalikErpServer {
         'toWarehouseId': toId,
         'items': [for (final item in items) {'productId': item.productId, 'quantityMilli': item.quantityMilli}],
       });
-      return number;
+      final result = <String, Object?>{'transfer': {'id': transferId, 'number': number, 'fromWarehouseId': fromId, 'toWarehouseId': toId, 'status': 'posted'}};
+      if (key != null) _rememberIdempotency('inventory_transfer', key, body, result);
+      return result;
     });
-    _audit(u.id, 'inventory.transfer', 'inventory_transfer', transferId, 'تحويل رقم $transferNo');
-    _broadcast('stock');
-    _broadcast('products');
-    return {'transfer': {'id': transferId, 'number': transferNo, 'fromWarehouseId': fromId, 'toWarehouseId': toId, 'status': 'posted'}};
+    if (!replayed) {
+      _audit(u.id, 'inventory.transfer', 'inventory_transfer', transferId, 'تحويل مخزون');
+      _broadcast('stock');
+      _broadcast('products');
+    }
+    return response;
   }
 
   Map<String, Object?> _productUnitJson(Map<String, Object?> row) => {
