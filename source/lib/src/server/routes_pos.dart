@@ -862,7 +862,6 @@ extension _PosRoutes on AbdulmalikErpServer {
     }
     final method = PaymentMethod.parse(body['method'] as String?);
     final idempotencyBody = <String, dynamic>{...body, '_saleId': id};
-    var replayed = false;
 
     // All reads that determine returnable quantities now occur inside BEGIN IMMEDIATE.
     // This serializes concurrent returns and prevents two requests from returning
@@ -871,7 +870,6 @@ extension _PosRoutes on AbdulmalikErpServer {
       if (idempotencyKey != null) {
         final replay = _idempotencyReplay('sale_return', idempotencyKey, idempotencyBody);
         if (replay != null) {
-          replayed = true;
           return <String, Object?>{...replay, 'replayed': true};
         }
       }
