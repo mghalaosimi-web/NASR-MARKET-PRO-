@@ -377,9 +377,13 @@ extension _AccountingRoutes on AbdulmalikErpServer {
       'FROM journal_entries e LEFT JOIN journal_lines l ON l.entry_id = e.id '
       'GROUP BY e.id HAVING debit_cents <> credit_cents ORDER BY e.entry_no DESC LIMIT 100',
     );
-    final customerSubledger = db.selectOne(
+    final salesReceivables = db.selectOne(
       'SELECT COALESCE(SUM(total_cents - returned_cents - paid_cents), 0) AS balance FROM sales WHERE customer_id IS NOT NULL',
     )!['balance'] as int;
+    final repairReceivables = db.selectOne(
+      "SELECT COALESCE(SUM(MAX(0, COALESCE(t.final_cents, 0) - COALESCE((SELECT SUM(p.amount_cents) FROM payments p WHERE p.ticket_id = t.id AND p.created_at <= t.delivered_at), 0) - COALESCE((SELECT SUM(CASE WHEN p.amount_cents > 0 THEN p.amount_cents ELSE 0 END) FROM payments p WHERE p.ticket_id = t.id AND p.created_at > t.delivered_at), 0))), 0) AS balance FROM tickets t WHERE t.status = 'delivered' AND t.delivered_at IS NOT NULL",
+    )!['balance'] as int;
+    final customerSubledger = salesReceivables + repairReceivables;
     final supplierSubledger = db.select('SELECT id FROM suppliers').fold<int>(
       0, (sum, row) => sum + _supplierBalance(row['id'] as String),
     );
