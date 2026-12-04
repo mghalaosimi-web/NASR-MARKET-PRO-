@@ -503,25 +503,34 @@ extension _PosRoutes on AbdulmalikErpServer {
 
   Future<Object?> _collectFromCustomer(Request req, AuthUser u) async {
     final id = req.params['id']!;
-    final c = db.selectOne('SELECT * FROM customers WHERE id = ?', [id]);
-    if (c == null) throw ApiError(404, 'العميل غير موجود');
     final body = await _body(req);
     final amount = _cents(body['amountCents'], 'المبلغ');
     if (amount <= 0) throw ApiError(400, 'يُرجى إدخال المبلغ');
-    final balance = _customerBalance(id);
-    if (amount > balance) throw ApiError(400, 'المبلغ أكبر من المستحق على العميل (${_money(balance)})');
     final method = PaymentMethod.parse(body['method'] as String?);
+    final key = _validatedIdempotencyKey(body);
     final pid = _uuid.v4();
-    db.transaction(() {
+    var replayed = false;
+    final result = db.transaction(() {
+      if (key != null) {
+        final replay = _idempotencyReplay('customer_payment:$id', key, body);
+        if (replay != null) {
+          replayed = true;
+          return replay;
+        }
+      }
+      final customer = db.selectOne('SELECT * FROM customers WHERE id = ?', [id]);
+      if (customer == null) throw ApiError(404, 'العميل غير موجود');
+      final balance = _customerBalance(id);
+      if (amount > balance) throw ApiError(400, 'المبلغ أكبر من المستحق على العميل (${_money(balance)})');
       db.execute(
         'INSERT INTO customer_payments(id, customer_id, amount_cents, method, note, user_id, created_at) VALUES(?, ?, ?, ?, ?, ?, ?)',
         [pid, id, amount, method.name, _optionalText(body, 'note'), u.id, nowIso()],
       );
-      _cashMove('customer_payment', amount, method, userId: u.id, refType: 'customer', refId: id, note: c['name'] as String);
+      _cashMove('customer_payment', amount, method, userId: u.id, refType: 'customer', refId: id, note: customer['name'] as String);
       _postJournal(
         sourceType: 'customer_payment',
         sourceId: pid,
-        description: 'تحصيل من العميل ${c['name']}',
+        description: 'تحصيل من العميل ${customer['name']}',
         lines: [
           {'accountCode': _paymentAccount(method), 'debitCents': amount, 'creditCents': 0, 'description': 'تحصيل نقدي/بنكي'},
           {'accountCode': '1400', 'debitCents': 0, 'creditCents': amount, 'description': 'تخفيض رصيد العميل'},
@@ -529,11 +538,16 @@ extension _PosRoutes on AbdulmalikErpServer {
         userId: u.id,
       );
       _recordOutbox('customer.payment', pid, {'customerId': id, 'amountCents': amount, 'method': method.name});
+      final response = <String, Object?>{'balanceCents': _customerBalance(id)};
+      if (key != null) _rememberIdempotency('customer_payment:$id', key, body, response);
+      return response;
     });
-    _audit(u.id, 'customer.payment', 'customer', id, '${c['name']}: ${_money(amount)}');
-    _broadcast('customers');
-    _broadcast('cash');
-    return {'balanceCents': _customerBalance(id)};
+    if (!replayed) {
+      _audit(u.id, 'customer.payment', 'customer', id, '${_money(amount)}');
+      _broadcast('customers');
+      _broadcast('cash');
+    }
+    return result;
   }
 
   // ================================================================ sales
