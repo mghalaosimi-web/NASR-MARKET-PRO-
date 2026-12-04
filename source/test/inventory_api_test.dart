@@ -250,12 +250,20 @@ void main() {
   test('quarantined batches cannot be sold and disposal posts balanced write-off', () async {
     final product = await createProduct('منتج تالف');
     final id = product['id'] as String;
-    final received = await owner.post('/api/products/$id/batches', {
+    final receiptPayload = {
       'batchNumber': 'DAMAGED-LOT-01',
       'expiryDate': '2027-12-01',
       'quantityMilli': 5000,
       'costCents': 800,
-    });
+      'idempotencyKey': 'batch-receive-key-001',
+    };
+    final received = await owner.post('/api/products/$id/batches', receiptPayload);
+    final receiptReplay = await owner.post('/api/products/$id/batches', receiptPayload);
+    expect(receiptReplay['batch']['id'], received['batch']['id']);
+    await expectApiError(
+      owner.post('/api/products/$id/batches', {...receiptPayload, 'quantityMilli': 4000}),
+      409,
+    );
     final batchId = received['batch']['id'] as String;
 
     await owner.post('/api/products/$id/batches/$batchId/status', {'status': 'quarantined'});
@@ -270,11 +278,19 @@ void main() {
     }
 
     await owner.post('/api/products/$id/batches/$batchId/status', {'status': 'active'});
-    final disposed = await owner.post('/api/products/$id/batches/$batchId/dispose', {
+    final disposalPayload = {
       'quantityMilli': 2000,
       'reason': 'damage',
       'note': 'عبوات تالفة',
-    });
+      'idempotencyKey': 'batch-dispose-key-001',
+    };
+    final disposed = await owner.post('/api/products/$id/batches/$batchId/dispose', disposalPayload);
+    final disposalReplay = await owner.post('/api/products/$id/batches/$batchId/dispose', disposalPayload);
+    expect(disposalReplay['disposedCostCents'], disposed['disposedCostCents']);
+    await expectApiError(
+      owner.post('/api/products/$id/batches/$batchId/dispose', {...disposalPayload, 'quantityMilli': 1000}),
+      409,
+    );
     expect(disposed['disposedCostCents'], 1600);
     final stored = await owner.get('/api/products', query: {'q': 'منتج تالف'});
     expect((stored['products'] as List).single['qtyMilli'], 3000);
