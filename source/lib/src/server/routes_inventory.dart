@@ -600,10 +600,16 @@ extension _InventoryRoutes on AbdulmalikErpServer {
 
   Future<Object?> _receiveProductBatch(Request req, AuthUser u) async {
     final productId = req.params['id']!;
+    final body = await _body(req);
+    final key = _validatedIdempotencyKey(body);
+    final idempotencyBody = <String, dynamic>{...body, '_productId': productId};
+    if (key != null) {
+      final replay = _idempotencyReplay('batch_receive', key, idempotencyBody);
+      if (replay != null) return replay;
+    }
     final product = db.selectOne('SELECT * FROM products WHERE id = ?', [productId]);
     if (product == null) throw ApiError(404, 'الصنف غير موجود');
     if (product['serialized'] == 1) throw ApiError(400, 'الأجهزة ذات IMEI لا تستقبل كدفعات');
-    final body = await _body(req);
     final batchNumber = _requiredText(body, 'batchNumber', 'رقم التشغيلة');
     final qtyMilli = body['quantityMilli'];
     if (qtyMilli is! int || qtyMilli <= 0 || qtyMilli > 1000000000000) {
@@ -630,14 +636,19 @@ extension _InventoryRoutes on AbdulmalikErpServer {
     }
     final id = _uuid.v4();
     final now = nowIso();
+    var replayed = false;
+    late Map<String, Object?> response;
     try {
-      db.transaction(() {
+      response = db.transaction(() {
+        if (key != null) {
+          final replay = _idempotencyReplay('batch_receive', key, idempotencyBody);
+          if (replay != null) { replayed = true; return replay; }
+        }
         db.execute(
           'INSERT INTO product_batches(id, product_id, warehouse_id, batch_number, manufacture_date, expiry_date, received_qty_milli, qty_milli, cost_cents, status, source_type, created_by, created_at, updated_at) '
           "VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', 'manual_receipt', ?, ?, ?)",
           [id, productId, warehouseId, batchNumber, manufacture, expiry, qtyMilli, qtyMilli, cost, u.id, now, now],
         );
-        // Re-read inside BEGIN IMMEDIATE; never calculate the balance from a stale pre-transaction row.
         final current = db.selectOne('SELECT qty_milli, cost_cents FROM products WHERE id = ?', [productId]);
         if (current == null) throw ApiError(404, 'الصنف لم يعد موجوداً');
         final currentMilli = current['qty_milli'] as int;
@@ -670,23 +681,24 @@ extension _InventoryRoutes on AbdulmalikErpServer {
           );
         }
         _recordOutbox('inventory.batch.received', id, {
-          'productId': productId,
-          'warehouseId': warehouseId,
-          'batchNumber': batchNumber,
-          'quantityMilli': qtyMilli,
-          'costCents': cost,
-          'expiryDate': expiry,
+          'productId': productId, 'warehouseId': warehouseId, 'batchNumber': batchNumber,
+          'quantityMilli': qtyMilli, 'costCents': cost, 'expiryDate': expiry,
         });
+        final result = <String, Object?>{'batch': _batchJson(db.selectOne('SELECT * FROM product_batches WHERE id = ?', [id])!)};
+        if (key != null) _rememberIdempotency('batch_receive', key, idempotencyBody, result);
+        return result;
       });
     } on ApiError {
       rethrow;
     } catch (_) {
       throw ApiError(409, 'رقم التشغيلة موجود مسبقاً لهذا الصنف في المستودع');
     }
-    _audit(u.id, 'product.batch.receive', 'product', productId, '$batchNumber: $qtyMilli');
-    _broadcast('products');
-    _broadcast('stock');
-    return {'batch': _batchJson(db.selectOne('SELECT * FROM product_batches WHERE id = ?', [id])!)};
+    if (!replayed) {
+      _audit(u.id, 'product.batch.receive', 'product', productId, '$batchNumber: $qtyMilli');
+      _broadcast('products');
+      _broadcast('stock');
+    }
+    return response;
   }
 
   Future<Object?> _changeBatchStatus(Request req, AuthUser u) async {
