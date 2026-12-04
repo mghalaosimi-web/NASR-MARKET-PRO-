@@ -405,18 +405,15 @@ extension _StockRoutes on AbdulmalikErpServer {
   Future<Object?> _createPurchase(Request req, AuthUser u) async {
     await _requireLicense();
     final body = await _body(req);
-    final rawIdempotencyKey = body['idempotencyKey'];
-    if (rawIdempotencyKey != null && rawIdempotencyKey is! String) throw ApiError(400, 'مفتاح منع التكرار غير صحيح');
-    final idempotencyKey = rawIdempotencyKey is String ? rawIdempotencyKey.trim() : null;
-    if (idempotencyKey != null && (idempotencyKey.length < 8 || idempotencyKey.length > 128)) {
-      throw ApiError(400, 'مفتاح منع التكرار غير صحيح');
-    }
+    final idempotencyKey = _validatedIdempotencyKey(body);
     if (idempotencyKey != null) {
-      final existing = db.selectOne('SELECT id, number FROM purchases WHERE idempotency_key = ?', [idempotencyKey]);
-      if (existing != null) {
-        final row = db.selectOne('$_purchaseSelect WHERE p.id = ?', [existing['id']])!;
-        return {'purchase': _purchaseSummary(row), 'number': existing['number']};
+      final replay = _idempotencyReplay('purchase_create', idempotencyKey, body);
+      if (replay != null) {
+        final row = db.selectOne('$_purchaseSelect WHERE p.id = ?', [replay['purchaseId']])!;
+        return {'purchase': _purchaseSummary(row), 'number': replay['number']};
       }
+      final legacyKey = db.selectOne('SELECT id FROM purchases WHERE idempotency_key = ?', [idempotencyKey]);
+      if (legacyKey != null) throw ApiError(409, 'مفتاح منع التكرار مستخدم في سجل شراء أقدم؛ أرسل مفتاحاً جديداً');
     }
     final supplierId = body['supplierId'] as String?;
     if (supplierId != null && db.selectOne('SELECT id FROM suppliers WHERE id = ?', [supplierId]) == null) {
@@ -519,11 +516,13 @@ extension _StockRoutes on AbdulmalikErpServer {
     String? reusedPurchaseId;
     final number = db.transaction(() {
       if (idempotencyKey != null) {
-        final existing = db.selectOne('SELECT id, number FROM purchases WHERE idempotency_key = ?', [idempotencyKey]);
-        if (existing != null) {
-          reusedPurchaseId = existing['id'] as String;
-          return existing['number'] as int;
+        final replay = _idempotencyReplay('purchase_create', idempotencyKey, body);
+        if (replay != null) {
+          reusedPurchaseId = replay['purchaseId'] as String;
+          return replay['number'] as int;
         }
+        final legacyKey = db.selectOne('SELECT id FROM purchases WHERE idempotency_key = ?', [idempotencyKey]);
+        if (legacyKey != null) throw ApiError(409, 'مفتاح منع التكرار مستخدم في سجل شراء أقدم؛ أرسل مفتاحاً جديداً');
       }
       final number = db.selectOne('SELECT COALESCE(MAX(number), 0) + 1 AS n FROM purchases')!['n'] as int;
       db.execute(
@@ -594,6 +593,9 @@ extension _StockRoutes on AbdulmalikErpServer {
           ],
           userId: u.id,
         );
+      }
+      if (idempotencyKey != null) {
+        _rememberIdempotency('purchase_create', idempotencyKey, body, {'purchaseId': id, 'number': number});
       }
       _recordOutbox('purchase.created', id, {
         'id': id,
