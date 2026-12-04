@@ -1031,4 +1031,13 @@ const _migrations = <String>[
   VALUES('acc-1110', '1110', 'نقدية محفوظة بالخزنة', 'acc-1000', 'asset', 'debit', 1, 1, datetime('now'), datetime('now'));
   ''',
 
+
+  // v26: حساب إيراد خدمات الصيانة وسلف العملاء لقيود دورة التذاكر.
+  '''
+  INSERT INTO accounts(id, code, name, parent_id, account_type, normal_balance, is_active, allow_posting, created_at, updated_at)
+  VALUES('acc-2300', '2300', 'دفعات مقدمة من العملاء', 'acc-2000', 'liability', 'credit', 1, 1, datetime('now'), datetime('now'));
+  INSERT INTO accounts(id, code, name, parent_id, account_type, normal_balance, is_active, allow_posting, created_at, updated_at)
+  VALUES('acc-4400', '4400', 'إيرادات خدمات الصيانة', 'acc-4000', 'revenue', 'credit', 1, 1, datetime('now'), datetime('now'));
+  ''',
+
 ];
