@@ -334,6 +334,10 @@ void main() {
     final first = await cashier.post('/api/sales', payload);
     final second = await cashier.post('/api/sales', payload);
     expect(first['sale']['id'], second['sale']['id']);
+    await expectApiError(
+      cashier.post('/api/sales', {...payload, 'payments': [{'method': 'cash', 'amountCents': 2400}]}),
+      409,
+    );
 
     final stored = await owner.get('/api/products', query: {'q': 'بيع غير مكرر'});
     expect((stored['products'] as List).single['qty'], 0);
