@@ -162,8 +162,8 @@ This section records review evidence only. It does not authorize merging, releas
 ### Verification evidence
 - The intermediate source/test head 387d00abe2981bac5122621b7eaff09fde50fd09 passed GitHub Actions run [47438177084](https://github.com/mghalaosimi-web/NASR-MARKET-PRO-/actions/runs/47438177084): analyzer completed successfully with 69 info diagnostics; 118 tests passed.
 - Final source head including ZIP checksum verification: a50b2938990597ed087ceed714eafd61a9a51354.
-- Current-head validation run [47438274297](https://github.com/mghalaosimi-web/NASR-MARKET-PRO-/actions/runs/47438274297) and push run [47438268991](https://github.com/mghalaosimi-web/NASR-MARKET-PRO-/actions/runs/47438268991) were started for that exact source head. At the time of this report update, final-head test and Windows jobs had not yet completed; do not treat the intermediate 118-test result as proof for the later checksum-verification commit.
-- Windows installer smoke status for the final source head remains pending until its dependent validation job succeeds and the Windows job completes.
+- Exact-source-head validation for a50b2938990597ed087ceed714eafd61a9a51354 passed in [PR run 47438274297](https://github.com/mghalaosimi-web/NASR-MARKET-PRO-/actions/runs/47438274297): analyzer succeeded with 69 info-level diagnostics and no blocking analyzer errors; **118 tests passed**. The paired push run [47438268991](https://github.com/mghalaosimi-web/NASR-MARKET-PRO-/actions/runs/47438268991) also passed its validation job on the same SHA.
+- Windows build, installer packaging and smoke test are running in the dependent Windows job for the exact source head; results are not yet accepted until the job completes.
 
 ### Remaining acceptance limitations
 - A disposable restore drill against a real clean database and an upgraded v19 database has not yet been completed; automated tests are not a substitute for a full operational restore rehearsal.
