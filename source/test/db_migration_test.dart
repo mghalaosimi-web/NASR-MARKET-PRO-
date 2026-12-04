@@ -39,4 +39,49 @@ void main() {
     db.close();
     await dir.delete(recursive: true);
   });
+  test('v19 aggregate sale returns migrate to explicit legacy return documents without inventing tender metadata', () async {
+    final dir = await Directory.systemTemp.createTemp('nasr_legacy_returns');
+    final path = '${dir.path}/legacy.db';
+    var db = AppDb.open(path);
+    final now = DateTime.utc(2025, 6, 1).toIso8601String();
+
+    db.execute(
+      'INSERT INTO sales(id, number, subtotal_cents, discount_cents, total_cents, paid_cents, returned_cents, created_at) '
+      'VALUES(?, ?, ?, 0, ?, ?, ?, ?)',
+      ['legacy-sale-1', 1, 1000, 1000, 1000, 500, now],
+    );
+    db.execute(
+      'INSERT INTO sale_items(id, sale_id, product_id, name, qty, unit_price_cents, cost_cents, returned_qty, '
+      'qty_milli, base_qty_milli, returned_qty_milli, returned_base_qty_milli, returned_batch_allocations) '
+      "VALUES('legacy-item-1', 'legacy-sale-1', NULL, 'صنف قديم', 2, 500, 200, 1, 2000, 2000, 1000, 1000, '[]')",
+    );
+
+    // Simulate a real v19 file: v20+ objects do not exist and user_version is 19.
+    db.raw.execute('DROP TABLE supplier_refunds');
+    db.raw.execute('DROP TABLE idempotency_requests');
+    db.raw.execute('DROP TABLE sale_return_items');
+    db.raw.execute('DROP TABLE sale_returns');
+    db.raw.userVersion = 19;
+    db.close();
+
+    db = AppDb.open(path);
+    final header = db.selectOne("SELECT * FROM sale_returns WHERE sale_id = 'legacy-sale-1'");
+    expect(header, isNotNull);
+    expect(header!['total_cents'], 500);
+    expect(header['cash_back_cents'], 0);
+    expect(header['payment_method'], 'legacy_unknown');
+    expect(header['note'].toString(), contains('لا تتوفر تفاصيل'));
+    final line = db.selectOne("SELECT * FROM sale_return_items WHERE sale_return_id = ?", [header['id']]);
+    expect(line, isNotNull);
+    expect(line!['quantity_milli'], 1000);
+    expect(line['base_quantity_milli'], 1000);
+
+    db.close();
+    db = AppDb.open(path);
+    expect(db.select("SELECT id FROM sale_returns WHERE sale_id = 'legacy-sale-1'").length, 1);
+    db.close();
+    await dir.delete(recursive: true);
+  });
+
+
 }
