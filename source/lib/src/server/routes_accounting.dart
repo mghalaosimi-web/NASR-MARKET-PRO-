@@ -182,6 +182,13 @@ extension _AccountingRoutes on AbdulmalikErpServer {
       if (subledgerControlCodes.contains(code)) {
         throw ApiError(409, 'الحساب $code مرتبط بدفتر فرعي؛ يجب استيراد رصيده عبر رصيد افتتاحي تفصيلي حتى لا ينفصل الأستاذ عن الدفتر الفرعي');
       }
+      final account = db.selectOne('SELECT account_type, is_active, allow_posting FROM accounts WHERE code = ?', [code]);
+      if (account == null || account['is_active'] != 1 || account['allow_posting'] != 1) {
+        throw ApiError(400, 'حساب الرصيد الافتتاحي غير موجود أو غير قابل للترحيل: $code');
+      }
+      if (!const {'asset', 'liability', 'equity'}.contains(account['account_type'])) {
+        throw ApiError(400, 'الأرصدة الافتتاحية تقبل حسابات الميزانية فقط، وليس حسابات الإيرادات والمصروفات');
+      }
       final debit = _cents(raw['debitCents'] ?? 0, 'المدين');
       final credit = _cents(raw['creditCents'] ?? 0, 'الدائن');
       if ((debit == 0 && credit == 0) || (debit > 0 && credit > 0)) {
