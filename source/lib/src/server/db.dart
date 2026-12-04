@@ -880,4 +880,36 @@ const _migrations = <String>[
   BEGIN SELECT RAISE(ABORT, 'barcode already assigned to a product'); END;
   ''',
 
+
+  // v20: مستندات مرتجعات البيع وبنودها مع مفتاح منع التكرار.
+  `
+  CREATE TABLE sale_returns (
+    id                TEXT PRIMARY KEY,
+    return_no         INTEGER NOT NULL UNIQUE,
+    sale_id           TEXT NOT NULL REFERENCES sales(id) ON DELETE RESTRICT,
+    total_cents       INTEGER NOT NULL CHECK (total_cents >= 0),
+    cash_back_cents   INTEGER NOT NULL DEFAULT 0 CHECK (cash_back_cents >= 0),
+    payment_method    TEXT NOT NULL,
+    idempotency_key   TEXT UNIQUE,
+    note              TEXT,
+    user_id           TEXT REFERENCES users(id),
+    created_at        TEXT NOT NULL
+  );
+  CREATE INDEX idx_sale_returns_sale ON sale_returns(sale_id, return_no);
+
+  CREATE TABLE sale_return_items (
+    id                         TEXT PRIMARY KEY,
+    sale_return_id             TEXT NOT NULL REFERENCES sale_returns(id) ON DELETE RESTRICT,
+    sale_item_id               TEXT NOT NULL REFERENCES sale_items(id) ON DELETE RESTRICT,
+    product_id                 TEXT REFERENCES products(id) ON DELETE RESTRICT,
+    quantity_milli             INTEGER NOT NULL CHECK (quantity_milli > 0),
+    base_quantity_milli        INTEGER NOT NULL CHECK (base_quantity_milli >= 0),
+    unit_price_cents           INTEGER NOT NULL CHECK (unit_price_cents >= 0),
+    cost_cents                 INTEGER NOT NULL CHECK (cost_cents >= 0),
+    returned_batch_allocations TEXT NOT NULL DEFAULT '[]'
+  );
+  CREATE INDEX idx_sale_return_items_return ON sale_return_items(sale_return_id);
+  CREATE INDEX idx_sale_return_items_sale_item ON sale_return_items(sale_item_id);
+  `,
+
 ];

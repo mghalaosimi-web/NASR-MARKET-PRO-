@@ -698,4 +698,79 @@ void main() {
     expect(row['qty'], 738);
   });
 
+
+  test('sales return idempotency prevents duplicate stock, cash and journal effects', () async {
+    final product = await createProduct('مرتجع آمن');
+    final id = product['id'] as String;
+    await owner.post('/api/products/$id/batches', {
+      'batchNumber': 'RETURN-SAFE-01',
+      'expiryDate': '2027-12-01',
+      'quantityMilli': 2000,
+      'costCents': 1000,
+    });
+    final sale = await cashier.post('/api/sales', {
+      'items': [{'productId': id, 'qty': 2}],
+      'payments': [{'method': 'cash', 'amountCents': 3000}],
+    });
+    final saleId = sale['sale']['id'] as String;
+    final saleItemId = (sale['items'] as List).single['id'] as String;
+    final payload = {
+      'items': [{'saleItemId': saleItemId, 'quantityMilli': 1000}],
+      'method': 'cash',
+      'idempotencyKey': 'sale-return-safe-0001',
+    };
+
+    final first = await cashier.post('/api/sales/$saleId/return', payload);
+    final replay = await cashier.post('/api/sales/$saleId/return', payload);
+    expect(first['returnId'], replay['returnId']);
+    expect(first['returnNumber'], replay['returnNumber']);
+    expect(replay['idempotentReplay'], true);
+
+    final stored = await owner.get('/api/products', query: {'q': 'مرتجع آمن'});
+    expect((stored['products'] as List).single['qtyMilli'], 1000);
+    final batches = (await owner.get('/api/products/$id/batches'))['batches'] as List;
+    expect(batches.single['qtyMilli'], 1000);
+    final journal = await owner.get('/api/accounting/journal');
+    expect((journal['entries'] as List).where((e) => e['sourceType'] == 'sale_return').length, 1);
+  });
+
+  test('concurrent sales returns cannot return more than the sold quantity', () async {
+    final product = await createProduct('منع تكرار المرتجع المتزامن');
+    final id = product['id'] as String;
+    await owner.post('/api/products/$id/batches', {
+      'batchNumber': 'RETURN-RACE-01',
+      'expiryDate': '2027-12-01',
+      'quantityMilli': 2000,
+      'costCents': 1000,
+    });
+    final sale = await cashier.post('/api/sales', {
+      'items': [{'productId': id, 'qty': 2}],
+      'payments': [{'method': 'cash', 'amountCents': 3000}],
+    });
+    final saleId = sale['sale']['id'] as String;
+    final saleItemId = (sale['items'] as List).single['id'] as String;
+    final payload = {
+      'items': [{'saleItemId': saleItemId, 'quantityMilli': 2000}],
+      'method': 'cash',
+    };
+
+    final outcomes = await Future.wait([
+      cashier.post('/api/sales/$saleId/return', payload),
+      cashier.post('/api/sales/$saleId/return', payload),
+    ].map((request) async {
+      try {
+        await request;
+        return true;
+      } on ApiException catch (error) {
+        expect(error.status, 400);
+        return false;
+      }
+    }));
+    expect(outcomes.where((success) => success).length, 1);
+    final stored = await owner.get('/api/products', query: {'q': 'منع تكرار المرتجع المتزامن'});
+    expect((stored['products'] as List).single['qtyMilli'], 2000);
+    final batches = (await owner.get('/api/products/$id/batches'))['batches'] as List;
+    expect(batches.single['qtyMilli'], 2000);
+  });
+
 }

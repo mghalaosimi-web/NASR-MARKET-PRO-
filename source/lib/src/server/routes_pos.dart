@@ -826,49 +826,110 @@ extension _PosRoutes on AbdulmalikErpServer {
 
   Future<Object?> _returnSale(Request req, AuthUser u) async {
     final id = req.params['id']!;
-    final s = db.selectOne('SELECT * FROM sales WHERE id = ?', [id]);
-    if (s == null) throw ApiError(404, 'الفاتورة غير موجودة');
     final body = await _body(req);
     final wanted = body['items'];
     if (wanted is! List || wanted.isEmpty) throw ApiError(400, 'يُرجى تحديد الأصناف المراد إرجاعها');
+
+    final rawKey = body['idempotencyKey'];
+    if (rawKey != null && rawKey is! String) throw ApiError(400, 'مفتاح منع التكرار غير صحيح');
+    final idempotencyKey = rawKey is String ? rawKey.trim() : null;
+    if (idempotencyKey != null && (idempotencyKey.length < 8 || idempotencyKey.length > 128)) {
+      throw ApiError(400, 'مفتاح منع التكرار غير صحيح');
+    }
     final method = PaymentMethod.parse(body['method'] as String?);
 
-    var value = 0;
-    final plan = <({Map<String, Object?> item, int qtyMilli, int baseQtyMilli})>[];
-    for (final w in wanted) {
-      if (w is! Map) continue;
-      final item = db.selectOne('SELECT * FROM sale_items WHERE id = ? AND sale_id = ?', [w['saleItemId'], id]);
-      if (item == null) throw ApiError(400, 'الصنف غير مدرج في هذه الفاتورة');
-      final qtyMilli = w['quantityMilli'] is int
-          ? w['quantityMilli'] as int
-          : (w['qty'] is int ? (w['qty'] as int) * 1000 : 0);
-      final soldQtyMilli = (item['qty_milli'] as int?) ?? ((item['qty'] as int) * 1000);
-      final returnedQtyMilli = (item['returned_qty_milli'] as int?) ?? ((item['returned_qty'] as int) * 1000);
-      final leftMilli = soldQtyMilli - returnedQtyMilli;
-      if (qtyMilli <= 0) continue;
-      if (qtyMilli > leftMilli) {
-        throw ApiError(400, 'لا يمكن إرجاع كمية تتجاوز الكمية المباعة من "${item['name']}"');
+    // All reads that determine returnable quantities now occur inside BEGIN IMMEDIATE.
+    // This serializes concurrent returns and prevents two requests from returning
+    // the same remaining quantity.
+    final result = db.transaction(() {
+      final sale = db.selectOne('SELECT * FROM sales WHERE id = ?', [id]);
+      if (sale == null) throw ApiError(404, 'الفاتورة غير موجودة');
+
+      if (idempotencyKey != null) {
+        final existing = db.selectOne(
+          'SELECT * FROM sale_returns WHERE idempotency_key = ?',
+          [idempotencyKey],
+        );
+        if (existing != null) {
+          if (existing['sale_id'] != id) {
+            throw ApiError(409, 'مفتاح منع التكرار مستخدم لمرتجع فاتورة أخرى');
+          }
+          return <String, Object?>{
+            'returnId': existing['id'],
+            'returnNumber': existing['return_no'],
+            'refundCents': existing['cash_back_cents'],
+            'returnValueCents': existing['total_cents'],
+            'replayed': true,
+          };
+        }
       }
-      final soldBaseQtyMilli = (item['base_qty_milli'] as int?) ?? soldQtyMilli;
-      final convertedBase = qtyMilli * soldBaseQtyMilli;
-      if (convertedBase % soldQtyMilli != 0) throw ApiError(400, 'كمية المرتجع لا تتوافق مع دقة وحدة البيع');
-      final baseQtyMilli = convertedBase ~/ soldQtyMilli;
-      plan.add((item: item, qtyMilli: qtyMilli, baseQtyMilli: baseQtyMilli));
-      value += (qtyMilli * (item['unit_price_cents'] as int) + 500) ~/ 1000;
-    }
-    if (plan.isEmpty) throw ApiError(400, 'يُرجى تحديد الأصناف المراد إرجاعها');
-    // الخصم بيتوزع على الأصناف بالنسبة، فالمرتجع بيتحسب بعد الخصم
-    final subtotal = s['subtotal_cents'] as int;
-    if ((s['discount_cents'] as int) > 0 && subtotal > 0) value = (value * (s['total_cents'] as int) + subtotal ~/ 2) ~/ subtotal;
 
-    // المرتجع بيقلل الآجل الأول، والباقي بيرجع للعميل فلوس
-    final due = (s['total_cents'] as int) - (s['returned_cents'] as int) - (s['paid_cents'] as int);
-    final cashBack = (value - (due > 0 ? due : 0)).clamp(0, value);
-    final returnId = _uuid.v4();
-    final returnedCost = plan.fold<int>(0, (sum, entry) =>
-        sum + ((entry.item['cost_cents'] as int) * entry.baseQtyMilli + 500) ~/ 1000);
+      var value = 0;
+      final plan = <({Map<String, Object?> item, int qtyMilli, int baseQtyMilli})>[];
+      final seenItems = <String>{};
+      for (final raw in wanted) {
+        if (raw is! Map || raw['saleItemId'] is! String) {
+          throw ApiError(400, 'بيانات بند المرتجع غير صحيحة');
+        }
+        final saleItemId = raw['saleItemId'] as String;
+        if (!seenItems.add(saleItemId)) {
+          throw ApiError(400, 'لا تكرر الصنف نفسه في مستند المرتجع');
+        }
+        final item = db.selectOne(
+          'SELECT * FROM sale_items WHERE id = ? AND sale_id = ?',
+          [saleItemId, id],
+        );
+        if (item == null) throw ApiError(400, 'الصنف غير مدرج في هذه الفاتورة');
 
-    db.transaction(() {
+        final qtyMilli = raw['quantityMilli'] is int
+            ? raw['quantityMilli'] as int
+            : (raw['qty'] is int ? (raw['qty'] as int) * 1000 : 0);
+        final soldQtyMilli = (item['qty_milli'] as int?) ?? ((item['qty'] as int) * 1000);
+        final returnedQtyMilli = (item['returned_qty_milli'] as int?) ?? ((item['returned_qty'] as int) * 1000);
+        final leftMilli = soldQtyMilli - returnedQtyMilli;
+        if (qtyMilli <= 0) throw ApiError(400, 'كمية المرتجع يجب أن تكون أكبر من صفر');
+        if (qtyMilli > leftMilli) {
+          throw ApiError(400, 'لا يمكن إرجاع كمية تتجاوز الكمية المباعة المتبقية من "${item['name']}"');
+        }
+
+        final soldBaseQtyMilli = (item['base_qty_milli'] as int?) ?? soldQtyMilli;
+        final convertedBase = qtyMilli * soldBaseQtyMilli;
+        if (convertedBase % soldQtyMilli != 0) {
+          throw ApiError(400, 'كمية المرتجع لا تتوافق مع دقة وحدة البيع');
+        }
+        final baseQtyMilli = convertedBase ~/ soldQtyMilli;
+        plan.add((item: item, qtyMilli: qtyMilli, baseQtyMilli: baseQtyMilli));
+        value += (qtyMilli * (item['unit_price_cents'] as int) + 500) ~/ 1000;
+      }
+      if (plan.isEmpty) throw ApiError(400, 'يُرجى تحديد الأصناف المراد إرجاعها');
+
+      // الخصم بيتوزع على الأصناف بالنسبة، فالمرتجع بيتحسب بعد الخصم.
+      final subtotal = sale['subtotal_cents'] as int;
+      if ((sale['discount_cents'] as int) > 0 && subtotal > 0) {
+        value = (value * (sale['total_cents'] as int) + subtotal ~/ 2) ~/ subtotal;
+      }
+
+      // المرتجع بيقلل الآجل الأول، والباقي بيرجع للعميل فلوس.
+      final due = (sale['total_cents'] as int) -
+          (sale['returned_cents'] as int) -
+          (sale['paid_cents'] as int);
+      final cashBack = (value - (due > 0 ? due : 0)).clamp(0, value);
+      final returnId = _uuid.v4();
+      final returnedCost = plan.fold<int>(
+        0,
+        (sum, entry) => sum + ((entry.item['cost_cents'] as int) * entry.baseQtyMilli + 500) ~/ 1000,
+      );
+      final returnNo = db.selectOne(
+        'SELECT COALESCE(MAX(return_no), 0) + 1 AS n FROM sale_returns',
+      )!['n'] as int;
+      final now = nowIso();
+
+      db.execute(
+        'INSERT INTO sale_returns(id, return_no, sale_id, total_cents, cash_back_cents, payment_method, idempotency_key, note, user_id, created_at) '
+        'VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+        [returnId, returnNo, id, value, cashBack, method.name, idempotencyKey, _optionalText(body, 'note'), u.id, now],
+      );
+
       for (final entry in plan) {
         final item = entry.item;
         final qtyMilli = entry.qtyMilli;
@@ -876,12 +937,20 @@ extension _PosRoutes on AbdulmalikErpServer {
         final originalBatchAllocations = item['batch_allocations'] as String? ?? '[]';
         final hasBatchAllocations = (jsonDecode(originalBatchAllocations) as List).isNotEmpty;
         final returnedBatchAllocations = _restoreProductBatches(item, baseQtyMilli);
+
         db.execute(
           'UPDATE sale_items SET returned_qty = (returned_qty_milli + ?) / 1000, '
           'returned_qty_milli = returned_qty_milli + ?, returned_base_qty_milli = returned_base_qty_milli + ?, '
           'returned_batch_allocations = ? WHERE id = ?',
           [qtyMilli, qtyMilli, baseQtyMilli, returnedBatchAllocations, item['id']],
         );
+        db.execute(
+          'INSERT INTO sale_return_items(id, sale_return_id, sale_item_id, product_id, quantity_milli, base_quantity_milli, unit_price_cents, cost_cents, returned_batch_allocations) '
+          'VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?)',
+          [_uuid.v4(), returnId, item['id'], item['product_id'], qtyMilli, baseQtyMilli,
+            item['unit_price_cents'], item['cost_cents'], returnedBatchAllocations],
+        );
+
         if (item['product_id'] != null) {
           _moveStockMilli(
             item['product_id'] as String,
@@ -895,27 +964,48 @@ extension _PosRoutes on AbdulmalikErpServer {
           );
           if (hasBatchAllocations) {
             final allocations = (jsonDecode(returnedBatchAllocations) as List).whereType<Map>().toList();
-            var runningGlobal = (db.selectOne('SELECT qty_milli FROM products WHERE id = ?', [item['product_id']])!['qty_milli'] as int) - baseQtyMilli;
+            var runningGlobal = (db.selectOne(
+              'SELECT qty_milli FROM products WHERE id = ?',
+              [item['product_id']],
+            )!['qty_milli'] as int) - baseQtyMilli;
             for (final allocation in allocations) {
               final allocated = allocation['quantityMilli'] as int;
               runningGlobal += allocated;
               db.execute(
                 'INSERT INTO stock_moves(product_id, qty_change, qty_after, qty_change_milli, qty_after_milli, warehouse_id, batch_id, reason, ref_type, ref_id, note, user_id, created_at) '
                 'VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-                [item['product_id'], allocated ~/ 1000, runningGlobal ~/ 1000, allocated, runningGlobal, allocation['warehouseId'], allocation['batchId'], 'return', 'sale', id, 'إرجاع إلى الدفعة الأصلية', u.id, nowIso()],
+                [item['product_id'], allocated ~/ 1000, runningGlobal ~/ 1000, allocated, runningGlobal,
+                  allocation['warehouseId'], allocation['batchId'], 'return', 'sale', id,
+                  'إرجاع إلى الدفعة الأصلية', u.id, nowIso()],
               );
             }
           }
         }
         if (item['unit_id'] != null) {
-          db.execute("UPDATE units SET status = 'in_stock', sale_id = NULL, sold_at = NULL, updated_at = ? WHERE id = ?", [nowIso(), item['unit_id']]);
+          db.execute(
+            "UPDATE units SET status = 'in_stock', sale_id = NULL, sold_at = NULL, updated_at = ? WHERE id = ?",
+            [nowIso(), item['unit_id']],
+          );
           _broadcast('units');
         }
       }
-      db.execute('UPDATE sales SET returned_cents = returned_cents + ?, paid_cents = paid_cents - ? WHERE id = ?', [value, cashBack, id]);
+
+      db.execute(
+        'UPDATE sales SET returned_cents = returned_cents + ?, paid_cents = paid_cents - ? WHERE id = ?',
+        [value, cashBack, id],
+      );
       if (cashBack > 0) {
-        _cashMove('sale_refund', -cashBack, method, userId: u.id, refType: 'sale', refId: id, note: 'مرتجع فاتورة #${s['number']}');
+        _cashMove(
+          'sale_refund',
+          -cashBack,
+          method,
+          userId: u.id,
+          refType: 'sale',
+          refId: id,
+          note: 'مرتجع فاتورة #${sale['number']}',
+        );
       }
+
       final journalLines = <Map<String, Object?>>[
         if (value > 0) {'accountCode': '4300', 'debitCents': value, 'creditCents': 0, 'description': 'مردودات المبيعات'},
         if (cashBack > 0) {'accountCode': _paymentAccount(method), 'debitCents': 0, 'creditCents': cashBack, 'description': 'المبلغ المعاد للعميل'},
@@ -923,20 +1013,50 @@ extension _PosRoutes on AbdulmalikErpServer {
         if (returnedCost > 0) {'accountCode': '1300', 'debitCents': returnedCost, 'creditCents': 0, 'description': 'إعادة البضاعة للمخزون'},
         if (returnedCost > 0) {'accountCode': '5100', 'debitCents': 0, 'creditCents': returnedCost, 'description': 'عكس تكلفة البضاعة المباعة'},
       ];
-      if (journalLines.isNotEmpty) _postJournal(
-        sourceType: 'sale_return',
-        sourceId: returnId,
-        description: 'مرتجع فاتورة #${s['number']}',
-        lines: journalLines,
-        userId: u.id,
-      );
-      _recordOutbox('sale.returned', returnId, {'saleId': id, 'returnValueCents': value, 'cashBackCents': cashBack});
+      if (journalLines.isNotEmpty) {
+        _postJournal(
+          sourceType: 'sale_return',
+          sourceId: returnId,
+          description: 'مرتجع فاتورة #${sale['number']}',
+          lines: journalLines,
+          userId: u.id,
+        );
+      }
+      _recordOutbox('sale.returned', returnId, {
+        'saleId': id,
+        'returnNumber': returnNo,
+        'returnValueCents': value,
+        'cashBackCents': cashBack,
+        'method': method.name,
+        'items': [
+          for (final entry in plan)
+            {'saleItemId': entry.item['id'], 'quantityMilli': entry.qtyMilli, 'baseQuantityMilli': entry.baseQtyMilli},
+        ],
+      });
+
+      return <String, Object?>{
+        'returnId': returnId,
+        'returnNumber': returnNo,
+        'refundCents': cashBack,
+        'returnValueCents': value,
+        'replayed': false,
+      };
     });
-    _audit(u.id, 'sale.return', 'sale', id, '#${s['number']} ${_money(value)}');
-    _broadcast('products');
-    _broadcast('sales');
-    _broadcast('cash');
-    return {..._saleDetail(id), 'refundCents': cashBack, 'returnValueCents': value};
+
+    if (result['replayed'] != true) {
+      _audit(u.id, 'sale.return', 'sale', id, '#${result['returnNumber']} ${_money(result['returnValueCents'] as int)}');
+      _broadcast('products');
+      _broadcast('sales');
+      _broadcast('cash');
+    }
+    return {
+      ..._saleDetail(id),
+      'refundCents': result['refundCents'],
+      'returnValueCents': result['returnValueCents'],
+      'returnId': result['returnId'],
+      'returnNumber': result['returnNumber'],
+      'idempotentReplay': result['replayed'],
+    };
   }
 
   // ================================================================ cash drawer
