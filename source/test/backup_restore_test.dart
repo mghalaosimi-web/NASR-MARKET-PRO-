@@ -28,7 +28,7 @@ void main() {
     return File(path);
   }
 
-  File makeArchive(String path, File database) {
+  File makeArchive(String path, File database, {bool includeLogo = false}) {
     final archive = Archive();
     final bytes = database.readAsBytesSync();
     archive.addFile(ArchiveFile('nasr_market.db', bytes.length, bytes));
@@ -39,6 +39,7 @@ void main() {
       'serverId': 'test-server',
     }));
     archive.addFile(ArchiveFile('backup.json', manifest.length, manifest));
+    if (includeLogo) archive.addFile(ArchiveFile('logo.png', 3, [1, 2, 3]));
     final encoded = ZipEncoder().encode(archive);
     return File(path)..writeAsBytesSync(encoded, flush: true);
   }
@@ -102,5 +103,20 @@ void main() {
       ..writeAsBytesSync(ZipEncoder().encode(archive));
     expect(backupArchiveIsValid(zip.path), isFalse);
     expect(File('${dir.parent.path}/escape.txt').existsSync(), isFalse);
+  });
+  test('rolls back the active database when an asset swap fails after database replacement', () {
+    final active = makeDatabase('${dir.path}/nasr_market.db', 'keep-original');
+    final source = makeDatabase('${dir.path}/source.db', 'should-not-remain');
+    Directory('${dir.path}/backups').createSync(recursive: true);
+    final backup = makeArchive('${dir.path}/backups/with-logo.zip', source, includeLogo: true);
+    File('${dir.path}/restore.pending').writeAsStringSync(backup.path);
+    // A directory at the logo file path forces the later asset rename to fail
+    // after the staged database has already been installed.
+    Directory('${dir.path}/logo.png').createSync();
+
+    expect(() => applyPendingRestore(dir.path), throwsA(anything));
+    expect(markerIn(active.path), 'keep-original');
+    expect(File('${dir.path}/restore.pending').existsSync(), isTrue);
+    expect(Directory('${dir.path}/backups').listSync().any((e) => e.path.contains('before-restore-')), isTrue);
   });
 }
