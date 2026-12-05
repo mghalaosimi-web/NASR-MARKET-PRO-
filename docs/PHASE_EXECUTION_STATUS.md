@@ -223,3 +223,16 @@ All edits in this follow-up target only `feature/supermarket-batches-weight`. PR
 - **123 tests passed** on that exact source SHA. This includes the corrected v25-to-v26 repair-ledger migration fixture with required phone and normalized-phone fields.
 - Windows job `145434090925` in push run [47445322970](https://github.com/mghalaosimi-web/NASR-MARKET-PRO-/actions/runs/47445322970) had started but had not yet completed Flutter installation, Windows packaging, installer smoke or artifact upload at the time of this update. Windows remains unaccepted until those steps pass.
 - This report update is documentation-only; the tested application source SHA remains `de28a1665436e874e46046f168d765869f3777df`.
+
+
+## Final CI completion — 2026-12-05
+
+- Exact application source SHA: `de28a1665436e874e46046f168d765869f3777df`.
+- PR validation run [47445330679](https://github.com/mghalaosimi-web/NASR-MARKET-PRO-/actions/runs/47445330679): both `validate` and `windows` jobs completed successfully.
+- Push validation run [47445322970](https://github.com/mghalaosimi-web/NASR-MARKET-PRO-/actions/runs/47445322970): both `validate` and `windows` jobs completed successfully.
+- Windows job completed Flutter installation, Inno Setup installation, Windows build/package, installer smoke test and artifact upload. The smoke test installed the app silently, verified the installed executable is a valid x64 PE and verified silent uninstall removed the executable.
+- Windows CI artifact: [NASR-MARKET-PRO-Windows-Setup.zip](https://github.com/mghalaosimi-web/NASR-MARKET-PRO-/actions/runs/47445322970/artifacts/15900485464), artifact ID `15900485464`, size 38,792,186 bytes, archive SHA-256 `617195a46d89e56c135f7b628d4ddb66786ced0715d6fe99623bb99874c93ed5`. It is an unsigned CI artifact, not a production release.
+- Linux test result remains **123 tests passed** on the exact source SHA; analyzer completed with 71 info-level diagnostics and no blocking errors.
+- The branch tip after this evidence was recorded is documentation-only; a new workflow run is required to verify that resulting documentation commit's checks. Do not transfer source-test evidence to a later code SHA.
+- This closes the pending Windows CI/installer-smoke evidence item only. It does not close production acceptance, security/transport, full source-document cancellation, operational opening balances, bank/e-wallet reconciliation, batch-level counts/costing, remote outbox delivery/conflict handling, or real-shop acceptance.
+- PR #1 remains open/draft/unmerged. No `main` change, production database access, live migration, deployment or release occurred.
