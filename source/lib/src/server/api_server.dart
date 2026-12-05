@@ -10,6 +10,7 @@ import 'package:path/path.dart' as p;
 import 'package:shelf/shelf.dart';
 import 'package:shelf/shelf_io.dart' as shelf_io;
 import 'package:shelf_router/shelf_router.dart';
+import 'package:sqlite3/sqlite3.dart' as sqlite3;
 import 'package:shelf_web_socket/shelf_web_socket.dart';
 import 'package:uuid/uuid.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
@@ -28,6 +29,8 @@ import 'secret_box.dart';
 part 'firebase_sync.dart';
 part 'routes_approval.dart';
 part 'routes_pos.dart';
+part 'routes_inventory.dart';
+part 'routes_accounting.dart';
 part 'routes_repair_extra.dart';
 part 'routes_reports.dart';
 part 'routes_org.dart';
@@ -50,6 +53,20 @@ class ApiError implements Exception {
   final String message;
   @override
   String toString() => 'ApiError($status): $message';
+}
+
+/// Converts a quantity expressed in a packaging unit to milli-base-units
+/// without allowing signed 64-bit integer overflow.
+int _toBaseQuantityMilli(int quantityMilli, int factorMilli) {
+  if (quantityMilli <= 0 || factorMilli <= 0 ||
+      quantityMilli > 0x7fffffffffffffff ~/ factorMilli) {
+    throw ApiError(400, 'الكمية أو معامل التحويل يتجاوز الحد الحسابي الآمن');
+  }
+  final converted = quantityMilli * factorMilli;
+  if (converted % 1000 != 0) {
+    throw ApiError(400, 'دقة تحويل وحدة التعبئة تتجاوز دقة المخزون المسموح بها');
+  }
+  return converted ~/ 1000;
 }
 
 class AuthUser {
@@ -199,6 +216,8 @@ class AbdulmalikErpServer {
     _registerShopRoutes(r);
     _registerApprovalRoutes(r);
     _registerPosRoutes(r);
+    _registerInventoryRoutes(r);
+    _registerAccountingRoutes(r);
     _registerStockRoutes(r);
     _registerServiceRoutes(r);
     _registerRepairExtraRoutes(r);

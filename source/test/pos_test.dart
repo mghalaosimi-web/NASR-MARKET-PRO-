@@ -136,6 +136,21 @@ void main() {
     final cash = await cashier.get('/api/cash/current');
     expect(cash['session']['byMethod']['cash'], 50000);
     expect(cash['session']['expectedCashCents'], 50000);
+
+    final journal = await owner.get('/api/accounting/journal');
+    final saleEntries = (journal['entries'] as List).where((e) => e['sourceType'] == 'sale').toList();
+    expect(saleEntries.length, 1);
+    final entry = saleEntries.single as Map<String, dynamic>;
+    expect(entry['sourceType'], 'sale');
+    expect(entry['debitCents'], entry['creditCents']);
+    final detail = await owner.get('/api/accounting/journal/${entry['id']}');
+    final accountCodes = (detail['lines'] as List).map((line) => line['accountCode']).toSet();
+    expect(accountCodes, containsAll(['1100', '4100', '5100', '1300']));
+
+    await expectApiError(owner.post('/api/accounting/journal/${entry['id']}/reverse', {}), 409);
+    final trialBalance = await owner.get('/api/accounting/trial-balance');
+    expect(trialBalance['balanced'], true);
+    expect(trialBalance['totalDebitCents'], trialBalance['totalCreditCents']);
   });
 
   test('credit sale requires a customer and shows in their balance; collecting reduces it', () async {
@@ -207,13 +222,37 @@ void main() {
     expect(cash['session']['byType']['repair_payment'], 50000);
     expect(cash['session']['expectedCashCents'], 48000);
 
-    final closed = await cashier.post('/api/cash/close', {'countedCashCents': 47500, 'keptCashCents': 10000});
+    final closePayload = {'countedCashCents': 47500, 'keptCashCents': 10000, 'idempotencyKey': 'cash-close-key-0001'};
+    final closed = await cashier.post('/api/cash/close', closePayload);
+    final closeReplay = await cashier.post('/api/cash/close', closePayload);
+    expect(closed['closed']['id'], closeReplay['closed']['id']);
     expect(closed['closed']['differenceCents'], -500);
 
     // الوردية الجديدة بتبدأ بالفلوس اللي اتسابت في الدرج
     cash = await cashier.get('/api/cash/current');
     expect(cash['session']['openingCashCents'], 10000);
     expect(cash['session']['expectedCashCents'], 10000);
+    final reconciliation = await owner.get('/api/accounting/reconciliation');
+    final cashChecks = (reconciliation['checks'] as List).where((check) => const {'cash_drawer', 'safe_cash'}.contains(check['name'])).toList();
+    expect(cashChecks.length, 2);
+    expect(cashChecks.every((check) => check['reconciled'] == true), true);
+    await expectApiError(
+      cashier.post('/api/cash/moves', {'type': 'cash_from_safe', 'amountCents': 1000, 'method': 'cash'}),
+      403,
+    );
+    final fromSafePayload = {
+      'type': 'cash_from_safe',
+      'amountCents': 5000,
+      'method': 'cash',
+      'idempotencyKey': 'cash-from-safe-key-001',
+    };
+    await owner.post('/api/cash/moves', fromSafePayload);
+    await owner.post('/api/cash/moves', fromSafePayload);
+    cash = await cashier.get('/api/cash/current');
+    expect(cash['session']['expectedCashCents'], 15000);
+    final afterSafeTransfer = await owner.get('/api/accounting/reconciliation');
+    final afterSafeChecks = (afterSafeTransfer['checks'] as List).where((check) => const {'cash_drawer', 'safe_cash'}.contains(check['name'])).toList();
+    expect(afterSafeChecks.every((check) => check['reconciled'] == true), true);
 
     final sessions = await owner.get('/api/cash/sessions');
     expect((sessions['sessions'] as List).length, 2);
@@ -270,4 +309,138 @@ void main() {
     expect(old['priceCents'], 1500);
     expect(old['qty'], 4);
   });
+  test('concurrent sales cannot sell the same final stock unit twice', () async {
+    // فعّل سياسة منع المخزون السالب صراحةً؛ الإعداد غير المحدد لا يفرض هذه السياسة.
+    server.db.setSetting('allow_negative_stock', '0');
+    final p = await product('آخر قطعة متاحة', qty: 1, price: 5000);
+
+    Future<int?> attemptSale() async {
+      try {
+        await cashier.post('/api/sales', {
+          'items': [{'productId': p['id'], 'qty': 1}],
+          'payments': [{'method': 'cash', 'amountCents': 5000}],
+        });
+        return null;
+      } on ApiException catch (e) {
+        return e.status;
+      }
+    }
+
+    final outcomes = await Future.wait([attemptSale(), attemptSale()]);
+    expect(outcomes.where((status) => status == null).length, 1);
+    expect(outcomes.where((status) => status != null).length, 1);
+
+    final stored = await owner.get('/api/products', query: {'q': 'آخر قطعة متاحة'});
+    expect((stored['products'] as List).single['qty'], 0);
+
+    final moves = await owner.get('/api/products/${p['id']}/moves');
+    expect(
+      (moves['moves'] as List).where((move) => move['reason'] == 'sale').length,
+      1,
+    );
+  });
+
+  test('sale idempotency key prevents duplicate invoice stock move journal and outbox event', () async {
+    server.db.setSetting('allow_negative_stock', '0');
+    final p = await product('بيع غير مكرر', qty: 1, price: 2500);
+    final payload = {
+      'idempotencyKey': 'sale-retry-key-0001',
+      'items': [{'productId': p['id'], 'qty': 1}],
+      'payments': [{'method': 'cash', 'amountCents': 2500}],
+    };
+    final first = await cashier.post('/api/sales', payload);
+    final second = await cashier.post('/api/sales', payload);
+    expect(first['sale']['id'], second['sale']['id']);
+    await expectApiError(
+      cashier.post('/api/sales', {...payload, 'payments': [{'method': 'cash', 'amountCents': 2400}]}),
+      409,
+    );
+
+    final stored = await owner.get('/api/products', query: {'q': 'بيع غير مكرر'});
+    expect((stored['products'] as List).single['qty'], 0);
+    final moves = await owner.get('/api/products/${p['id']}/moves');
+    expect((moves['moves'] as List).where((m) => m['reason'] == 'sale').length, 1);
+    final journal = await owner.get('/api/accounting/journal');
+    expect((journal['entries'] as List).where((e) => e['sourceType'] == 'sale').length, 1);
+    final outbox = await owner.get('/api/sync/outbox');
+    expect((outbox['outbox'] as List).where((e) => e['eventType'] == 'sale.created').length, 1);
+  });
+
+  test('opening balances are balanced, idempotent and safely reversible', () async {
+    final payload = {
+      'entryDate': '2026-01-01',
+      'description': 'أرصدة افتتاحية اختبارية',
+      'idempotencyKey': 'opening-balance-key-001',
+      'lines': [
+        {'accountCode': '1600', 'debitCents': 250000, 'creditCents': 0},
+        {'accountCode': '3100', 'debitCents': 0, 'creditCents': 250000},
+      ],
+    };
+    final first = await owner.post('/api/accounting/opening-balances', payload);
+    final replay = await owner.post('/api/accounting/opening-balances', payload);
+    expect(first['entryId'], replay['entryId']);
+    await expectApiError(
+      owner.post('/api/accounting/opening-balances', {
+        ...payload,
+        'lines': [
+          {'accountCode': '1600', 'debitCents': 260000, 'creditCents': 0},
+          {'accountCode': '3100', 'debitCents': 0, 'creditCents': 260000},
+        ],
+      }),
+      409,
+    );
+    await expectApiError(
+      owner.post('/api/accounting/opening-balances', {
+        'description': 'رصيد دفتر فرعي غير مسموح',
+        'lines': [
+          {'accountCode': '1400', 'debitCents': 1000, 'creditCents': 0},
+          {'accountCode': '3100', 'debitCents': 0, 'creditCents': 1000},
+        ],
+      }),
+      409,
+    );
+    final entryId = first['entryId'] as String;
+    final reversalPayload = {'idempotencyKey': 'opening-reversal-key-001'};
+    final reversed = await owner.post('/api/accounting/journal/$entryId/reverse', reversalPayload);
+    final reversalReplay = await owner.post('/api/accounting/journal/$entryId/reverse', reversalPayload);
+    expect(reversed['reversalEntryId'], reversalReplay['reversalEntryId']);
+    final detail = await owner.get('/api/accounting/journal/$entryId');
+    expect(detail['entry']['status'], 'reversed');
+    final trial = await owner.get('/api/accounting/trial-balance');
+    expect(trial['balanced'], true);
+  });
+
+
+  test('cash deposits and owner withdrawals post balanced journals and replay once', () async {
+    final depositPayload = {
+      'type': 'deposit',
+      'amountCents': 7000,
+      'method': 'cash',
+      'note': 'تغذية خزنة اختبار',
+      'idempotencyKey': 'cash-deposit-key-001',
+    };
+    final deposit = await owner.post('/api/cash/moves', depositPayload);
+    final depositReplay = await owner.post('/api/cash/moves', depositPayload);
+    expect(deposit['session']['byType']['deposit'], depositReplay['session']['byType']['deposit']);
+    await expectApiError(
+      owner.post('/api/cash/moves', {...depositPayload, 'amountCents': 8000}),
+      409,
+    );
+
+    final withdrawal = await owner.post('/api/cash/moves', {
+      'type': 'withdraw',
+      'amountCents': 2000,
+      'method': 'cash',
+      'note': 'مسحوبات اختبار',
+      'idempotencyKey': 'cash-withdraw-key-001',
+    });
+    expect(withdrawal['session']['byType']['withdraw'], -2000);
+    final journal = await owner.get('/api/accounting/journal');
+    expect((journal['entries'] as List).where((e) => e['sourceType'] == 'cash_deposit').length, 1);
+    expect((journal['entries'] as List).where((e) => e['sourceType'] == 'cash_withdrawal').length, 1);
+    final trial = await owner.get('/api/accounting/trial-balance');
+    expect(trial['balanced'], true);
+  });
+
+
 }

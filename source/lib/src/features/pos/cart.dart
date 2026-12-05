@@ -31,7 +31,7 @@ class CartController extends Notifier<CartState> {
   @override
   CartState build() => const CartState();
 
-  void add(Product p, {int qty = 1, PhoneUnit? unit}) {
+  void add(Product p, {int qty = 1, PhoneUnit? unit, ProductUnit? productUnit}) {
     final lines = [...state.lines];
     if (unit != null) {
       // كل جهاز بـ IMEI سطر لوحده
@@ -39,13 +39,20 @@ class CartController extends Notifier<CartState> {
       state = state.copyWith(lines: [...lines, CartLine(p, unit: unit)]);
       return;
     }
-    final i = lines.indexWhere((l) => l.product.id == p.id && l.unit == null);
+    final i = lines.indexWhere((l) => l.product.id == p.id && l.unit == null && l.productUnit?.id == productUnit?.id);
     if (i >= 0) {
       lines[i].qty += qty;
     } else {
-      lines.add(CartLine(p, qty: qty));
+      lines.add(CartLine(p, qty: qty, productUnit: productUnit));
     }
     state = state.copyWith(lines: lines);
+  }
+
+  void setQuantityMilli(CartLine line, int quantityMilli) {
+    if (quantityMilli <= 0) return remove(line);
+    if (line.unit != null) return;
+    line.quantityMilli = quantityMilli;
+    state = state.copyWith(lines: [...state.lines]);
   }
 
   void setQty(CartLine line, int qty) {

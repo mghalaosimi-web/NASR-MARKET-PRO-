@@ -180,15 +180,26 @@ void main() {
     // باقي 2000 ج.م
     await expectApiError(owner.post('/api/tickets/${t['id']}/deliver', {'pin': pin}), 400);
 
-    final res = await owner.post('/api/tickets/${t['id']}/deliver', {
+    final deliveryPayload = {
       'pin': pin,
       'paymentCents': 200000,
       'paymentMethod': 'vodafoneCash',
-    });
+      'idempotencyKey': 'repair-delivery-key-001',
+    };
+    final res = await owner.post('/api/tickets/${t['id']}/deliver', deliveryPayload);
+    final replay = await owner.post('/api/tickets/${t['id']}/deliver', deliveryPayload);
     expect(res['ticket']['status'], 'delivered');
     expect(res['ticket']['paidCents'], 250000);
     expect(res['ticket']['hasLockSecret'], false, reason: 'lock secret is wiped on delivery');
-    await expectApiError(owner.post('/api/tickets/${t['id']}/deliver', {'pin': pin}), 400);
+    expect((replay['payments'] as List).length, (res['payments'] as List).length);
+    await expectApiError(owner.post('/api/tickets/${t['id']}/deliver', {'pin': pin}), 409);
+    final journal = await owner.get('/api/accounting/journal');
+    expect((journal['entries'] as List).where((e) => e['sourceType'] == 'repair_delivery').length, 1);
+    final trial = await owner.get('/api/accounting/trial-balance');
+    expect(trial['balanced'], true);
+    final reconciliation = await owner.get('/api/accounting/reconciliation');
+    final advances = (reconciliation['checks'] as List).singleWhere((check) => check['name'] == 'customer_advances');
+    expect(advances['reconciled'], true);
   });
 
   test('owner can deliver without PIN and with debt when explicit', () async {
@@ -201,7 +212,18 @@ void main() {
 
   test('payments and refunds', () async {
     final t = await intake();
-    await owner.post('/api/tickets/${t['id']}/payments', {'amountCents': 100000, 'method': 'instapay', 'kind': 'payment'});
+    final paymentPayload = {
+      'amountCents': 100000,
+      'method': 'instapay',
+      'kind': 'payment',
+      'idempotencyKey': 'repair-payment-key-001',
+    };
+    await owner.post('/api/tickets/${t['id']}/payments', paymentPayload);
+    await owner.post('/api/tickets/${t['id']}/payments', paymentPayload);
+    await expectApiError(
+      owner.post('/api/tickets/${t['id']}/payments', {...paymentPayload, 'amountCents': 90000}),
+      409,
+    );
     await expectApiError(
       owner.post('/api/tickets/${t['id']}/payments', {'amountCents': 999999, 'kind': 'refund'}),
       400,

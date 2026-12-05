@@ -69,6 +69,15 @@ void main() {
     expect(res['purchase']['totalCents'], 2 * 1450000 + 20 * 1800);
     expect(res['purchase']['dueCents'], 2 * 1450000 + 20 * 1800 - 2000000);
 
+    final journal = await owner.get('/api/accounting/journal');
+    expect((journal['entries'] as List).length, 1);
+    final purchaseEntry = (journal['entries'] as List).single as Map<String, dynamic>;
+    expect(purchaseEntry['sourceType'], 'purchase');
+    expect(purchaseEntry['debitCents'], purchaseEntry['creditCents']);
+    final purchaseDetail = await owner.get('/api/accounting/journal/${purchaseEntry['id']}');
+    final purchaseCodes = (purchaseDetail['lines'] as List).map((line) => line['accountCode']).toSet();
+    expect(purchaseCodes, containsAll(['1300', '1100', '2100']));
+
     final units = await cashier.get('/api/units', query: {'productId': model['id']});
     expect((units['units'] as List).length, 2);
     final products = await owner.get('/api/products', query: {'q': 'Galaxy'});
@@ -202,4 +211,36 @@ void main() {
     final cash = await cashier.get('/api/cash/current');
     expect(cash['session']['byType']['service'], 101000 - 198000 + 5200);
   });
+  test('purchase idempotency prevents duplicate receipt, payable journal and outbox', () async {
+    final product = (await owner.post('/api/products', {
+      'name': 'شراء مرة واحدة',
+      'category': 'مواد غذائية',
+      'costCents': 1000,
+      'priceCents': 1500,
+      'qty': 0,
+    }))['product'] as Map<String, dynamic>;
+    final payload = {
+      'idempotencyKey': 'purchase-retry-key-001',
+      'items': [{'productId': product['id'], 'qty': 2, 'unitCostCents': 1000}],
+      'paidCents': 2000,
+      'method': 'cash',
+    };
+    final first = await owner.post('/api/purchases', payload);
+    final second = await owner.post('/api/purchases', payload);
+    expect(first['purchase']['id'], second['purchase']['id']);
+    await expectApiError(
+      owner.post('/api/purchases', {...payload, 'paidCents': 1500}),
+      409,
+    );
+
+    final stored = await owner.get('/api/products', query: {'q': 'شراء مرة واحدة'});
+    expect((stored['products'] as List).single['qty'], 2);
+    final moves = await owner.get('/api/products/${product['id']}/moves');
+    expect((moves['moves'] as List).where((m) => m['reason'] == 'purchase').length, 1);
+    final journal = await owner.get('/api/accounting/journal');
+    expect((journal['entries'] as List).where((e) => e['sourceType'] == 'purchase').length, 1);
+    final outbox = await owner.get('/api/sync/outbox');
+    expect((outbox['outbox'] as List).where((e) => e['eventType'] == 'purchase.created').length, 1);
+  });
+
 }

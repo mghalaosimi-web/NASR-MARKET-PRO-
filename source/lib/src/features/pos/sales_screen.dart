@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:uuid/uuid.dart';
 
 import '../../core/format.dart';
 import '../../core/pos_models.dart';
@@ -180,6 +181,7 @@ class _ReturnDialogState extends ConsumerState<_ReturnDialog> {
   PaymentMethod _method = PaymentMethod.cash;
   bool _busy = false;
   String? _error;
+  String? _idempotencyKey;
 
   Future<void> _save() async {
     setState(() {
@@ -187,7 +189,9 @@ class _ReturnDialogState extends ConsumerState<_ReturnDialog> {
       _error = null;
     });
     try {
+      _idempotencyKey ??= const Uuid().v4();
       final res = await ref.read(sessionProvider).value!.api!.post('/api/sales/${widget.detail.sale.id}/return', {
+        'idempotencyKey': _idempotencyKey,
         'items': [for (final e in _qty.entries) if (e.value > 0) {'saleItemId': e.key, 'qty': e.value}],
         'method': _method.name,
       });
@@ -221,9 +225,21 @@ class _ReturnDialogState extends ConsumerState<_ReturnDialog> {
               title: Text(i.name),
               subtitle: Text('متاح ترجيع ${i.returnableQty} • ${money(i.unitPriceCents)}'),
               trailing: Row(mainAxisSize: MainAxisSize.min, children: [
-                IconButton(icon: const Icon(Icons.remove_rounded), onPressed: () => setState(() => _qty[i.id] = (_qty[i.id]! - 1).clamp(0, i.returnableQty))),
+                IconButton(
+                  icon: const Icon(Icons.remove_rounded),
+                  onPressed: () => setState(() {
+                    _qty[i.id] = (_qty[i.id]! - 1).clamp(0, i.returnableQty);
+                    _idempotencyKey = null;
+                  }),
+                ),
                 Text('${_qty[i.id]}'),
-                IconButton(icon: const Icon(Icons.add_rounded), onPressed: () => setState(() => _qty[i.id] = (_qty[i.id]! + 1).clamp(0, i.returnableQty))),
+                IconButton(
+                  icon: const Icon(Icons.add_rounded),
+                  onPressed: () => setState(() {
+                    _qty[i.id] = (_qty[i.id]! + 1).clamp(0, i.returnableQty);
+                    _idempotencyKey = null;
+                  }),
+                ),
               ]),
             ),
           const SizedBox(height: 8),
@@ -231,7 +247,14 @@ class _ReturnDialogState extends ConsumerState<_ReturnDialog> {
           const SizedBox(height: 6),
           Wrap(spacing: 8, children: [
             for (final m in PaymentMethod.values.where((m) => m != PaymentMethod.other))
-              ChoiceChip(label: Text(m.label), selected: _method == m, onSelected: (_) => setState(() => _method = m)),
+              ChoiceChip(
+                label: Text(m.label),
+                selected: _method == m,
+                onSelected: (_) => setState(() {
+                  if (_method != m) _idempotencyKey = null;
+                  _method = m;
+                }),
+              ),
           ]),
           if (_error != null) ...[const SizedBox(height: 12), ErrorBanner(_error!)],
         ]),

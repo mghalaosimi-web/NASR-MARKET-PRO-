@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:uuid/uuid.dart';
 
 import '../../core/format.dart';
 import '../../core/pos_models.dart';
@@ -54,7 +55,11 @@ class _PosScreenState extends ConsumerState<PosScreen> {
       final res = await api.get('/api/products/lookup', query: {'barcode': v});
       if (res['product'] != null) {
         final unit = res['unit'] == null ? null : PhoneUnit(res['unit'] as Map<String, dynamic>);
-        await _addProduct(Product(res['product'] as Map<String, dynamic>), unit: unit);
+        await _addProduct(
+          Product(res['product'] as Map<String, dynamic>),
+          unit: unit,
+          productUnit: res['productUnit'] == null ? null : ProductUnit(res['productUnit'] as Map<String, dynamic>),
+        );
         _search.clear();
         setState(() => _query = '');
       } else {
@@ -77,12 +82,31 @@ class _PosScreenState extends ConsumerState<PosScreen> {
     _searchFocus.requestFocus();
   }
 
-  Future<void> _addProduct(Product p, {PhoneUnit? unit}) async {
+  Future<void> _addProduct(Product p, {PhoneUnit? unit, ProductUnit? productUnit}) async {
     if (p.serialized && unit == null) {
       unit = await showDialog<PhoneUnit>(context: context, builder: (_) => UnitPickerDialog(product: p));
       if (unit == null) return;
     }
-    _cart.add(p, unit: unit);
+    if (!p.serialized && productUnit == null) {
+      try {
+        final api = ref.read(sessionProvider).value!.api!;
+        final response = await api.get('/api/products/${p.id}/units');
+        final units = (response['units'] as List).map((j) => ProductUnit(j as Map<String, dynamic>)).toList();
+        if (units.length == 1) {
+          productUnit = units.single;
+        } else if (units.length > 1) {
+          productUnit = await showDialog<ProductUnit>(
+            context: context,
+            builder: (_) => _ProductUnitPickerDialog(product: p, units: units),
+          );
+          if (productUnit == null) return;
+        }
+      } catch (e) {
+        if (mounted) showMessage(context, errorText(e), error: true);
+        return;
+      }
+    }
+    _cart.add(p, unit: unit, productUnit: productUnit);
     if (p.outOfStock && mounted) showMessage(context, 'تنبيه: "${p.name}" لا تتوفر منه كمية في المخزون');
   }
 
@@ -239,6 +263,33 @@ class _AutoPrint extends Notifier<bool> {
   void set(bool v) => state = v;
 }
 
+class _ProductUnitPickerDialog extends StatelessWidget {
+  const _ProductUnitPickerDialog({required this.product, required this.units});
+  final Product product;
+  final List<ProductUnit> units;
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+        title: Text('اختر وحدة بيع • ${product.name}'),
+        content: SizedBox(
+          width: 360,
+          child: ListView(
+            shrinkWrap: true,
+            children: [
+              for (final unit in units)
+                ListTile(
+                  title: Text(unit.name),
+                  subtitle: Text('كل وحدة = ${unit.factorMilli / 1000} من وحدة الأساس'),
+                  trailing: Text(money(unit.priceCents ?? product.priceCents)),
+                  onTap: () => Navigator.pop(context, unit),
+                ),
+            ],
+          ),
+        ),
+        actions: [TextButton(onPressed: () => Navigator.pop(context), child: const Text('إلغاء'))],
+      );
+}
+
 class _ProductTile extends StatelessWidget {
   const _ProductTile({required this.product, required this.onTap});
   final Product product;
@@ -264,7 +315,7 @@ class _ProductTile extends StatelessWidget {
                   Expanded(child: Text(money(p.priceCents), style: TextStyle(color: scheme.primary).bold)),
                   if (p.trackStock)
                     Text(
-                      '${p.qty}',
+                      '${p.formattedQty}',
                       style: TextStyle(fontSize: 12, color: p.isLow ? scheme.error : scheme.onSurfaceVariant).semiBold,
                     ),
                 ],
@@ -326,6 +377,8 @@ class _CartPanel extends ConsumerWidget {
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
                                   Text(l.product.name, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle().semiBold),
+                                  if (l.productUnit != null)
+                                    Text('الوحدة: ${l.productUnit!.name}', style: TextStyle(fontSize: 11, color: scheme.onSurfaceVariant)),
                                   if (l.unit != null)
                                     Text('IMEI ${l.unit!.imei}${l.unit!.details.isNotEmpty ? ' • ${l.unit!.details}' : ''}', style: TextStyle(fontSize: 11, color: scheme.onSurfaceVariant)),
                                   InkWell(
@@ -343,15 +396,15 @@ class _CartPanel extends ConsumerWidget {
                                 ],
                               ),
                             ),
-                            IconButton(visualDensity: VisualDensity.compact, icon: const Icon(Icons.remove_circle_outline_rounded), onPressed: () => ctrl.setQty(l, l.qty - 1)),
+                            IconButton(visualDensity: VisualDensity.compact, icon: const Icon(Icons.remove_circle_outline_rounded), onPressed: () => ctrl.setQuantityMilli(l, l.quantityMilli - 1000)),
                             InkWell(
                               onTap: () async {
-                                final q = await _askInt(context, 'الكمية', l.qty);
-                                if (q != null) ctrl.setQty(l, q);
+                                final q = await _askQuantityMilli(context, 'الكمية • ${l.productUnit?.name ?? 'وحدة الأساس'}', l.quantityMilli);
+                                if (q != null) ctrl.setQuantityMilli(l, q);
                               },
-                              child: SizedBox(width: 30, child: Text('${l.qty}', textAlign: TextAlign.center, style: text.titleMedium?.bold)),
+                              child: SizedBox(width: 48, child: Text(_formatQuantityMilli(l.quantityMilli), textAlign: TextAlign.center, style: text.titleMedium?.bold)),
                             ),
-                            IconButton(visualDensity: VisualDensity.compact, icon: const Icon(Icons.add_circle_outline_rounded), onPressed: () => ctrl.setQty(l, l.qty + 1)),
+                            IconButton(visualDensity: VisualDensity.compact, icon: const Icon(Icons.add_circle_outline_rounded), onPressed: () => ctrl.setQuantityMilli(l, l.quantityMilli + 1000)),
                             SizedBox(width: 78, child: Text(money(l.totalCents), textAlign: TextAlign.end, style: const TextStyle().semiBold)),
                           ],
                         ),
@@ -431,26 +484,48 @@ Future<int?> _askMoney(BuildContext context, String title, int initial) async {
   return r;
 }
 
-Future<int?> _askInt(BuildContext context, String title, int initial) async {
-  final c = TextEditingController(text: '$initial');
-  final r = await showDialog<int>(
+String _formatQuantityMilli(int milli) {
+  final whole = milli ~/ 1000;
+  var fraction = (milli % 1000).toString().padLeft(3, '0');
+  while (fraction.endsWith('0')) {
+    fraction = fraction.substring(0, fraction.length - 1);
+  }
+  return fraction.isEmpty ? whole.toString() : whole.toString() + '.' + fraction;
+}
+
+int? _parseQuantityMilli(String raw) {
+  final value = latinDigits(raw.trim()).replaceAll(',', '.');
+  final parts = value.split('.');
+  bool digitsOnly(String text) => text.isNotEmpty && text.codeUnits.every((code) => code >= 48 && code <= 57);
+  if (parts.length > 2 || !digitsOnly(parts.first)) return null;
+  if (parts.length == 2 && (parts[1].length > 3 || !digitsOnly(parts[1]))) return null;
+  final whole = int.tryParse(parts.first);
+  if (whole == null) return null;
+  final fraction = parts.length == 1 ? 0 : int.parse(parts[1].padRight(3, '0'));
+  return whole * 1000 + fraction;
+}
+
+Future<int?> _askQuantityMilli(BuildContext context, String title, int initialMilli) async {
+  final controller = TextEditingController(text: _formatQuantityMilli(initialMilli));
+  final result = await showDialog<int>(
     context: context,
     builder: (context) => AlertDialog(
       title: Text(title),
       content: TextField(
-        controller: c,
+        controller: controller,
         autofocus: true,
-        keyboardType: TextInputType.number,
-        onSubmitted: (v) => Navigator.pop(context, int.tryParse(latinDigits(v))),
+        keyboardType: const TextInputType.numberWithOptions(decimal: true),
+        decoration: const InputDecoration(hintText: 'مثال: 1.250'),
+        onSubmitted: (value) => Navigator.pop(context, _parseQuantityMilli(value)),
       ),
       actions: [
         TextButton(onPressed: () => Navigator.pop(context), child: const Text('إلغاء')),
-        FilledButton(onPressed: () => Navigator.pop(context, int.tryParse(latinDigits(c.text))), child: const Text('موافق')),
+        FilledButton(onPressed: () => Navigator.pop(context, _parseQuantityMilli(controller.text)), child: const Text('موافق')),
       ],
     ),
   );
-  c.dispose();
-  return r;
+  controller.dispose();
+  return result;
 }
 
 /// الدفع: نقداً (مع احتساب المبلغ المتبقي للعميل) أو محفظة أو فيزا، أو جزء والباقي آجل على العميل.
@@ -468,6 +543,7 @@ class _PaymentDialogState extends ConsumerState<_PaymentDialog> {
   final _creditPaid = TextEditingController(text: '0');
   bool _busy = false;
   String? _error;
+  String? _idempotencyKey;
 
   @override
   void dispose() {
@@ -484,19 +560,28 @@ class _PaymentDialogState extends ConsumerState<_PaymentDialog> {
       setState(() => _error = 'يجب ربط البيع الآجل بعميل. أغلق النافذة واختر العميل من أعلى الفاتورة.');
       return;
     }
+    _idempotencyKey ??= const Uuid().v4();
     setState(() {
       _busy = true;
       _error = null;
     });
     try {
       final res = await ref.read(sessionProvider).value!.api!.post('/api/sales', {
+        'idempotencyKey': _idempotencyKey,
         'customerId': cart.customer?.id,
         'items': [
-          for (final l in cart.lines) {'productId': l.product.id, 'qty': l.qty, 'unitPriceCents': l.unitPriceCents, 'unitId': ?l.unit?.id},
+          for (final l in cart.lines) {
+            'productId': l.product.id,
+            'quantityMilli': l.quantityMilli,
+            'productUnitId': l.productUnit?.id,
+            'unitPriceCents': l.unitPriceCents,
+            'unitId': l.unit?.id,
+          },
         ],
         'discountCents': cart.discountCents,
         'payments': [if (paid > 0) {'method': _method.name, 'amountCents': paid}],
       });
+      _idempotencyKey = null;
       if (mounted) Navigator.pop(context, (res['sale'] as Map)['id'] as String);
     } catch (e) {
       if (mounted) setState(() => _error = errorText(e));

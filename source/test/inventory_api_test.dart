@@ -1,0 +1,866 @@
+import 'dart:io';
+
+import 'package:abdulmalik_erp/src/core/api_client.dart';
+import 'package:abdulmalik_erp/src/server/api_server.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+Future<void> expectApiError(Future<dynamic> action, int status) async {
+  try {
+    await action;
+    fail('Expected API status $status');
+  } on ApiException catch (error) {
+    expect(error.status, status);
+  }
+}
+
+void main() {
+  late Directory dir;
+  late AbdulmalikErpServer server;
+  late ApiClient owner;
+  late ApiClient cashier;
+
+  setUp(() async {
+    dir = await Directory.systemTemp.createTemp('nasr_inventory_api');
+    server = AbdulmalikErpServer(dataDir: dir.path, requestedPort: 0, cloudSync: false);
+    await server.start();
+    final base = 'http://127.0.0.1:${server.port}';
+    owner = ApiClient(base);
+    owner.token = (await owner.post('/api/setup', {
+      'shopName': 'سوبر ماركت',
+      'ownerName': 'المالك',
+      'username': 'owner',
+      'password': 'owner123',
+    }))['token'] as String;
+    cashier = ApiClient(base);
+    cashier.token = (await cashier.post('/api/auth/login', {
+      'username': 'owner',
+      'password': 'owner123',
+    }))['token'] as String;
+  });
+
+  tearDown(() async {
+    owner.close();
+    cashier.close();
+    await server.stop();
+    await dir.delete(recursive: true);
+  });
+
+  Future<Map<String, dynamic>> createProduct(String name) async =>
+      (await owner.post('/api/products', {
+        'name': name,
+        'category': 'مواد غذائية',
+        'costCents': 1000,
+        'priceCents': 1500,
+        'qty': 0,
+      }))['product'] as Map<String, dynamic>;
+
+  test('product supports base and package units with product-specific conversion', () async {
+    final product = await createProduct('بسكويت');
+    final id = product['id'] as String;
+
+    final base = (await owner.post('/api/products/$id/units', {
+      'name': 'حبة',
+      'dimension': 'count',
+      'isBase': true,
+      'barcode': 'BASE-COOKIE-001',
+    }))['unit'] as Map<String, dynamic>;
+    expect(base['isBase'], true);
+    expect(base['factorMilli'], 1000);
+
+    final carton = (await owner.post('/api/products/$id/units', {
+      'name': 'كرتون',
+      'dimension': 'count',
+      'factorMilli': 288000,
+      'barcode': 'CARTON-COOKIE-001',
+      'priceCents': 24000,
+    }))['unit'] as Map<String, dynamic>;
+    expect(carton['factorMilli'], 288000);
+    expect(carton['priceCents'], 24000);
+
+    final units = await owner.get('/api/products/$id/units');
+    expect((units['units'] as List).length, 2);
+  });
+
+  test('unit conversion cannot cross dimensions without an explicit relation', () async {
+    final product = await createProduct('زيت');
+    final id = product['id'] as String;
+    await owner.post('/api/products/$id/units', {
+      'name': 'ملليلتر',
+      'dimension': 'volume',
+      'isBase': true,
+    });
+    try {
+      await owner.post('/api/products/$id/units', {
+        'name': 'كيلوجرام',
+        'dimension': 'mass',
+        'factorMilli': 1000,
+      });
+      fail('Expected incompatible dimension to be rejected');
+    } on ApiException catch (e) {
+      expect(e.status, 400);
+    }
+  });
+
+  test('batch receipt updates product and warehouse stock and expiry report', () async {
+    final product = await createProduct('سكر');
+    final id = product['id'] as String;
+    final result = await owner.post('/api/products/$id/batches', {
+      'batchNumber': 'SUGAR-2026-01',
+      'manufactureDate': '2026-10-01',
+      'expiryDate': '2027-10-01',
+      'quantityMilli': 12500,
+      'costCents': 2500,
+    });
+    expect(result['batch']['qtyMilli'], 12500);
+
+    final stored = await owner.get('/api/products', query: {'q': 'سكر'});
+    final row = (stored['products'] as List).single as Map<String, dynamic>;
+    expect(row['qty'], 12);
+    expect(row['qtyMilli'], 12500);
+
+    final warehouses = await owner.get('/api/warehouses');
+    expect((warehouses['warehouses'] as List).length, 1);
+
+    final expiry = await owner.get('/api/inventory/expiry', query: {'days': '365'});
+    expect((expiry['batches'] as List).length, 1);
+    expect((expiry['batches'] as List).single['batchNumber'], 'SUGAR-2026-01');
+
+    final moves = await owner.get('/api/products/$id/moves');
+    expect((moves['moves'] as List).single['changeMilli'], 12500);
+  });
+
+  test('duplicate batch and invalid dates are rejected without stock changes', () async {
+    final product = await createProduct('لبن');
+    final id = product['id'] as String;
+    final payload = {
+      'batchNumber': 'MILK-01',
+      'expiryDate': '2027-05-01',
+      'quantityMilli': 1000,
+      'costCents': 500,
+    };
+    await owner.post('/api/products/$id/batches', payload);
+    try {
+      await owner.post('/api/products/$id/batches', payload);
+      fail('Expected duplicate batch conflict');
+    } on ApiException catch (e) {
+      expect(e.status, 409);
+    }
+    try {
+      await owner.post('/api/products/$id/batches', {
+        ...payload,
+        'batchNumber': 'MILK-02',
+        'expiryDate': 'not-a-date',
+      });
+      fail('Expected invalid date rejection');
+    } on ApiException catch (e) {
+      expect(e.status, 400);
+    }
+    final batches = await owner.get('/api/products/$id/batches');
+    expect((batches['batches'] as List).length, 1);
+  });
+  test('sales consume earliest-expiry batches and returns restore the source batch', () async {
+    final product = await createProduct('بسكويت دفعات');
+    final id = product['id'] as String;
+    await owner.post('/api/products/$id/batches', {
+      'batchNumber': 'COOKIE-EARLY',
+      'expiryDate': '2027-01-01',
+      'quantityMilli': 2000,
+      'costCents': 1000,
+    });
+    await owner.post('/api/products/$id/batches', {
+      'batchNumber': 'COOKIE-LATE',
+      'expiryDate': '2027-06-01',
+      'quantityMilli': 2000,
+      'costCents': 1100,
+    });
+
+    final sale = await cashier.post('/api/sales', {
+      'items': [{'productId': id, 'qty': 3}],
+      'payments': [{'method': 'cash', 'amountCents': 4500}],
+    });
+    final saleId = sale['sale']['id'] as String;
+    final saleItemId = (sale['items'] as List).single['id'] as String;
+
+    var batches = (await owner.get('/api/products/$id/batches'))['batches'] as List;
+    final early = batches.singleWhere((b) => b['batchNumber'] == 'COOKIE-EARLY');
+    final late = batches.singleWhere((b) => b['batchNumber'] == 'COOKIE-LATE');
+    expect(early['qtyMilli'], 0);
+    expect(late['qtyMilli'], 1000);
+
+    await cashier.post('/api/sales/$saleId/return', {
+      'items': [{'saleItemId': saleItemId, 'qty': 1}],
+      'method': 'cash',
+    });
+    batches = (await owner.get('/api/products/$id/batches'))['batches'] as List;
+    expect(batches.singleWhere((b) => b['batchNumber'] == 'COOKIE-EARLY')['qtyMilli'], 1000);
+    expect(batches.singleWhere((b) => b['batchNumber'] == 'COOKIE-LATE')['qtyMilli'], 1000);
+  });
+
+  test('fractional package sales convert to base mass and fractional returns restore exact stock', () async {
+    final product = await createProduct('دقيق');
+    final id = product['id'] as String;
+    await owner.post('/api/products/$id/units', {
+      'name': 'كيلوجرام',
+      'dimension': 'mass',
+      'isBase': true,
+      'barcode': 'FLOUR-KG-BASE',
+    });
+    final sack = (await owner.post('/api/products/$id/units', {
+      'name': 'شوال 50 كجم',
+      'dimension': 'mass',
+      'factorMilli': 50000,
+      'barcode': 'FLOUR-SACK-50',
+      'priceCents': 30000,
+    }))['unit'] as Map<String, dynamic>;
+
+    await owner.post('/api/products/$id/batches', {
+      'batchNumber': 'FLOUR-LOT-01',
+      'expiryDate': '2027-12-01',
+      'quantityMilli': 100000,
+      'costCents': 500,
+    });
+
+    final sale = await cashier.post('/api/sales', {
+      'items': [{'productId': id, 'productUnitId': sack['id'], 'quantityMilli': 1500}],
+      'payments': [{'method': 'cash', 'amountCents': 45000}],
+    });
+    expect(sale['sale']['totalCents'], 45000);
+    final saleId = sale['sale']['id'] as String;
+    final saleItemId = (sale['items'] as List).single['id'] as String;
+    expect((sale['items'] as List).single['qtyMilli'], 1500);
+    expect((sale['items'] as List).single['baseQtyMilli'], 75000);
+
+    var stored = await owner.get('/api/products', query: {'q': 'دقيق'});
+    expect((stored['products'] as List).single['qtyMilli'], 25000);
+
+    await cashier.post('/api/sales/$saleId/return', {
+      'items': [{'saleItemId': saleItemId, 'quantityMilli': 500}],
+      'method': 'cash',
+    });
+    stored = await owner.get('/api/products', query: {'q': 'دقيق'});
+    expect((stored['products'] as List).single['qtyMilli'], 50000);
+    final batches = (await owner.get('/api/products/$id/batches'))['batches'] as List;
+    expect(batches.single['qtyMilli'], 50000);
+
+    final trial = await owner.get('/api/accounting/trial-balance');
+    expect(trial['balanced'], true);
+    expect(trial['totalDebitCents'], trial['totalCreditCents']);
+  });
+
+  test('quarantined batches cannot be sold and disposal posts balanced write-off', () async {
+    final product = await createProduct('منتج تالف');
+    final id = product['id'] as String;
+    final receiptPayload = {
+      'batchNumber': 'DAMAGED-LOT-01',
+      'expiryDate': '2027-12-01',
+      'quantityMilli': 5000,
+      'costCents': 800,
+      'idempotencyKey': 'batch-receive-key-001',
+    };
+    final received = await owner.post('/api/products/$id/batches', receiptPayload);
+    final receiptReplay = await owner.post('/api/products/$id/batches', receiptPayload);
+    expect(receiptReplay['batch']['id'], received['batch']['id']);
+    await expectApiError(
+      owner.post('/api/products/$id/batches', {...receiptPayload, 'quantityMilli': 4000}),
+      409,
+    );
+    final batchId = received['batch']['id'] as String;
+
+    await owner.post('/api/products/$id/batches/$batchId/status', {'status': 'quarantined'});
+    try {
+      await cashier.post('/api/sales', {
+        'items': [{'productId': id, 'qty': 1}],
+        'payments': [{'method': 'cash', 'amountCents': 1500}],
+      });
+      fail('Quarantined inventory must not be sold');
+    } on ApiException catch (e) {
+      expect(e.status, 409);
+    }
+
+    await owner.post('/api/products/$id/batches/$batchId/status', {'status': 'active'});
+    final disposalPayload = {
+      'quantityMilli': 2000,
+      'reason': 'damage',
+      'note': 'عبوات تالفة',
+      'idempotencyKey': 'batch-dispose-key-001',
+    };
+    final disposed = await owner.post('/api/products/$id/batches/$batchId/dispose', disposalPayload);
+    final disposalReplay = await owner.post('/api/products/$id/batches/$batchId/dispose', disposalPayload);
+    expect(disposalReplay['disposedCostCents'], disposed['disposedCostCents']);
+    await expectApiError(
+      owner.post('/api/products/$id/batches/$batchId/dispose', {...disposalPayload, 'quantityMilli': 1000}),
+      409,
+    );
+    expect(disposed['disposedCostCents'], 1600);
+    final stored = await owner.get('/api/products', query: {'q': 'منتج تالف'});
+    expect((stored['products'] as List).single['qtyMilli'], 3000);
+
+    final journal = await owner.get('/api/accounting/journal');
+    final disposalEntry = (journal['entries'] as List).singleWhere((e) => e['sourceType'] == 'inventory_disposal');
+    expect(disposalEntry['debitCents'], 1600);
+    expect(disposalEntry['creditCents'], 1600);
+  });
+
+  test('purchase receipt recalculates weighted-average base unit cost', () async {
+    final product = (await owner.post('/api/products', {
+      'name': 'متوسط تكلفة',
+      'category': 'مواد غذائية',
+      'costCents': 1000,
+      'priceCents': 2000,
+      'qty': 10,
+    }))['product'] as Map<String, dynamic>;
+    await owner.post('/api/purchases', {
+      'items': [{'productId': product['id'], 'qty': 10, 'unitCostCents': 2000}],
+      'paidCents': 20000,
+      'method': 'cash',
+    });
+    final stored = await owner.get('/api/products', query: {'q': 'متوسط تكلفة'});
+    expect((stored['products'] as List).single['costCents'], 1500);
+    expect((stored['products'] as List).single['qtyMilli'], 20000);
+  });
+
+  test('purchase by package converts fractional quantity and unit cost to base units', () async {
+    final product = await createProduct('أرز');
+    final id = product['id'] as String;
+    await owner.post('/api/products/$id/units', {
+      'name': 'كيلوجرام',
+      'dimension': 'mass',
+      'isBase': true,
+    });
+    final sack = (await owner.post('/api/products/$id/units', {
+      'name': 'شوال 25 كجم',
+      'dimension': 'mass',
+      'factorMilli': 25000,
+    }))['unit'] as Map<String, dynamic>;
+
+    final purchase = await owner.post('/api/purchases', {
+      'items': [{
+        'productId': id,
+        'productUnitId': sack['id'],
+        'quantityMilli': 1500,
+        'unitCostCents': 12500,
+      }],
+      'paidCents': 18750,
+      'method': 'cash',
+    });
+    expect(purchase['purchase']['totalCents'], 18750);
+    final stored = await owner.get('/api/products', query: {'q': 'أرز'});
+    final row = (stored['products'] as List).single;
+    expect(row['qtyMilli'], 37500);
+    expect(row['costCents'], 500);
+  });
+
+  test('purchase receipt creates traceable batch with expiry and converted package stock', () async {
+    final product = await createProduct('مكرونة');
+    final id = product['id'] as String;
+    await owner.post('/api/products/$id/units', {
+      'name': 'حبة',
+      'dimension': 'count',
+      'isBase': true,
+    });
+    final carton = (await owner.post('/api/products/$id/units', {
+      'name': 'كرتون 10',
+      'dimension': 'count',
+      'factorMilli': 10000,
+      'priceCents': 15000,
+    }))['unit'] as Map<String, dynamic>;
+
+    final purchase = await owner.post('/api/purchases', {
+      'items': [{
+        'productId': id,
+        'productUnitId': carton['id'],
+        'quantityMilli': 2000,
+        'unitCostCents': 10000,
+        'batchNumber': 'PASTA-LOT-01',
+        'manufactureDate': '2026-11-01',
+        'expiryDate': '2027-11-01',
+      }],
+      'paidCents': 20000,
+      'method': 'cash',
+    });
+    final purchaseDetail = await owner.get('/api/purchases/${purchase['purchase']['id']}');
+    expect((purchaseDetail['items'] as List).single['batchId'], isNotNull);
+    final batches = (await owner.get('/api/products/$id/batches'))['batches'] as List;
+    expect(batches.single['batchNumber'], 'PASTA-LOT-01');
+    expect(batches.single['qtyMilli'], 20000);
+    final stored = await owner.get('/api/products', query: {'q': 'مكرونة'});
+    expect((stored['products'] as List).single['qtyMilli'], 20000);
+  });
+
+  test('fractional stock adjustment updates ledger and balanced write-off journal', () async {
+    final product = (await owner.post('/api/products', {
+      'name': 'جرد دقيق',
+      'category': 'مواد غذائية',
+      'costCents': 500,
+      'priceCents': 1000,
+      'qty': 10,
+    }))['product'] as Map<String, dynamic>;
+    await owner.post('/api/products/${product['id']}/adjust', {
+      'qtyChangeMilli': -1500,
+      'reason': 'damaged',
+      'note': 'تالف أثناء الجرد',
+    });
+    final stored = await owner.get('/api/products', query: {'q': 'جرد دقيق'});
+    expect((stored['products'] as List).single['qtyMilli'], 8500);
+    final moves = await owner.get('/api/products/${product['id']}/moves');
+    expect((moves['moves'] as List).first['changeMilli'], -1500);
+    final journal = await owner.get('/api/accounting/journal');
+    final adjustment = (journal['entries'] as List).singleWhere((e) => e['sourceType'] == 'inventory_adjustment');
+    expect(adjustment['debitCents'], 750);
+    expect(adjustment['creditCents'], 750);
+  });
+
+  test('warehouse transfer moves non-batch stock without changing global quantity', () async {
+    final product = (await owner.post('/api/products', {
+      'name': 'تحويل مستودع',
+      'category': 'مواد غذائية',
+      'costCents': 1000,
+      'priceCents': 1500,
+      'qty': 10,
+    }))['product'] as Map<String, dynamic>;
+    final warehouse = (await owner.post('/api/warehouses', {
+      'name': 'مستودع فرعي',
+      'code': 'BRANCH-01',
+    }))['warehouse'] as Map<String, dynamic>;
+
+    await owner.post('/api/inventory/transfers', {
+      'fromWarehouseId': 'default-warehouse',
+      'toWarehouseId': warehouse['id'],
+      'items': [{'productId': product['id'], 'quantityMilli': 3000}],
+      'note': 'تغذية المستودع الفرعي',
+    });
+
+    final stored = await owner.get('/api/products', query: {'q': 'تحويل مستودع'});
+    expect((stored['products'] as List).single['qtyMilli'], 10000);
+    final source = await owner.get('/api/warehouses/default-warehouse/stock');
+    final destination = await owner.get('/api/warehouses/${warehouse['id']}/stock');
+    expect((source['items'] as List).single['quantityMilli'], 7000);
+    expect((destination['items'] as List).single['quantityMilli'], 3000);
+    final transfers = await owner.get('/api/inventory/transfers');
+    expect((transfers['transfers'] as List).length, 1);
+  });
+
+  test('warehouse transfer preserves batch number expiry and batch quantity', () async {
+    final product = await createProduct('تحويل دفعة');
+    final id = product['id'] as String;
+    final warehouse = (await owner.post('/api/warehouses', {
+      'name': 'مستودع تبريد',
+      'code': 'COLD-01',
+    }))['warehouse'] as Map<String, dynamic>;
+    await owner.post('/api/products/$id/batches', {
+      'batchNumber': 'COLD-LOT-01',
+      'expiryDate': '2027-09-01',
+      'quantityMilli': 5000,
+      'costCents': 750,
+    });
+    await owner.post('/api/inventory/transfers', {
+      'fromWarehouseId': 'default-warehouse',
+      'toWarehouseId': warehouse['id'],
+      'items': [{'productId': id, 'quantityMilli': 2000}],
+    });
+
+    final sourceBatches = (await owner.get('/api/products/$id/batches'))['batches'] as List;
+    expect(sourceBatches.singleWhere((b) => b['warehouseId'] == 'default-warehouse')['qtyMilli'], 3000);
+    expect(sourceBatches.singleWhere((b) => b['warehouseId'] == warehouse['id'])['qtyMilli'], 2000);
+    final destinationStock = await owner.get('/api/warehouses/${warehouse['id']}/stock');
+    expect((destinationStock['items'] as List).single['quantityMilli'], 2000);
+  });
+
+  test('inventory count approval posts exact stock difference and balanced journal', () async {
+    final product = (await owner.post('/api/products', {
+      'name': 'جرد المستودع',
+      'category': 'مواد غذائية',
+      'costCents': 400,
+      'priceCents': 700,
+      'qty': 10,
+    }))['product'] as Map<String, dynamic>;
+    final created = await owner.post('/api/inventory/counts', {
+      'warehouseId': 'default-warehouse',
+      'note': 'جرد نهاية اليوم',
+    });
+    final countId = created['count']['id'] as String;
+    await owner.post('/api/inventory/counts/$countId/items', {
+      'items': [{'productId': product['id'], 'actualQtyMilli': 8500}],
+    });
+    final approved = await owner.post('/api/inventory/counts/$countId/approve', {});
+    expect(approved['count']['negativeAdjustmentCents'], 600);
+    final stored = await owner.get('/api/products', query: {'q': 'جرد المستودع'});
+    expect((stored['products'] as List).single['qtyMilli'], 8500);
+    final journal = await owner.get('/api/accounting/journal');
+    final countEntry = (journal['entries'] as List).singleWhere((e) => e['sourceType'] == 'inventory_count');
+    expect(countEntry['debitCents'], 600);
+    expect(countEntry['creditCents'], 600);
+  });
+
+  test('inventory count approval rejects stale snapshot after stock movement', () async {
+    final product = (await owner.post('/api/products', {
+      'name': 'جرد متغير',
+      'category': 'مواد غذائية',
+      'costCents': 400,
+      'priceCents': 700,
+      'qty': 5,
+    }))['product'] as Map<String, dynamic>;
+    final created = await owner.post('/api/inventory/counts', {'warehouseId': 'default-warehouse'});
+    final countId = created['count']['id'] as String;
+    await owner.post('/api/products/${product['id']}/adjust', {'qtyChange': -1, 'reason': 'other'});
+    await owner.post('/api/inventory/counts/$countId/items', {
+      'items': [{'productId': product['id'], 'actualQtyMilli': 4000}],
+    });
+    try {
+      await owner.post('/api/inventory/counts/$countId/approve', {});
+      fail('A count based on stale stock must not be approved');
+    } on ApiException catch (e) {
+      expect(e.status, 409);
+    }
+  });
+
+  test('supplier purchase return reduces stock and payable with balanced variance journal', () async {
+    final product = await createProduct('مرتجع مورد');
+    final id = product['id'] as String;
+    final supplier = (await owner.post('/api/suppliers', {'name': 'مورد المرتجعات'}))['supplier'] as Map<String, dynamic>;
+    final purchase = await owner.post('/api/purchases', {
+      'supplierId': supplier['id'],
+      'items': [{'productId': id, 'qty': 10, 'unitCostCents': 2000}],
+      'paidCents': 0,
+      'method': 'cash',
+    });
+    final purchaseId = purchase['purchase']['id'] as String;
+    final detail = await owner.get('/api/purchases/$purchaseId');
+    final itemId = (detail['items'] as List).single['id'] as String;
+
+    final returnPayload = {
+      'items': [{'purchaseItemId': itemId, 'quantityMilli': 5000}],
+      'note': 'إرجاع للمورد',
+      'idempotencyKey': 'purchase-return-idempotency-001',
+    };
+    final returned = await owner.post('/api/purchases/$purchaseId/return', returnPayload);
+    final returnReplay = await owner.post('/api/purchases/$purchaseId/return', returnPayload);
+    expect(returnReplay['return']['id'], returned['return']['id']);
+    await expectApiError(
+      owner.post('/api/purchases/$purchaseId/return', {
+        ...returnPayload,
+        'items': [{'purchaseItemId': itemId, 'quantityMilli': 4000}],
+      }),
+      409,
+    );
+    expect(returned['return']['totalCents'], 10000);
+
+    final stored = await owner.get('/api/products', query: {'q': 'مرتجع مورد'});
+    expect((stored['products'] as List).single['qtyMilli'], 5000);
+    final afterPurchase = await owner.get('/api/purchases/$purchaseId');
+    expect(afterPurchase['purchase']['dueCents'], 10000);
+    expect((afterPurchase['items'] as List).single['returnedQtyMilli'], 5000);
+
+    final journal = await owner.get('/api/accounting/journal');
+    final returnEntry = (journal['entries'] as List).singleWhere((e) => e['sourceType'] == 'purchase_return');
+    expect(returnEntry['debitCents'], returnEntry['creditCents']);
+  });
+
+  test('product and packaging barcodes are unique across both tables', () async {
+    await owner.post('/api/products', {
+      'name': 'باركود رئيسي',
+      'barcode': 'BARCODE-CROSS-001',
+      'priceCents': 1000,
+      'costCents': 500,
+    });
+    final second = await createProduct('صنف بوحدة');
+    try {
+      await owner.post('/api/products/${second['id']}/units', {
+        'name': 'باكت',
+        'dimension': 'count',
+        'factorMilli': 6000,
+        'barcode': 'BARCODE-CROSS-001',
+      });
+      fail('A package unit must not reuse a product barcode');
+    } on ApiException catch (e) {
+      expect(e.status, 409);
+    }
+
+    await owner.post('/api/products/${second['id']}/units', {
+      'name': 'باكت',
+      'dimension': 'count',
+      'factorMilli': 6000,
+      'barcode': 'BARCODE-CROSS-002',
+    });
+    try {
+      await owner.post('/api/products', {
+        'name': 'تكرار باركود وحدة',
+        'barcode': 'BARCODE-CROSS-002',
+        'priceCents': 1000,
+        'costCents': 500,
+      });
+      fail('A product must not reuse a package barcode');
+    } on ApiException catch (e) {
+      expect(e.status, 409);
+    }
+  });
+
+  test('extreme package conversion is rejected before signed integer overflow', () async {
+    final product = await createProduct('وحدة تحويل ضخمة');
+    final id = product['id'] as String;
+    await owner.post('/api/products/$id/units', {
+      'name': 'وحدة أساس',
+      'dimension': 'count',
+      'isBase': true,
+    });
+    final huge = (await owner.post('/api/products/$id/units', {
+      'name': 'حزمة غير واقعية',
+      'dimension': 'count',
+      'factorMilli': 1000000000000,
+    }))['unit'] as Map<String, dynamic>;
+    await expectApiError(
+      owner.post('/api/purchases', {
+        'items': [{
+          'productId': id,
+          'productUnitId': huge['id'],
+          'quantityMilli': 100000000000,
+          'unitCostCents': 100,
+        }],
+      }),
+      400,
+    );
+    await expectApiError(
+      owner.post('/api/sales', {
+        'items': [{
+          'productId': id,
+          'productUnitId': huge['id'],
+          'quantityMilli': 100000000000,
+        }],
+        'payments': [],
+      }),
+      400,
+    );
+    final stored = await owner.get('/api/products', query: {'q': 'وحدة تحويل ضخمة'});
+    expect((stored['products'] as List).single['qtyMilli'], 0);
+  });
+
+  test('multi-level biscuit packaging keeps exact base-unit stock arithmetic', () async {
+    final product = await createProduct('بسكويت متعدد التعبئة');
+    final id = product['id'] as String;
+    final base = (await owner.post('/api/products/$id/units', {
+      'name': 'حبة',
+      'dimension': 'count',
+      'isBase': true,
+      'priceCents': 15,
+    }))['unit'] as Map<String, dynamic>;
+    final inner = (await owner.post('/api/products/$id/units', {
+      'name': 'كرتون داخلي',
+      'dimension': 'count',
+      'factorMilli': 288000,
+      'priceCents': 3000,
+    }))['unit'] as Map<String, dynamic>;
+    final box = (await owner.post('/api/products/$id/units', {
+      'name': 'علبة',
+      'dimension': 'count',
+      'factorMilli': 24000,
+      'priceCents': 300,
+    }))['unit'] as Map<String, dynamic>;
+    final large = (await owner.post('/api/products/$id/units', {
+      'name': 'كرتون كبير',
+      'dimension': 'count',
+      'factorMilli': 2880000,
+      'priceCents': 30000,
+    }))['unit'] as Map<String, dynamic>;
+
+    await owner.post('/api/purchases', {
+      'items': [{
+        'productId': id,
+        'productUnitId': large['id'],
+        'quantityMilli': 5000,
+        'unitCostCents': 20000,
+      }],
+    });
+
+    await owner.post('/api/sales', {
+      'items': [
+        {'productId': id, 'productUnitId': large['id'], 'quantityMilli': 1000},
+        {'productId': id, 'productUnitId': inner['id'], 'quantityMilli': 2000},
+        {'productId': id, 'productUnitId': box['id'], 'quantityMilli': 5000},
+        {'productId': id, 'productUnitId': base['id'], 'quantityMilli': 10000},
+      ],
+      'payments': [{'method': 'cash', 'amountCents': 37650}],
+    });
+
+    final stored = await owner.get('/api/products', query: {'q': 'بسكويت متعدد التعبئة'});
+    final row = (stored['products'] as List).single as Map<String, dynamic>;
+    // 5 * 10 * 12 * 24 - (1 * 10 * 12 * 24) - (2 * 12 * 24) - (5 * 24) - 10.
+    // The prompt's stated 11,462 is arithmetically inconsistent; the correct result is 10,814.
+    expect(row['qtyMilli'], 10814000);
+    expect(row['qty'], 10814);
+  });
+
+  test('mass conversion supports sack purchasing and fractional base-unit stock', () async {
+    final product = await createProduct('سكر أكياس');
+    final id = product['id'] as String;
+    final kg = (await owner.post('/api/products/$id/units', {
+      'name': 'كيلوجرام',
+      'dimension': 'mass',
+      'isBase': true,
+      'priceCents': 1500,
+    }))['unit'] as Map<String, dynamic>;
+    final sack = (await owner.post('/api/products/$id/units', {
+      'name': 'كيس 50 كجم',
+      'dimension': 'mass',
+      'factorMilli': 50000,
+      'priceCents': 75000,
+    }))['unit'] as Map<String, dynamic>;
+    await owner.post('/api/purchases', {
+      'items': [{
+        'productId': id,
+        'productUnitId': sack['id'],
+        'quantityMilli': 20000,
+        'unitCostCents': 50000,
+      }],
+    });
+    await owner.post('/api/sales', {
+      'items': [
+        {'productId': id, 'productUnitId': sack['id'], 'quantityMilli': 5000},
+        {'productId': id, 'productUnitId': kg['id'], 'quantityMilli': 12000},
+      ],
+      'payments': [{'method': 'cash', 'amountCents': 393000}],
+    });
+    final stored = await owner.get('/api/products', query: {'q': 'سكر أكياس'});
+    final row = (stored['products'] as List).single as Map<String, dynamic>;
+    expect(row['qtyMilli'], 738000);
+    expect(row['qty'], 738);
+  });
+
+
+  test('sales return idempotency prevents duplicate stock, cash and journal effects', () async {
+    final product = await createProduct('مرتجع آمن');
+    final id = product['id'] as String;
+    await owner.post('/api/products/$id/batches', {
+      'batchNumber': 'RETURN-SAFE-01',
+      'expiryDate': '2027-12-01',
+      'quantityMilli': 2000,
+      'costCents': 1000,
+    });
+    final sale = await cashier.post('/api/sales', {
+      'items': [{'productId': id, 'qty': 2}],
+      'payments': [{'method': 'cash', 'amountCents': 3000}],
+    });
+    final saleId = sale['sale']['id'] as String;
+    final saleItemId = (sale['items'] as List).single['id'] as String;
+    final payload = {
+      'items': [{'saleItemId': saleItemId, 'quantityMilli': 1000}],
+      'method': 'cash',
+      'idempotencyKey': 'sale-return-safe-0001',
+    };
+
+    final first = await cashier.post('/api/sales/$saleId/return', payload);
+    final replay = await cashier.post('/api/sales/$saleId/return', payload);
+    expect(first['returnId'], replay['returnId']);
+    expect(first['returnNumber'], replay['returnNumber']);
+    expect(replay['idempotentReplay'], true);
+
+    final stored = await owner.get('/api/products', query: {'q': 'مرتجع آمن'});
+    expect((stored['products'] as List).single['qtyMilli'], 1000);
+    final batches = (await owner.get('/api/products/$id/batches'))['batches'] as List;
+    expect(batches.single['qtyMilli'], 1000);
+    final journal = await owner.get('/api/accounting/journal');
+    expect((journal['entries'] as List).where((e) => e['sourceType'] == 'sale_return').length, 1);
+  });
+
+  test('concurrent sales returns cannot return more than the sold quantity', () async {
+    final product = await createProduct('منع تكرار المرتجع المتزامن');
+    final id = product['id'] as String;
+    await owner.post('/api/products/$id/batches', {
+      'batchNumber': 'RETURN-RACE-01',
+      'expiryDate': '2027-12-01',
+      'quantityMilli': 2000,
+      'costCents': 1000,
+    });
+    final sale = await cashier.post('/api/sales', {
+      'items': [{'productId': id, 'qty': 2}],
+      'payments': [{'method': 'cash', 'amountCents': 3000}],
+    });
+    final saleId = sale['sale']['id'] as String;
+    final saleItemId = (sale['items'] as List).single['id'] as String;
+    final payload = {
+      'items': [{'saleItemId': saleItemId, 'quantityMilli': 2000}],
+      'method': 'cash',
+    };
+
+    final outcomes = await Future.wait([
+      cashier.post('/api/sales/$saleId/return', payload),
+      cashier.post('/api/sales/$saleId/return', payload),
+    ].map((request) async {
+      try {
+        await request;
+        return true;
+      } on ApiException catch (error) {
+        expect(error.status, 400);
+        return false;
+      }
+    }));
+    expect(outcomes.where((success) => success).length, 1);
+    final stored = await owner.get('/api/products', query: {'q': 'منع تكرار المرتجع المتزامن'});
+    expect((stored['products'] as List).single['qtyMilli'], 2000);
+    final batches = (await owner.get('/api/products/$id/batches'))['batches'] as List;
+    expect(batches.single['qtyMilli'], 2000);
+  });
+
+  test('supplier return cash settlement is capped, journaled and idempotent', () async {
+    final product = await createProduct('تسوية مرتجع مورد');
+    final supplier = (await owner.post('/api/suppliers', {'name': 'مورد التسوية النقدية'}))['supplier'] as Map<String, dynamic>;
+    final purchase = await owner.post('/api/purchases', {
+      'supplierId': supplier['id'],
+      'items': [{'productId': product['id'], 'qty': 10, 'unitCostCents': 2000}],
+      'paidCents': 20000,
+      'method': 'cash',
+    });
+    final purchaseId = purchase['purchase']['id'] as String;
+    final detail = await owner.get('/api/purchases/$purchaseId');
+    final itemId = (detail['items'] as List).single['id'] as String;
+    final returned = await owner.post('/api/purchases/$purchaseId/return', {
+      'items': [{'purchaseItemId': itemId, 'quantityMilli': 5000}],
+    });
+    final returnId = returned['return']['id'] as String;
+    expect((await owner.get('/api/suppliers/${supplier['id']}'))['supplier']['balanceCents'], -10000);
+
+    final payload = {
+      'purchaseReturnId': returnId,
+      'amountCents': 4000,
+      'method': 'cash',
+      'idempotencyKey': 'supplier-refund-key-01',
+    };
+    final first = await owner.post('/api/suppliers/${supplier['id']}/refunds', payload);
+    final replay = await owner.post('/api/suppliers/${supplier['id']}/refunds', payload);
+    expect(first['refund']['id'], replay['refund']['id']);
+    expect(first['supplierBalanceCents'], -6000);
+    expect(replay['supplierBalanceCents'], -6000);
+
+    await expectApiError(
+      owner.post('/api/suppliers/${supplier['id']}/refunds', {...payload, 'amountCents': 3000}),
+      409,
+    );
+    await expectApiError(
+      owner.post('/api/suppliers/${supplier['id']}/refunds', {
+        'purchaseReturnId': returnId,
+        'amountCents': 7000,
+        'method': 'cash',
+      }),
+      409,
+    );
+
+    final finalRefund = await owner.post('/api/suppliers/${supplier['id']}/refunds', {
+      'purchaseReturnId': returnId,
+      'amountCents': 6000,
+      'method': 'cash',
+      'idempotencyKey': 'supplier-refund-key-02',
+    });
+    expect(finalRefund['supplierBalanceCents'], 0);
+    final supplierDetail = await owner.get('/api/suppliers/${supplier['id']}');
+    expect((supplierDetail['refunds'] as List).length, 2);
+    final journal = await owner.get('/api/accounting/journal');
+    final entries = (journal['entries'] as List).where((e) => e['sourceType'] == 'supplier_refund').toList();
+    expect(entries.length, 2);
+    for (final entry in entries) {
+      expect(entry['debitCents'], entry['creditCents']);
+    }
+    final cash = await owner.get('/api/cash/current');
+    expect(cash['session']['byType']['supplier_refund'], 10000);
+  });
+
+
+}

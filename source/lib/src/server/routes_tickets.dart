@@ -597,71 +597,117 @@ extension _TicketRoutes on AbdulmalikErpServer {
   }
 
   Future<Object?> _addPayment(Request req, AuthUser u) async {
-    final r = _loadTicket(req.params['id']!, u);
+    final id = req.params['id']!;
     final body = await _body(req);
+    final key = _validatedIdempotencyKey(body);
+    final idempotencyBody = <String, dynamic>{...body, '_ticketId': id};
+    if (key != null) {
+      final replay = _idempotencyReplay('repair_payment', key, idempotencyBody);
+      if (replay != null) return _ticketDetail(_loadTicket(id, u), u);
+    }
     final kind = PaymentKind.parse(body['kind'] as String?);
     final amount = _cents(body['amountCents'], 'المبلغ');
     if (amount == 0) throw ApiError(400, 'يُرجى إدخال المبلغ');
     final method = PaymentMethod.parse(body['method'] as String?);
-    if (kind == PaymentKind.refund && amount > (r['paid_cents'] as int)) {
-      throw ApiError(400, 'قيمة المرتجع تتجاوز المبلغ الذي سدده العميل');
-    }
+    var replayed = false;
     db.transaction(() {
-      _insertPayment(r['id'] as String, amount, method, kind, _optionalText(body, 'note'), u.id);
-      db.execute('UPDATE tickets SET updated_at = ? WHERE id = ?', [nowIso(), r['id']]);
+      if (key != null) {
+        final replay = _idempotencyReplay('repair_payment', key, idempotencyBody);
+        if (replay != null) { replayed = true; return replay; }
+      }
+      final ticket = _loadTicket(id, u);
+      if (kind == PaymentKind.refund && amount > (ticket['paid_cents'] as int)) {
+        throw ApiError(400, 'قيمة المرتجع تتجاوز المبلغ الذي سدده العميل');
+      }
+      final paymentId = _insertPayment(id, amount, method, kind, _optionalText(body, 'note'), u.id);
+      db.execute('UPDATE tickets SET updated_at = ? WHERE id = ?', [nowIso(), id]);
+      final response = <String, Object?>{'paymentId': paymentId};
+      if (key != null) _rememberIdempotency('repair_payment', key, idempotencyBody, response);
+      return response;
     });
-    _audit(u.id, 'payment.create', 'ticket', r['id'] as String, '#${r['number']} ${kind.label} ${amount / 100}');
-    _broadcast('tickets');
-    return _ticketDetail(_loadTicket(r['id'] as String, u), u);
+    if (!replayed) {
+      _audit(u.id, 'payment.create', 'ticket', id, '#${_loadTicket(id, u)['number']} ${kind.label} ${amount / 100}');
+      _broadcast('tickets');
+      _broadcast('cash');
+    }
+    return _ticketDetail(_loadTicket(id, u), u);
   }
 
   Future<Object?> _deliver(Request req, AuthUser u) async {
-    final r = _loadTicket(req.params['id']!, u);
-    final id = r['id'] as String;
-    if (r['status'] == 'delivered') throw ApiError(400, 'سبق تسليم الجهاز');
+    final id = req.params['id']!;
     final body = await _body(req);
-
-    final override = body['override'] == true;
-    if (override) {
-      if (!u.isOwner) throw ApiError(403, 'يقتصر التسليم دون رمز الاستلام على مالك المحل.');
-    } else if ((body['pin'] as String? ?? '').trim() != r['pickup_pin']) {
-      throw ApiError(400, 'رمز الاستلام غير صحيح. يمكنك العثور عليه في إيصال العميل.');
+    final key = _validatedIdempotencyKey(body);
+    final idempotencyBody = <String, dynamic>{...body, '_ticketId': id};
+    if (key != null) {
+      final replay = _idempotencyReplay('repair_delivery', key, idempotencyBody);
+      if (replay != null) return _ticketDetail(_loadTicket(id, u), u);
     }
-
-    final finalCents = body.containsKey('finalCents') && body['finalCents'] != null
-        ? _cents(body['finalCents'], 'التكلفة النهائية')
-        : (r['final_cents'] as int?) ?? (r['estimated_cents'] as int);
-    final payNow = body['paymentCents'] == null ? 0 : _cents(body['paymentCents'], 'المبلغ');
-    final method = PaymentMethod.parse(body['paymentMethod'] as String?);
-    final remaining = finalCents - (r['paid_cents'] as int) - payNow;
-    if (payNow > 0 && remaining < 0) throw ApiError(400, 'المبلغ أكبر من الباقي على العميل');
-    if (remaining > 0 && body['allowDebt'] != true) {
-      throw ApiError(400, 'لا يزال هناك مبلغ متبقٍ قدره ${_money(remaining)} على العميل');
-    }
-
-    // لا ينشأ ضمان جديد لمرتجع الضمان؛ بل يستمر الضمان الأصلي.
-    final warrantyDays = r['warranty_of'] != null
-        ? 0
-        : body['warrantyDays'] is int
-            ? (body['warrantyDays'] as int).clamp(0, 365)
-            : _defaultWarrantyDays;
-    final now = nowIso();
+    var replayed = false;
     db.transaction(() {
+      if (key != null) {
+        final replay = _idempotencyReplay('repair_delivery', key, idempotencyBody);
+        if (replay != null) { replayed = true; return; }
+      }
+      final ticket = _loadTicket(id, u);
+      if (ticket['status'] == 'delivered') throw ApiError(409, 'سبق تسليم الجهاز');
+      final override = body['override'] == true;
+      if (override) {
+        if (!u.isOwner) throw ApiError(403, 'يقتصر التسليم دون رمز الاستلام على مالك المحل.');
+      } else if ((body['pin'] as String? ?? '').trim() != ticket['pickup_pin']) {
+        throw ApiError(400, 'رمز الاستلام غير صحيح. يمكنك العثور عليه في إيصال العميل.');
+      }
+      final finalCents = body.containsKey('finalCents') && body['finalCents'] != null
+          ? _cents(body['finalCents'], 'التكلفة النهائية')
+          : (ticket['final_cents'] as int?) ?? (ticket['estimated_cents'] as int);
+      final payNow = body['paymentCents'] == null ? 0 : _cents(body['paymentCents'], 'المبلغ');
+      final method = PaymentMethod.parse(body['paymentMethod'] as String?);
+      final remaining = finalCents - (ticket['paid_cents'] as int) - payNow;
+      if (payNow > 0 && remaining < 0) throw ApiError(400, 'المبلغ أكبر من الباقي على العميل');
+      if (remaining > 0 && body['allowDebt'] != true) {
+        throw ApiError(400, 'لا يزال هناك مبلغ متبقٍ قدره ${_money(remaining)} على العميل');
+      }
+      final warrantyDays = ticket['warranty_of'] != null
+          ? 0
+          : body['warrantyDays'] is int
+              ? (body['warrantyDays'] as int).clamp(0, 365)
+              : _defaultWarrantyDays;
+      final now = nowIso();
       if (payNow > 0) _insertPayment(id, payNow, method, PaymentKind.payment, null, u.id);
+      if (finalCents > 0) {
+        final paidAtDelivery = ((ticket['paid_cents'] as int) + payNow).clamp(0, finalCents).toInt();
+        final outstanding = finalCents - paidAtDelivery;
+        final deliveryLines = <Map<String, Object?>>[
+          if (paidAtDelivery > 0) {'accountCode': '2300', 'debitCents': paidAtDelivery, 'creditCents': 0, 'description': 'تسوية دفعات العميل المقدمة'},
+          if (outstanding > 0) {'accountCode': '1400', 'debitCents': outstanding, 'creditCents': 0, 'description': 'المتبقي على العميل عند التسليم'},
+          {'accountCode': '4400', 'debitCents': 0, 'creditCents': finalCents, 'description': 'إيراد خدمات الصيانة'},
+        ];
+        _postJournal(
+          sourceType: 'repair_delivery',
+          sourceId: id,
+          description: 'إثبات إيراد صيانة وتسليم الجهاز #${ticket['number']}',
+          lines: deliveryLines,
+          userId: u.id,
+        );
+      }
       db.execute(
         "UPDATE tickets SET status = 'delivered', final_cents = ?, delivered_at = ?, delivered_by = ?, "
         'lock_secret = NULL, warranty_days = ?, warranty_until = ?, ready_at = NULL, updated_at = ? WHERE id = ?',
         [finalCents, now, u.id, warrantyDays, warrantyDays > 0 ? DateTime.now().toUtc().add(Duration(days: warrantyDays)).toIso8601String() : null, now, id],
       );
-      _event(id, 'status', from: r['status'] as String, to: 'delivered', userId: u.id, internal: false,
+      _event(id, 'status', from: ticket['status'] as String, to: 'delivered', userId: u.id, internal: false,
           note: [
             if (override) 'تسليم دون رمز الاستلام',
             if (remaining > 0) 'باقي على العميل ${_money(remaining)}',
           ].join(' • ').emptyToNull);
+      if (key != null) _rememberIdempotency('repair_delivery', key, idempotencyBody, {'ticketId': id});
     });
-    _autoMessage(id, MessageEvent.delivered);
-    _audit(u.id, 'ticket.deliver', 'ticket', id, '#${r['number']}${override ? ' (دون رمز)' : ''}');
-    _broadcast('tickets');
+    if (!replayed) {
+      _autoMessage(id, MessageEvent.delivered);
+      final ticket = _loadTicket(id, u);
+      _audit(u.id, 'ticket.deliver', 'ticket', id, '#${ticket['number']}');
+      _broadcast('tickets');
+      _broadcast('cash');
+    }
     return _ticketDetail(_loadTicket(id, u), u);
   }
 
@@ -676,15 +722,49 @@ extension _TicketRoutes on AbdulmalikErpServer {
     );
   }
 
-  void _insertPayment(String ticketId, int amount, PaymentMethod method, PaymentKind kind, String? note, String userId) {
+  String _insertPayment(String ticketId, int amount, PaymentMethod method, PaymentKind kind, String? note, String userId) {
+    final ticket = db.selectOne('SELECT id, number, status FROM tickets WHERE id = ?', [ticketId]);
+    if (ticket == null) throw ApiError(404, 'تذكرة الصيانة غير موجودة');
+    final paymentId = _uuid.v4();
+    final signedAmount = kind == PaymentKind.refund ? -amount : amount;
     db.execute(
       'INSERT INTO payments(id, ticket_id, amount_cents, method, kind, note, user_id, created_at) VALUES(?, ?, ?, ?, ?, ?, ?, ?)',
-      [_uuid.v4(), ticketId, kind == PaymentKind.refund ? -amount : amount, method.name, kind.name, note, userId, nowIso()],
+      [paymentId, ticketId, signedAmount, method.name, kind.name, note, userId, nowIso()],
     );
-    final number = db.selectOne('SELECT number FROM tickets WHERE id = ?', [ticketId])?['number'];
-    _cashMove(kind == PaymentKind.refund ? 'repair_refund' : 'repair_payment', kind == PaymentKind.refund ? -amount : amount, method,
+    final number = ticket['number'];
+    _cashMove(kind == PaymentKind.refund ? 'repair_refund' : 'repair_payment', signedAmount, method,
         userId: userId, refType: 'ticket', refId: ticketId, note: 'جهاز #$number');
-    _event(ticketId, 'payment', to: '${kind == PaymentKind.refund ? -amount : amount}', note: '${kind.label} • ${method.label}', userId: userId);
+    final cashAccount = _paymentAccount(method);
+    if (kind == PaymentKind.refund) {
+      final debitAccount = ticket['status'] == 'delivered' ? '4300' : '2300';
+      _postJournal(
+        sourceType: 'repair_refund',
+        sourceId: paymentId,
+        description: 'استرداد دفعة صيانة للجهاز #$number',
+        lines: [
+          {'accountCode': debitAccount, 'debitCents': amount, 'creditCents': 0, 'description': ticket['status'] == 'delivered' ? 'مردودات خدمات الصيانة' : 'تخفيض دفعات العميل المقدمة'},
+          {'accountCode': cashAccount, 'debitCents': 0, 'creditCents': amount, 'description': 'استرداد نقدي/بنكي للعميل'},
+        ],
+        userId: userId,
+      );
+    } else {
+      final creditAccount = ticket['status'] == 'delivered' ? '1400' : '2300';
+      _postJournal(
+        sourceType: 'repair_payment',
+        sourceId: paymentId,
+        description: 'تحصيل دفعة صيانة للجهاز #$number',
+        lines: [
+          {'accountCode': cashAccount, 'debitCents': amount, 'creditCents': 0, 'description': 'تحصيل نقدي/بنكي'},
+          {'accountCode': creditAccount, 'debitCents': 0, 'creditCents': amount, 'description': ticket['status'] == 'delivered' ? 'تخفيض ذمم العميل' : 'دفعات مقدمة من العميل'},
+        ],
+        userId: userId,
+      );
+    }
+    _recordOutbox('repair.payment', paymentId, {
+      'ticketId': ticketId, 'amountCents': signedAmount, 'method': method.name, 'kind': kind.name,
+    });
+    _event(ticketId, 'payment', to: '$signedAmount', note: '${kind.label} • ${method.label}', userId: userId);
+    return paymentId;
   }
 
   int _cents(Object? raw, String label) {
