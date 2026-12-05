@@ -260,3 +260,12 @@ All edits in this follow-up target only `feature/supermarket-batches-weight`. PR
 10. Complete real-shop acceptance, upgrade/rollback rehearsal, and Android security/signing/device acceptance before any distribution.
 
 **Delivery decision:** source merged to main; not production-ready and not approved for deployment/release. Historical notes above describing the PR as draft/unmerged or Windows CI pending are superseded by this section.
+
+## Verification refresh — 2026-12-06 (supersedes earlier status statements)
+
+- PR #1 is merged into `main`; merge commit: `a36d613f4c78df90e51132a0657ed792c313015c`.
+- GitHub Actions push run on that exact merge commit: [47579321612](https://github.com/mghalaosimi-web/NASR-MARKET-PRO-/actions/runs/47579321612). Both `validate` and `windows` jobs completed successfully, including analysis/tests and Windows build/package/installer smoke test.
+- This exact-merge-commit run supersedes earlier notes saying push validation was pending or only PR-head validation existed.
+- Merge and CI do not constitute production acceptance. No live-store database, production migration, deployment, or signed release was performed.
+- Remaining release gates: secure LAN transport and authorization (including WebSocket), standard AEAD migration and key lifecycle, disposable restore drills with failure/rollback testing, and operational/accounting acceptance.
+- Older paragraphs describing PR #1 as open/draft/unmerged and schema v19 are historical snapshots, not current state.
