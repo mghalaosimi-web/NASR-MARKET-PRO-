@@ -236,3 +236,27 @@ All edits in this follow-up target only `feature/supermarket-batches-weight`. PR
 - The branch tip after this evidence was recorded is documentation-only; a new workflow run is required to verify that resulting documentation commit's checks. Do not transfer source-test evidence to a later code SHA.
 - This closes the pending Windows CI/installer-smoke evidence item only. It does not close production acceptance, security/transport, full source-document cancellation, operational opening balances, bank/e-wallet reconciliation, batch-level counts/costing, remote outbox delivery/conflict handling, or real-shop acceptance.
 - PR #1 remains open/draft/unmerged. No `main` change, production database access, live migration, deployment or release occurred.
+
+
+## Merge and current delivery status — 2026-12-06 (supersedes earlier draft/unmerged statements)
+
+- PR [#1](https://github.com/mghalaosimi-web/NASR-MARKET-PRO-/pull/1) was explicitly approved for merge by the project owner and merged into `main` on 2026-12-05 22:52:20 UTC.
+- Merge commit: `a36d613f4c78df90e51132a0657ed792c313015c`.
+- Merged PR head: `ea42b4e0e7b2b3db14099c3aa922f16a277b529d`; feature branch was 282 commits ahead and 0 behind main at merge time.
+- Exact-head PR validation run [47573556036](https://github.com/mghalaosimi-web/NASR-MARKET-PRO-/actions/runs/47573556036) completed successfully on the PR head: Linux analyzer passed, **123 tests passed**, Windows build/package passed, installer smoke test passed, and Windows installer artifact uploaded. The Windows smoke test performed silent install, verified x64 PE executable, and silent uninstall.
+- CI artifact: [NASR-MARKET-PRO-Windows-Setup.zip](https://github.com/mghalaosimi-web/NASR-MARKET-PRO-/actions/runs/47573556036/artifacts/15955901206), artifact ID `15955901206`. This is a CI artifact, not a signed release.
+- No production database was accessed, no production migrations were run, and no deployment/release was performed by this merge.
+
+### Remaining acceptance gates (still open)
+1. LAN transport is plaintext HTTP; secure transport and authentication/session protection in transit are not accepted.
+2. Replace bespoke cryptographic construction with standard AEAD and a compatible key/version migration plan.
+3. Complete disposable backup/restore rehearsal, including corruption/failure injection, integrity verification and rollback proof.
+4. Implement full source-document cancellation/reversal workflows for sales, purchases, repair tickets and transfers, atomically covering stock/batches, cash, receivables/payables and journals.
+5. Implement operational subledger opening imports for customers, suppliers, cash/bank, inventory and customer advances.
+6. Complete bank/e-wallet reconciliation and batch-specific valuation/costing.
+7. Implement batch-level stock counts; current general count flow rejects products that have batch records.
+8. Extend idempotency to remaining mutating routes; current coverage is selected operations and keys remain optional for compatibility.
+9. Implement remote outbox delivery worker, retry/backoff, dead-letter/replay and conflict resolution.
+10. Complete real-shop acceptance, upgrade/rollback rehearsal, and Android security/signing/device acceptance before any distribution.
+
+**Delivery decision:** source merged to main; not production-ready and not approved for deployment/release. Historical notes above describing the PR as draft/unmerged or Windows CI pending are superseded by this section.
