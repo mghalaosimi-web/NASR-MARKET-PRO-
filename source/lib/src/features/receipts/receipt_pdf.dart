@@ -478,14 +478,15 @@ Future<Uint8List> buildSalePdf(
       if (s.dueCents > 0) total('الباقي (آجل)', money(s.dueCents), bold: true),
       pw.SizedBox(height: 8),
       pw.Center(child: pw.Text('شكراً لزيارتكم', style: st(9, bold: true))),
+      if (shop.branding.tagline.isNotEmpty)
+        pw.Center(child: pw.Text(shop.branding.tagline, style: st(7), textAlign: pw.TextAlign.center)),
       pw.Center(child: pw.Text('الاستبدال والاسترجاع بالفاتورة', style: st(7))),
+      if (shop.branding.receiptFooter.isNotEmpty) ...[
+        pw.SizedBox(height: 4),
+        pw.Center(child: pw.Text(shop.branding.receiptFooter, style: st(7), textAlign: pw.TextAlign.center)),
+      ],
       pw.SizedBox(height: 4),
-      pw.Center(
-        child: pw.Text(
-          'NASR MARKET PRO',
-          style: st(6).copyWith(color: PdfColors.grey600),
-        ),
-      ),
+      pw.Center(child: pw.Text('NASR MARKET PRO', style: st(6).copyWith(color: PdfColors.grey600))),
     ],
   );
 

@@ -7,6 +7,7 @@ import '../features/tickets/providers.dart';
 import 'firebase_config.dart';
 import 'format.dart';
 import 'messages.dart';
+import 'branding.dart';
 import 'realtime.dart';
 
 class ShopProfile {
@@ -18,6 +19,7 @@ class ShopProfile {
         branchName = j['branchName'] as String?,
         logo = j['logoBase64'] == null ? null : base64.decode(j['logoBase64'] as String),
         receiptTerms = j['receiptTerms'] as String? ?? '',
+        branding = CustomerBrand.fromJson(Map<String, dynamic>.from(j['branding'] as Map? ?? const {})),
         receiptPaper = j['receiptPaper'] as String? ?? '80mm',
         trackingBaseUrl = (j['trackingBaseUrl'] as String?)?.isEmpty ?? true ? null : j['trackingBaseUrl'] as String,
         pickupHours = Map<String, dynamic>.from(j['pickupHours'] as Map? ?? defaultPickupHours),
@@ -34,6 +36,7 @@ class ShopProfile {
   final String? branchName;
   final Uint8List? logo;
   final String receiptTerms;
+  final CustomerBrand branding;
   final String receiptPaper;
   final String? trackingBaseUrl;
   final Map<String, dynamic> pickupHours;
