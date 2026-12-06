@@ -1,4 +1,6 @@
 import 'package:abdulmalik_erp/src/core/branding.dart';
+import 'package:abdulmalik_erp/src/core/theme.dart';
+import 'package:flutter/material.dart';
 import 'dart:convert';
 import 'dart:io';
 
@@ -48,4 +50,27 @@ void main() {
     expect(brand.primaryColor, '#1B4FD8');
     expect(brand.accentColor, '#FF7A1A');
   });
+  test('customer theme tokens alter app theme while legacy defaults stay stable', () {
+    final defaults = buildTheme(Brightness.light);
+    final legacyBrand = CustomerBrand.fromJson(const {});
+    final legacyTheme = buildTheme(Brightness.light, branding: legacyBrand);
+    final customizedTheme = buildTheme(
+      Brightness.light,
+      branding: const CustomerBrand(
+        primaryColor: '#123456',
+        accentColor: '#ABCDEF',
+      ),
+    );
+
+    expect(legacyTheme.colorScheme.primary, defaults.colorScheme.primary);
+    expect(
+      customizedTheme.colorScheme.primary,
+      isNot(defaults.colorScheme.primary),
+    );
+    expect(
+      buildTheme(Brightness.dark, branding: const CustomerBrand()).brightness,
+      Brightness.dark,
+    );
+  });
+
 }
