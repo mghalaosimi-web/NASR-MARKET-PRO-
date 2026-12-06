@@ -73,4 +73,61 @@ void main() {
     );
   });
 
+
+  test('customer branding is isolated between independent shop databases', () async {
+    final dir = await Directory.systemTemp.createTemp('nasr_brand_isolation');
+    final first = AppDb.open('${dir.path}/shop-a.db');
+    final second = AppDb.open('${dir.path}/shop-b.db');
+    try {
+      const license = LicenseIdentity(
+        licenseId: 'existing-license-A',
+        boundDevice: 'DEVICE-A',
+      );
+      final productNameBefore = ProductIdentity.name;
+      final firstVersion = first.raw.userVersion;
+      final secondVersion = second.raw.userVersion;
+      final firstSales = first.selectOne('SELECT COUNT(*) AS c FROM sales')!['c'];
+      final secondSales = second.selectOne('SELECT COUNT(*) AS c FROM sales')!['c'];
+      final firstProducts = first.selectOne('SELECT COUNT(*) AS c FROM products')!['c'];
+      final secondProducts = second.selectOne('SELECT COUNT(*) AS c FROM products')!['c'];
+      final firstStockMoves = first.selectOne('SELECT COUNT(*) AS c FROM stock_moves')!['c'];
+      final secondStockMoves = second.selectOne('SELECT COUNT(*) AS c FROM stock_moves')!['c'];
+
+      first.setSetting(
+        'customer_branding_v1',
+        jsonEncode(const CustomerBrand(displayName: 'متجر ألف').toJson()),
+      );
+      second.setSetting(
+        'customer_branding_v1',
+        jsonEncode(const CustomerBrand(displayName: 'متجر باء').toJson()),
+      );
+
+      final firstBrand = CustomerBrand.fromJson(
+        jsonDecode(first.setting('customer_branding_v1')!) as Map<String, dynamic>,
+      );
+      final secondBrand = CustomerBrand.fromJson(
+        jsonDecode(second.setting('customer_branding_v1')!) as Map<String, dynamic>,
+      );
+
+      expect(firstBrand.displayName, 'متجر ألف');
+      expect(secondBrand.displayName, 'متجر باء');
+      expect(firstBrand.displayName, isNot(secondBrand.displayName));
+      expect(first.raw.userVersion, firstVersion);
+      expect(second.raw.userVersion, secondVersion);
+      expect(first.selectOne('SELECT COUNT(*) AS c FROM sales')!['c'], firstSales);
+      expect(second.selectOne('SELECT COUNT(*) AS c FROM sales')!['c'], secondSales);
+      expect(first.selectOne('SELECT COUNT(*) AS c FROM products')!['c'], firstProducts);
+      expect(second.selectOne('SELECT COUNT(*) AS c FROM products')!['c'], secondProducts);
+      expect(first.selectOne('SELECT COUNT(*) AS c FROM stock_moves')!['c'], firstStockMoves);
+      expect(second.selectOne('SELECT COUNT(*) AS c FROM stock_moves')!['c'], secondStockMoves);
+      expect(ProductIdentity.name, productNameBefore);
+      expect(license.licenseId, 'existing-license-A');
+      expect(license.boundDevice, 'DEVICE-A');
+    } finally {
+      first.close();
+      second.close();
+      await dir.delete(recursive: true);
+    }
+  });
+
 }
