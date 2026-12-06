@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'branding.dart';
 import 'session.dart';
 
 const brandBlue = Color(0xFF1B4FD8);
@@ -37,11 +38,83 @@ TextTheme _cairo(TextTheme t) {
   );
 }
 
-ThemeData buildTheme(Brightness brightness) {
+Color _tokenColor(String hex, Color fallback) {
+  if (!RegExp(r'^#[0-9A-Fa-f]{6}
+  final base = ThemeData(colorScheme: scheme, useMaterial3: true, fontFamily: 'Cairo');
+  final text = _cairo(base.textTheme);
+  return base.copyWith(
+    textTheme: text,
+    primaryTextTheme: _cairo(base.primaryTextTheme),
+    scaffoldBackgroundColor: brightness == Brightness.light ? const Color(0xFFF5F7FB) : scheme.surface,
+    appBarTheme: AppBarTheme(
+      centerTitle: false,
+      backgroundColor: Colors.transparent,
+      surfaceTintColor: Colors.transparent,
+      titleTextStyle: text.titleLarge?.bold.copyWith(color: scheme.onSurface),
+    ),
+    cardTheme: CardThemeData(
+      elevation: 0,
+      margin: EdgeInsets.zero,
+      color: scheme.surfaceContainerLowest,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(16),
+        side: BorderSide(color: scheme.outlineVariant.withValues(alpha: 0.6)),
+      ),
+    ),
+    inputDecorationTheme: InputDecorationTheme(
+      filled: true,
+      fillColor: scheme.surfaceContainerLowest,
+      border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+      enabledBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(12),
+        borderSide: BorderSide(color: scheme.outlineVariant),
+      ),
+      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+    ),
+    filledButtonTheme: FilledButtonThemeData(
+      style: FilledButton.styleFrom(
+        minimumSize: const Size(0, 48),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+        textStyle: text.labelLarge?.semiBold.copyWith(fontSize: 15),
+      ),
+    ),
+    outlinedButtonTheme: OutlinedButtonThemeData(
+      style: OutlinedButton.styleFrom(
+        minimumSize: const Size(0, 48),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+        textStyle: text.labelLarge?.semiBold.copyWith(fontSize: 15),
+      ),
+    ),
+    snackBarTheme: const SnackBarThemeData(behavior: SnackBarBehavior.floating),
+  );
+}
+
+final themeModeProvider = NotifierProvider<ThemeModeController, ThemeMode>(ThemeModeController.new);
+
+class ThemeModeController extends Notifier<ThemeMode> {
+  @override
+  ThemeMode build() => switch (ref.read(appConfigProvider).themeMode) {
+        'light' => ThemeMode.light,
+        'dark' => ThemeMode.dark,
+        _ => ThemeMode.system,
+      };
+
+  Future<void> set(ThemeMode mode) async {
+    state = mode;
+    await ref.read(appConfigProvider).setThemeMode(mode.name);
+  }
+}
+).hasMatch(hex)) return fallback;
+  return Color(0xFF000000 | int.parse(hex.substring(1), radix: 16));
+}
+
+ThemeData buildTheme(Brightness brightness, {CustomerBrand? branding}) {
+  final primary = _tokenColor(branding?.primaryColor ?? '#1B4FD8', brandBlue);
+  final accent = _tokenColor(branding?.accentColor ?? '#FF7A1A', brandOrange);
   final scheme = ColorScheme.fromSeed(
-    seedColor: brandBlue,
+    seedColor: primary,
     brightness: brightness,
-    secondary: brandOrange,
+    secondary: accent,
   );
   final base = ThemeData(colorScheme: scheme, useMaterial3: true, fontFamily: 'Cairo');
   final text = _cairo(base.textTheme);
