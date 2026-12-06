@@ -401,12 +401,12 @@ Future<Uint8List> buildSalePdf(
     children: [
       pw.Center(
         child: logoBytes == null
-            ? pw.Text(shop.branding.displayName.isEmpty ? 'NASR MARKET PRO' : shop.branding.displayName, style: st(12, bold: true))
+            ? pw.Text('NASR MARKET PRO', style: st(12, bold: true))
             : pw.Image(pw.MemoryImage(logoBytes), height: 40 * scale, fit: pw.BoxFit.contain),
       ),
       pw.Center(
         child: pw.Text(
-          shop.name,
+          shop.branding.displayName.isEmpty ? shop.name : shop.branding.displayName,
           style: st(14, bold: true),
           textAlign: pw.TextAlign.center,
         ),
