@@ -75,3 +75,44 @@ The supermarket product must retain sales, purchases, stock, customer accounts, 
 Branch: fix/supermarket-demo-catalog-and-branch-names
 
 This audit does not authorize merging, publishing, production database changes, or destructive legacy-data migration. The open Draft PR remains the review boundary.
+
+
+## Detailed dependency inventory — verified against HEAD 4c255e55381b74728447df44ce1c8ad83b426ce0
+
+The following paths were confirmed in the recursive Git tree and source reads. This inventory intentionally distinguishes repair-only modules from shared supermarket capabilities.
+
+| Surface | Confirmed paths / symbols | Dependency or risk | Current disposition |
+|---|---|---|---|
+| Phone inventory UI | `source/lib/src/features/phones/phones_screen.dart` | Uses serialized phone-unit concepts; must not be confused with generic stock products | Still present; not removed |
+| Repair UI | `features/tickets/intake_screen.dart`, `ticket_detail_screen.dart`, `ticket_dialogs.dart`, `ticket_parts.dart`, `tickets_screen.dart`, `widgets/ticket_widgets.dart` | Ticket screens use customer, product, stock, payment and staff concepts | Still present; removal requires dependency extraction |
+| Service UI | `features/services/services_screen.dart` | Name alone is not proof of repair scope; API service routes currently implement wallets | Not classified as phone repair; preserve pending full UI review |
+| Ticket domain | `core/ticket_models.dart`, `core/ticket_status.dart` | Shared imports include visual tests and server implementation | Still present |
+| Repair API | `server/routes_tickets.dart`, `routes_repair_extra.dart`, `routes_approval.dart` | `routes_tickets.dart` also registers staff, dashboard and customer endpoints; deleting the part would break supermarket/customer APIs | Still present; split shared routes first |
+| Wallet API | `server/routes_services.dart` | Implements wallets and wallet transactions, not device repair | Must remain unless separately scoped |
+| API composition | `server/api_server.dart` | Includes route parts and scheduled reminder work | Still coupled; route registration and background jobs need a separate safe refactor |
+| POS/purchase serialization | `core/pos_models.dart`, `features/purchases/purchases_screen.dart`, POS and purchasing providers/routes | Serialized unit and IMEI fields coexist with ordinary quantity, product-unit and barcode behavior | Still present; no broad deletion |
+| Repair tests | `test/tickets_test.dart`, `test/repair_extra_test.dart` | Exercise API, warranty, ticket parts, reminders and stock changes | Still present; preserve as regression evidence until replacement acceptance tests exist |
+| Visual tests | `test_visual/screens_test.dart` | Earlier PR change removed ticket/device/IMEI screenshot cases and fixtures | Those scenarios were removed; analyzer fixture fix is included in HEAD |
+| Database/migrations | `server/db.dart` and historical migration definitions | Ticket, parts, payment, IMEI and accounting references may be needed for legacy restore/reconciliation | No schema or data changes made |
+| Documentation/help | `README*`, `ROADMAP.md`, Firebase guide references | Some help material still describes repair workflows | Not comprehensively updated |
+
+### Shared functionality that must be extracted, not deleted
+
+- Customer lookup, customer CRUD, normalized contact phone numbers, and customer account balances.
+- Staff listing, dashboard sales/stock metrics, authentication and role checks.
+- Generic product stock movements, fractional quantities, product packaging units, barcode scanning, purchase receipts and supplier contacts.
+- Generic payments, cash drawer, accounting journals, backup/restore and branch/LAN transport.
+- Wallets and wallet transactions exposed by `routes_services.dart`.
+
+### Why no application-source deletion was made in this run
+
+A safe first code-removal patch cannot be bounded to a single repair-only file from the current dependency graph: the ticket route part owns customer and dashboard endpoints; repair parts mutate generic product stock; POS/purchase models combine IMEI serialization with ordinary supermarket quantities; and the repair test suite currently supplies coverage for stock restoration and related accounting side effects. Removing these modules before extracting the shared contracts would create a foreseeable supermarket regression.
+
+Accordingly, this run makes a documentation-only commit that records the exact source inventory and blockers. No feature code, test assertions, fixtures, migrations, database tables, records, backup files, or production settings were deleted or modified. The next safe code slice is to extract customer/staff/dashboard route registration and customer data access into a repair-independent module, add focused API tests for those endpoints, and only then detach ticket route registration. That work must be validated on the branch before any repair endpoint is removed.
+
+### Run evidence
+
+- Branch HEAD before this documentation commit: `4c255e55381b74728447df44ce1c8ad83b426ce0`.
+- Workflow: [47679455609](https://github.com/mghalaosimi-web/NASR-MARKET-PRO-/actions/runs/47679455609); jobs `validate` and `windows`: `success`.
+- No local `flutter analyze` or `flutter test` was run in this execution environment; CI results are the available executable verification evidence.
+- No merge, deployment, production database access, or migration execution was performed.
