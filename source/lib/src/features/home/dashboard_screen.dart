@@ -76,7 +76,7 @@ class DashboardScreen extends ConsumerWidget {
                 physics: const NeverScrollableScrollPhysics(),
                 mainAxisSpacing: 12,
                 crossAxisSpacing: 12,
-                childAspectRatio: c.maxWidth / columns / 92,
+                childAspectRatio: c.maxWidth / columns / 150,
                 children: cards,
               );
             }),
