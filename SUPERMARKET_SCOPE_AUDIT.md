@@ -4,7 +4,7 @@
 
 The repository is not yet a supermarket-only product. The current branch replaces several preview fixtures and removes repair revenue from the branch summary, but phone-repair and IMEI functionality remains in application source and server APIs.
 
-This is a source-level inventory, not evidence that the application was built, analyzed, or tested. Flutter and Dart are not installed in the audit environment, and no CI run has been observed for this branch at the time of writing.
+This is a source-level inventory, not evidence that the application was built, analyzed, or tested locally: Flutter and Dart are not installed in the audit environment. After the audit documentation was committed, GitHub Actions run 47674518256 (Windows build and installer workflow, PR event) was observed in progress; its validation result is pending.
 
 ## Confirmed remaining legacy scope
 
