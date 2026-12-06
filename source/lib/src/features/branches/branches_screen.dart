@@ -258,7 +258,6 @@ class _SummaryCardState extends ConsumerState<_SummaryCard> {
               columns: const [
                 DataColumn(label: Text('الفرع')),
                 DataColumn(label: Text('المبيعات')),
-                DataColumn(label: Text('الصيانة')),
                 DataColumn(label: Text('المصروفات')),
                 DataColumn(label: Text('صافي الربح')),
                 DataColumn(label: Text('آخر تحديث')),
@@ -268,7 +267,6 @@ class _SummaryCardState extends ConsumerState<_SummaryCard> {
                   DataRow(cells: [
                     DataCell(Text('${b['branchName']}${b['isMe'] == true ? ' ★' : ''}')),
                     DataCell(Text(money(b['salesCents'] as int))),
-                    DataCell(Text('${money(b['repairsCents'] as int)} (${b['repairsDelivered']})')),
                     DataCell(Text(money(b['expensesCents'] as int))),
                     DataCell(Text(money(b['netProfitCents'] as int), style: const TextStyle().bold)),
                     DataCell(Text(parseDate(b['updatedAt']) == null ? '—' : timeAgo(parseDate(b['updatedAt'])!))),
@@ -276,7 +274,6 @@ class _SummaryCardState extends ConsumerState<_SummaryCard> {
                 DataRow(cells: [
                   DataCell(Text('الإجمالي', style: const TextStyle().bold)),
                   DataCell(Text(money(total('salesCents')), style: const TextStyle().bold)),
-                  DataCell(Text(money(total('repairsCents')), style: const TextStyle().bold)),
                   DataCell(Text(money(total('expensesCents')), style: const TextStyle().bold)),
                   DataCell(Text(money(total('netProfitCents')), style: const TextStyle().bold)),
                   const DataCell(Text('')),
