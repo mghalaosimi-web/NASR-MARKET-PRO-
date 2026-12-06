@@ -18,7 +18,7 @@ This is a source-level inventory, not evidence that the application was built, a
 | Repair accounting | repair payment/refund and repair delivery journal backfill in db.dart; repair metrics in POS cash summary and reports | Present |
 | Customer history | customer API/UI joins customer records to tickets and presents device counts/history | Coupled |
 | Repair configuration | repairWarrantyDays and repair warranty controls in shop settings | Present |
-| Visual tests | test_visual/screens_test.dart still imports ticket intake/detail, phone and service screens | Present |
+| Visual tests | The ticket intake/detail, phone inventory and used-device screenshot scenarios and their demo ticket/IMEI fixtures were removed from test_visual/screens_test.dart. The report API still returns legacy repair metrics. | Partially cleaned |
 | Database schema | tickets, ticket_events, payments, ticket_parts, IMEI-indexed units and repair-related migrations | Present |
 | User-facing help | Firebase public guide still describes device intake, repair status and spare parts | Present |
 
