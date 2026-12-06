@@ -55,6 +55,11 @@ class _ShopFormState extends ConsumerState<_ShopForm> {
   late final _address = TextEditingController(text: widget.shop.address);
   late final _branch = TextEditingController(text: widget.shop.branchName);
   late final _terms = TextEditingController(text: widget.shop.receiptTerms);
+  late final _brandName = TextEditingController(text: widget.shop.branding.displayName);
+  late final _brandTagline = TextEditingController(text: widget.shop.branding.tagline);
+  late final _brandFooter = TextEditingController(text: widget.shop.branding.receiptFooter);
+  late final _brandPrimary = TextEditingController(text: widget.shop.branding.primaryColor);
+  late final _brandAccent = TextEditingController(text: widget.shop.branding.accentColor);
   late String _paper = widget.shop.receiptPaper;
   late final Set<int> _days = {...((widget.shop.pickupHours['days'] as List?) ?? const []).cast<int>()};
   late String _from = widget.shop.pickupHours['from'] as String? ?? '12:00';
@@ -69,7 +74,7 @@ class _ShopFormState extends ConsumerState<_ShopForm> {
 
   @override
   void dispose() {
-    for (final c in [_name, _phone, _address, _branch, _terms, _warrantyDays]) {
+    for (final c in [_name, _phone, _address, _branch, _terms, _warrantyDays, _brandName, _brandTagline, _brandFooter, _brandPrimary, _brandAccent]) {
       c.dispose();
     }
     super.dispose();
@@ -88,6 +93,7 @@ class _ShopFormState extends ConsumerState<_ShopForm> {
         'address': _address.text,
         'branchName': _branch.text,
         'receiptTerms': _terms.text,
+        'branding': {'displayName': _brandName.text, 'tagline': _brandTagline.text, 'receiptFooter': _brandFooter.text, 'primaryColor': _brandPrimary.text, 'accentColor': _brandAccent.text},
         'receiptPaper': _paper,
         'pickupHours': {'days': _days.toList(), 'from': _from, 'to': _to, 'slotMinutes': _slot},
         'cashierCanDiscount': _cashierDiscount,
@@ -221,6 +227,20 @@ class _ShopFormState extends ConsumerState<_ShopForm> {
                       TextFormField(controller: _phone, keyboardType: TextInputType.phone, decoration: const InputDecoration(labelText: 'رقم هاتف المحل')),
                       const SizedBox(height: 12),
                       TextFormField(controller: _address, decoration: const InputDecoration(labelText: 'العنوان')),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  SectionCard(
+                    title: 'هوية العلامة التجارية',
+                    icon: Icons.palette_outlined,
+                    children: [
+                      const Text('هذه الهوية تخص الفاتورة فقط، ولا تغيّر هوية المنتج أو بيانات التفعيل.'),
+                      const SizedBox(height: 12),
+                      TextFormField(controller: _brandName, maxLength: 120, decoration: const InputDecoration(labelText: 'الاسم الظاهر على الفاتورة')),
+                      TextFormField(controller: _brandTagline, maxLength: 180, decoration: const InputDecoration(labelText: 'العبارة التعريفية')),
+                      TextFormField(controller: _brandFooter, maxLength: 300, decoration: const InputDecoration(labelText: 'تذييل الفاتورة')),
+                      TextFormField(controller: _brandPrimary, decoration: const InputDecoration(labelText: 'اللون الأساسي HEX')),
+                      TextFormField(controller: _brandAccent, decoration: const InputDecoration(labelText: 'اللون المساعد HEX')),
                     ],
                   ),
                   const SizedBox(height: 12),
