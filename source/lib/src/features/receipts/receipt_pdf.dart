@@ -406,7 +406,7 @@ Future<Uint8List> buildSalePdf(
       ),
       pw.Center(
         child: pw.Text(
-          shop.branding.displayName.isEmpty ? shop.name : shop.branding.displayName,
+          shop.branding.effectiveDisplayName(shop.name),
           style: st(14, bold: true),
           textAlign: pw.TextAlign.center,
         ),
@@ -522,7 +522,7 @@ Future<Uint8List> buildBarcodeLabelsPdf(
         mainAxisSize: pw.MainAxisSize.min,
         children: [
           pw.Text(
-            shop.name,
+            shop.branding.effectiveDisplayName(shop.name),
             style: const pw.TextStyle(fontSize: 6),
             maxLines: 1,
           ),
