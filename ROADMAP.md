@@ -6,7 +6,7 @@ This roadmap separates current source capabilities from work that still requires
 
 - Windows x64 Flutter desktop application.
 - Local SQLite persistence and embedded LAN HTTP service.
-- Repair, POS, inventory, accessories, phones/IMEI, purchases, customers, services, reports, users/roles, audit, backup and restore modules in source.
+- Supermarket POS, inventory, purchases, customers, cash, reports, users/roles, audit, backup and restore are the intended product scope. Legacy repair, phones/IMEI, used-device, and repair-service code is still present and must be removed or safely isolated before the product can be called supermarket-only.
 - Arabic/English localization foundation.
 - Windows installer and CI smoke-test workflow.
 
@@ -20,8 +20,8 @@ This roadmap separates current source capabilities from work that still requires
 
 ## Priority 1 — shop acceptance
 
-- Exercise the full accessories lifecycle: create, edit, archive, search, barcode, stock movement and POS sale.
-- Test repair intake, customer approval, parts consumption, warranty and delivery.
+- Exercise the full supermarket lifecycle: create, edit, archive, search, barcode, stock movement and POS sale.
+- Replace legacy repair acceptance coverage with supermarket-only acceptance tests; preserve legacy-database compatibility and accounting reconciliation until an approved archival plan exists.
 - Test purchase receipt, returns, cash drawer close and report reconciliation.
 - Test printer configurations and Arabic receipts on supported hardware.
 
