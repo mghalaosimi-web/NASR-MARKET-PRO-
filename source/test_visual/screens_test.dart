@@ -40,8 +40,8 @@ class _FakeSession extends SessionController {
       setupDone: true,
       version: '0.1.0',
       api: 1,
-      shopName: 'محل النور للصيانة',
-      branchName: 'فرع المعادي',
+      shopName: 'أسواق نصر',
+      branchName: 'الفرع الرئيسي',
     ),
     user: AppUser(
       id: 'u1',
@@ -249,10 +249,10 @@ Future<void> _shot(
         ticketDetailProvider.overrideWith((ref, id) async => _detail),
         shopProvider.overrideWith(
           (ref) async => ShopProfile({
-            'name': 'محل النور للصيانة',
+            'name': 'أسواق نصر',
             'phone': '0100 555 6677',
             'receiptPaper': '80mm',
-            'trackingBaseUrl': 'https://fixtrack-7fcf9.web.app',
+            'trackingBaseUrl': 'https://nasr-market.example.invalid',
           }),
         ),
         dashboardProvider.overrideWith(
@@ -281,7 +281,7 @@ Future<void> _shot(
           ),
         ),
         categoriesProvider.overrideWith(
-          (ref) async => ['جرابات', 'شواحن', 'سماعات', 'اسكرينات'],
+          (ref) async => ['مواد غذائية', 'مشروبات', 'ألبان وأجبان', 'منظفات', 'مستلزمات منزلية'],
         ),
         cartProvider.overrideWith(_FakeCart.new),
         cashCurrentProvider.overrideWith(
@@ -437,9 +437,9 @@ void main() {
 final _products = [
   Product({
     'id': 'p1',
-    'name': 'جراب سيليكون A55 شفاف',
-    'barcode': '6221234567890',
-    'category': 'جرابات',
+    'name': 'أرز بسمتي 5 كجم',
+    'barcode': 'DEMO-GROCERY-001',
+    'category': 'مواد غذائية',
     'costCents': 3000,
     'priceCents': 7500,
     'qty': 24,
@@ -448,9 +448,9 @@ final _products = [
   }),
   Product({
     'id': 'p2',
-    'name': 'شاحن سامسونج 25 وات أصلي',
-    'barcode': '8806090123456',
-    'category': 'شواحن',
+    'name': 'زيت دوار الشمس 1.5 لتر',
+    'barcode': 'DEMO-GROCERY-002',
+    'category': 'مواد غذائية',
     'costCents': 28000,
     'priceCents': 45000,
     'qty': 2,
@@ -459,9 +459,9 @@ final _products = [
   }),
   Product({
     'id': 'p3',
-    'name': 'سماعة بلوتوث Lenovo LP40',
-    'barcode': '6970000000011',
-    'category': 'سماعات',
+    'name': 'حليب كامل الدسم 1 لتر',
+    'barcode': 'DEMO-DAIRY-001',
+    'category': 'ألبان وأجبان',
     'costCents': 22000,
     'priceCents': 35000,
     'qty': 9,
@@ -470,9 +470,9 @@ final _products = [
   }),
   Product({
     'id': 'p4',
-    'name': 'اسكرينة 9D iPhone 13',
-    'barcode': '2012345678906',
-    'category': 'اسكرينات',
+    'name': 'مياه شرب 600 مل',
+    'barcode': 'DEMO-DRINK-001',
+    'category': 'مشروبات',
     'costCents': 1500,
     'priceCents': 5000,
     'qty': 60,
@@ -481,9 +481,9 @@ final _products = [
   }),
   Product({
     'id': 'p5',
-    'name': 'كابل Type-C سريع 1 متر',
+    'name': 'منظف أرضيات 1 لتر',
     'barcode': null,
-    'category': 'شواحن',
+    'category': 'مواد غذائية',
     'costCents': 2500,
     'priceCents': 6000,
     'qty': 0,
@@ -492,7 +492,7 @@ final _products = [
   }),
   Product({
     'id': 'p6',
-    'name': 'تركيب اسكرينة',
+    'name': 'خدمة توصيل الطلبات',
     'barcode': null,
     'category': null,
     'costCents': 0,
@@ -530,7 +530,7 @@ final _session = CashSession({
     'card': 0,
     'other': 0,
   },
-  'byType': {'sale': 312000, 'repair_payment': 200000, 'expense': -30000},
+  'byType': {'sale': 312000, 'sale': 200000, 'expense': -30000},
   'expectedCashCents': 487000,
   'moves': [
     {
@@ -559,10 +559,10 @@ final _session = CashSession({
     },
     {
       'id': 'm3',
-      'type': 'repair_payment',
+      'type': 'sale',
       'amountCents': 200000,
       'method': 'cash',
-      'note': 'جهاز #1004',
+      'note': 'فاتورة مبيعات #1004',
       'userName': 'أحمد حسن',
       'createdAt': _testNow
           .subtract(const Duration(hours: 2))
@@ -650,8 +650,7 @@ Map<String, dynamic> _report() {
             .toIso8601String()
             .substring(0, 10),
         'sales': 80000 + (i * 37 % 11) * 30000,
-        'repairs': 50000 + (i * 53 % 7) * 40000,
-        'expenses': 10000,
+                'expenses': 10000,
       },
   ];
   return {
@@ -665,13 +664,13 @@ Map<String, dynamic> _report() {
       'returnsCents': 18000,
       'topProducts': [
         {
-          'name': 'جراب سيليكون A55',
+          'name': 'أرز بسمتي 5 كجم',
           'qty': 64,
           'revenue': 480000,
           'profit': 288000,
         },
         {
-          'name': 'شاحن سامسونج 25 وات',
+          'name': 'زيت دوار الشمس 1.5 لتر',
           'qty': 21,
           'revenue': 945000,
           'profit': 357000,
@@ -738,7 +737,7 @@ Map<String, dynamic> _report() {
     'stock': {
       'valueCents': 18450000,
       'deadStock': [
-        {'name': 'جراب iPhone 8', 'qty': 14, 'value': 42000},
+        {'name': 'بسكويت ويفر', 'qty': 14, 'value': 42000},
       ],
       'lowStock': [],
     },
@@ -751,7 +750,7 @@ Map<String, dynamic> _report() {
     'payables': {
       'totalCents': 1200000,
       'suppliers': [
-        {'name': 'موبي تريد', 'balanceCents': 1200000},
+        {'name': 'مؤسسة توريد المواد الغذائية', 'balanceCents': 1200000},
       ],
     },
   };
