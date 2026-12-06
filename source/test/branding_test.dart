@@ -15,6 +15,34 @@ void main() {
     expect(brand.primaryColor, '#1B4FD8');
   });
 
+  test('legacy branding without a schema version remains compatible', () {
+    final brand = CustomerBrand.fromJson(const {
+      'displayName': 'متجر قديم',
+    });
+    expect(brand.schemaVersion, 1);
+    expect(brand.displayName, 'متجر قديم');
+  });
+
+  test('unsupported explicit branding schema falls back safely', () {
+    final brand = CustomerBrand.fromJson(const {
+      'schemaVersion': 2,
+      'displayName': 'Future Store',
+      'primaryColor': '#123456',
+    });
+    expect(brand.schemaVersion, 1);
+    expect(brand.displayName, isEmpty);
+    expect(brand.primaryColor, '#1B4FD8');
+  });
+
+  test('effective customer name falls back to legacy shop name', () {
+    expect(const CustomerBrand().effectiveDisplayName('Legacy Shop'), 'Legacy Shop');
+    expect(
+      const CustomerBrand(displayName: '  New Brand  ')
+          .effectiveDisplayName('Legacy Shop'),
+      '  New Brand  ',
+    );
+  });
+
   test('branding round trips without changing product or license identity', () {
     const productBefore = ProductIdentity.name;
     const license = LicenseIdentity(licenseId: 'license-123', boundDevice: 'DEVICE-1');
