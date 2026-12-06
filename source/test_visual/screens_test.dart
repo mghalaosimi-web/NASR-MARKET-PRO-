@@ -8,6 +8,7 @@ import 'package:abdulmalik_erp/src/core/app_config.dart';
 import 'package:abdulmalik_erp/src/core/models.dart';
 import 'package:abdulmalik_erp/src/core/session.dart';
 import 'package:abdulmalik_erp/src/core/shop.dart';
+import 'package:abdulmalik_erp/src/core/ticket_models.dart';
 import 'package:abdulmalik_erp/src/core/theme.dart';
 import 'package:abdulmalik_erp/src/features/home/home_shell.dart';
 import 'package:abdulmalik_erp/src/core/pos_models.dart';
@@ -319,7 +320,7 @@ final _session = CashSession({
     'card': 0,
     'other': 0,
   },
-  'byType': {'sale': 312000, 'sale': 200000, 'expense': -30000},
+  'byType': {'sale': 512000, 'expense': -30000},
   'expectedCashCents': 487000,
   'moves': [
     {
