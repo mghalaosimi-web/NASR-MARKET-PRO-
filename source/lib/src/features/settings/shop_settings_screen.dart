@@ -226,7 +226,7 @@ class _ShopFormState extends ConsumerState<_ShopForm> {
                     title: 'هوية العلامة التجارية',
                     icon: Icons.palette_outlined,
                     children: [
-                      const Text('هذه الهوية تخص الفاتورة فقط، ولا تغيّر هوية المنتج أو بيانات التفعيل.'),
+                      const Text('اسم العلامة وعبارتها وتذييلها تظهر على فاتورة البيع؛ أما الألوان فتُطبّق على واجهة البرنامج أيضاً. لا يغيّر ذلك هوية المنتج أو بيانات التفعيل.'),
                       const SizedBox(height: 12),
                       TextFormField(controller: _brandName, maxLength: 120, decoration: const InputDecoration(labelText: 'الاسم الظاهر على الفاتورة')),
                       TextFormField(controller: _brandTagline, maxLength: 180, decoration: const InputDecoration(labelText: 'العبارة التعريفية')),

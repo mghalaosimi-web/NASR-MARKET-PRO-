@@ -3,7 +3,7 @@ part of 'api_server.dart';
 /// ربط فروع المحل الواحد عن طريق Firebase: ملخص كل فرع، والمخزون في الفروع الأخرى، والتحويلات بينها.
 extension _OrgRoutes on AbdulmalikErpServer {
   void _registerOrgRoutes(Router r) {
-    r.get('/api/org', _authed(_orgInfo, only: {'owner'}));
+    r.get('/api/org', _authed(_orgInfo, only: _cashStaff));
     r.post('/api/org/create', _authed(_orgCreate, only: {'owner'}));
     r.post('/api/org/invite', _authed(_orgInvite, only: {'owner'}));
     r.post('/api/org/join', _authed(_orgJoin, only: {'owner'}));
