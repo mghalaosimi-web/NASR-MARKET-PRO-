@@ -8,7 +8,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image/image.dart' as img;
 
 import '../../core/diagnostics.dart';
-import '../../core/format.dart';
 import '../../core/session.dart';
 import '../../core/shop.dart';
 import '../../core/theme.dart';
