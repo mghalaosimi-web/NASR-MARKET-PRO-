@@ -8,7 +8,8 @@ void main() {
     final dir = await Directory.systemTemp.createTemp('nasr_inventory_schema');
     final db = AppDb.open('${dir.path}/inventory.db');
     try {
-      expect(db.raw.userVersion, 27)
+      expect(db.raw.userVersion, 27);
+      expect(db.selectOne("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'inventory_count_batch_items'")!['name'], 'inventory_count_batch_items');
       expect(db.selectOne("SELECT code FROM accounts WHERE code = '1300'")!['code'], '1300');
       expect(db.selectOne("SELECT allow_posting FROM accounts WHERE code = '1000'")!['allow_posting'], 0);
       expect(db.selectOne('SELECT COUNT(*) AS n FROM warehouses')!['n'], 1);
@@ -87,7 +88,7 @@ void main() {
 
     db = AppDb.open(path);
     try {
-      expect(db.raw.userVersion, 26);
+      expect(db.raw.userVersion, 27);
       expect(db.selectOne('SELECT id FROM sales WHERE id = ?', ['legacy-sale-v19'])!['id'], 'legacy-sale-v19');
       expect(db.selectOne("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'sale_returns'")!['name'], 'sale_returns');
       expect(db.selectOne("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'sale_return_items'")!['name'], 'sale_return_items');
