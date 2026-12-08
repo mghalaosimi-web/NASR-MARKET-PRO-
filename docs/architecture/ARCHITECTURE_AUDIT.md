@@ -112,3 +112,19 @@ This is not a successful current-main acceptance run. The precise analyzer failu
 3. Reconcile current code with the historical audit and PR descriptions, especially repair/phone remnants.
 4. Establish module boundaries and data ownership before refactoring.
 5. Keep all database changes additive and preserve legacy history.
+
+
+## CI failure diagnosis — retrieved job log
+
+The decoded log for failed validate job `147717029380` in run `48133879705` confirms multiple analyzer errors, not merely a generic workflow failure. Examples include:
+
+- `routes_pos.dart`: unresolved `PaymentMethod`, `_cents`, and `_money`.
+- `routes_reports.dart`: unresolved `_validDate` and `_localDayStartUtc`.
+- `routes_services.dart`: unresolved `_localDayStartUtc`, `_cents`, `_money`, and `PaymentMethod`.
+- `routes_stock.dart`: unresolved `_cents`, `_money`, and `PaymentMethod`; also a `double` to `int` assignment error at line 488.
+- Cloud tests reference missing server members `syncNow` and `cloudError`.
+- Visual tests reference removed ticket model/provider files and symbols, including `ticket_models.dart`, `TicketDetail`, `StaffMember`, `staffProvider`, and `licenseProvider`.
+
+This is direct evidence of stale route/test dependencies after the legacy feature removal/merge sequence. It is a compile/analyzer blocker. The full log contains further diagnostics; the list above is representative, not exhaustive. Tests did not run because the analyzer step failed.
+
+The CI run was against commit `83901ee814fcdedfe61461910072d5a0a8e4a14c`, immediately before the final main commit `5e0661dc3f3a3cde748b8944f51977a7a3aa438f`. Since the final commit is a merge that retains the same application tree, these diagnostics are a high-confidence blocker for the audited main source, but an exact-head CI run is still required to formally confirm the result on `5e0661d`.
