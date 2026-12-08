@@ -32,3 +32,15 @@ Audit branch: `audit/phase-3-inventory-baseline-2026-12-09`.
 ## Next resume point
 
 Pin a disposable checkout to the audited base commit. Run dependency resolution, formatter, analyzer and targeted inventory/schema/stock/POS tests. Capture logs and exit codes. Then design and test batch-level stock counts, FEFO edge cases, transfer atomicity, idempotent returns and independent stock reconciliation. Any application changes must be committed to a new isolated branch derived from the verified baseline; do not merge.
+
+## Phase 3 implementation continuation — 2026-12-09
+
+- Working branch: `work/phase-3-inventory-implementation-2026-12-09`, derived from `audit/phase-3-inventory-baseline-2026-12-09`.
+- Verified main base remains `5e0661dc3f3a3cde748b8944f51977a7a3aa438f`; audit branch compares as 2 commits ahead and 0 behind main.
+- Re-read the audit report, execution status, inventory routes, inventory API tests, schema tests and migration source.
+- Confirmed the batch-count limitation: `inventory_count_items` is unique by count/product and contains no batch key; `_createCount` rejects any product with batch rows; record/approve handlers operate only at product level.
+- Added `docs/PHASE3_BATCH_STOCK_COUNT_IMPLEMENTATION_PLAN.md` describing an additive batch-count design, transactional invariants, required tests, rollback and outstanding risks.
+- No Dart/Flutter source, tests, or migration was changed. No app tests, analyzer, SQLite integrity checks, or migration drills were run because this run has no disposable checkout/runtime. Do not treat the existing test definitions as passing.
+- No production access, deployment, merge, deletion, or historical migration edit occurred.
+- Phase 3 remains **NOT ACCEPTED**. Phase 4 remains blocked.
+- Resume: run the baseline commands and isolated SQLite drills, then implement batch-level count lines through a new migration only after confirming the exact current migration head.
