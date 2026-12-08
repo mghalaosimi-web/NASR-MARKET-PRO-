@@ -9,8 +9,6 @@ const _cashMovesShown = 200;
 const cashMoveTypes = {
   'sale': 'بيع',
   'sale_refund': 'مرتجع بيع',
-  'repair_payment': 'دفعة صيانة',
-  'repair_refund': 'مرتجع صيانة',
   'customer_payment': 'تحصيل من عميل',
   'expense': 'مصروف',
   'deposit': 'إيداع في الخزنة',
@@ -22,7 +20,6 @@ const cashMoveTypes = {
   'cash_to_safe': 'تحويل النقدية إلى الخزنة الآمنة',
   'cash_from_safe': 'سحب نقدية من الخزنة الآمنة',
   'purchase_payment': 'فاتورة شراء',
-  'used_purchase': 'شراء جهاز مستعمل',
   'service': 'خدمات ومحافظ',
   'wallet_topup': 'تغذية محفظة',
   'wallet_withdraw': 'سحب من محفظة',
@@ -1110,9 +1107,11 @@ extension _PosRoutes on AbdulmalikErpServer {
     )!;
     final byMethod = <String, int>{for (final m in PaymentMethod.values) m.name: 0};
     final byType = <String, int>{};
+    const legacyTypes = {'repair_payment', 'repair_refund', 'used_purchase'};
     for (final r in db.select('SELECT type, method, SUM(amount_cents) AS s FROM cash_moves WHERE session_id = ? GROUP BY type, method', [sessionId])) {
       byMethod[r['method'] as String] = (byMethod[r['method']] ?? 0) + (r['s'] as int);
-      byType[r['type'] as String] = (byType[r['type']] ?? 0) + (r['s'] as int);
+      final type = legacyTypes.contains(r['type']) ? 'legacy_archive' : r['type'] as String;
+      byType[type] = (byType[type] ?? 0) + (r['s'] as int);
     }
     final opening = s['opening_cash_cents'] as int;
     return {
@@ -1130,10 +1129,10 @@ extension _PosRoutes on AbdulmalikErpServer {
       'differenceCents': s['counted_cash_cents'] == null ? null : (s['counted_cash_cents'] as int) - (s['expected_cash_cents'] as int),
       'note': s['note'],
       // آخر الحركات بس: لو اليوم ما اتقفلش أسابيع، الحركات بتبقى بالآلاف وكانت بتتقل السيرفر كله
-      if (withMoves) 'movesCount': db.selectOne('SELECT COUNT(*) AS c FROM cash_moves WHERE session_id = ?', [sessionId])!['c'],
+      if (withMoves) 'movesCount': db.selectOne("SELECT COUNT(*) AS c FROM cash_moves WHERE session_id = ? AND type NOT IN ('repair_payment', 'repair_refund', 'used_purchase')", [sessionId])!['c'],
       if (withMoves)
         'moves': db
-            .select('SELECT m.*, u.name AS user_name FROM cash_moves m LEFT JOIN users u ON u.id = m.user_id WHERE m.session_id = ? '
+            .select("SELECT m.*, u.name AS user_name FROM cash_moves m LEFT JOIN users u ON u.id = m.user_id WHERE m.session_id = ? AND m.type NOT IN ('repair_payment', 'repair_refund', 'used_purchase') "
                 'ORDER BY m.created_at DESC LIMIT $_cashMovesShown', [sessionId])
             .map((m) => {
                   'id': m['id'],
