@@ -24,12 +24,6 @@ final ticketDetailProvider = FutureProvider.autoDispose.family<TicketDetail, Str
   return TicketDetail(await apiOf(ref).get('/api/tickets/$id'));
 });
 
-final dashboardProvider = FutureProvider.autoDispose<DashboardStats>((ref) async {
-  refreshOn(ref, 'sales');
-  refreshOn(ref, 'products');
-  return DashboardStats(await apiOf(ref).get('/api/dashboard'));
-});
-
 final staffProvider = FutureProvider.autoDispose<List<StaffMember>>((ref) async {
   refreshOn(ref, 'users');
   final res = await apiOf(ref).get('/api/staff');

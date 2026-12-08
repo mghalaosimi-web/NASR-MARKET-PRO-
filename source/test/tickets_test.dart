@@ -156,10 +156,11 @@ void main() {
     expect(statusEvents, ['diagnosing', 'repairing', 'ready']);
 
     final dash = await owner.get('/api/dashboard');
-    expect(dash['receivedToday'], 1);
-    expect(dash['ready'], 1);
-    expect(dash['inProgress'], 0);
-    expect(dash['collectedTodayCents'], 50000);
+    expect(dash['salesTodayCount'], 0);
+    expect(dash['salesTodayCents'], 0);
+    expect(dash.containsKey('receivedToday'), false);
+    expect(dash.containsKey('ready'), false);
+    expect(dash.containsKey('collectedTodayCents'), false);
   });
 
   test('overdue detection', () async {
@@ -169,7 +170,6 @@ void main() {
     });
     final overdue = await owner.get('/api/tickets', query: {'scope': 'overdue'});
     expect((overdue['tickets'] as List).single['overdue'], true);
-    expect((await owner.get('/api/dashboard'))['overdue'], 1);
   });
 
   test('delivery requires correct PIN and full payment', () async {

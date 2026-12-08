@@ -40,6 +40,7 @@ part 'routes_services.dart';
 part 'routes_stock.dart';
 part 'routes_shop.dart';
 part 'routes_tickets.dart';
+part 'routes_retail.dart';
 
 const serverPort = 8743;
 const roles = {'owner', 'reception', 'technician'};
@@ -212,6 +213,7 @@ class AbdulmalikErpServer {
     r.patch('/api/users/<id>', _authed(_updateUser, only: {'owner'}));
 
     r.get('/api/audit', _authed(_listAudit, only: {'owner'}));
+    _registerRetailRoutes(r);
     _registerTicketRoutes(r);
     _registerShopRoutes(r);
     _registerApprovalRoutes(r);

@@ -12,7 +12,7 @@ import '../pos/cash_screen.dart';
 import '../pos/pos_screen.dart';
 import '../purchases/purchases_screen.dart';
 import '../reports/reports_screen.dart';
-import '../tickets/providers.dart';
+import 'providers.dart';
 
 class DashboardScreen extends ConsumerWidget {
   const DashboardScreen({super.key});

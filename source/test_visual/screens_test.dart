@@ -11,6 +11,7 @@ import 'package:abdulmalik_erp/src/core/shop.dart';
 import 'package:abdulmalik_erp/src/core/ticket_models.dart';
 import 'package:abdulmalik_erp/src/core/theme.dart';
 import 'package:abdulmalik_erp/src/features/home/home_shell.dart';
+import 'package:abdulmalik_erp/src/features/home/providers.dart';
 import 'package:abdulmalik_erp/src/core/pos_models.dart';
 import 'package:abdulmalik_erp/src/features/inventory/products_screen.dart';
 import 'package:abdulmalik_erp/src/features/pos/cart.dart';
