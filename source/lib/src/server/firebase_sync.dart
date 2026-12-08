@@ -10,7 +10,6 @@ class FirebaseSync {
 
   final AbdulmalikErpServer server;
   final _http = http.Client();
-  bool _busy = false;
 
   String? _idToken;
   DateTime _idTokenExpiry = DateTime(2000);
@@ -19,13 +18,9 @@ class FirebaseSync {
   AppDb get db => server.db;
   static const _docsBase = 'https://firestore.googleapis.com/v1/projects/$firebaseProjectId/databases/(default)/documents';
 
-  void start() {}
-
   void stop() {
     _http.close();
   }
-
-  Future<void> runNow() async {}
 
   Future<void> deleteEverything() async {
     final headers = await _headers();
@@ -36,8 +31,6 @@ class FirebaseSync {
       body: jsonEncode({'idToken': await _token()}),
     );
   }
-
-  void kick() {}
 
   // ---------------------------------------------------------------- auth
 
