@@ -19,19 +19,15 @@ import '../core/app_info.dart';
 import '../core/diagnostics.dart';
 import '../core/firebase_config.dart';
 import '../core/format.dart';
-import '../core/messages.dart';
-import '../core/ticket_status.dart';
 import 'db.dart';
 import 'discovery.dart';
 import 'passwords.dart';
 import 'secret_box.dart';
 
 part 'firebase_sync.dart';
-part 'routes_approval.dart';
 part 'routes_pos.dart';
 part 'routes_inventory.dart';
 part 'routes_accounting.dart';
-part 'routes_repair_extra.dart';
 part 'routes_reports.dart';
 part 'routes_org.dart';
 part 'routes_license.dart';
@@ -39,7 +35,6 @@ part 'backup_service.dart';
 part 'routes_services.dart';
 part 'routes_stock.dart';
 part 'routes_shop.dart';
-part 'routes_tickets.dart';
 part 'routes_customers.dart';
 part 'routes_retail.dart';
 
@@ -137,7 +132,7 @@ class AbdulmalikErpServer {
 
     if (cloudSync) _cloud = FirebaseSync(this)..start();
 
-    // شغل بيتكرر: تذكير العملاء اللي ما استلموش، والنسخ الاحتياطي اليومي
+    // مهام دورية عامة: صيانة قاعدة البيانات والنسخ الاحتياطي ومزامنة بيانات المؤسسة
     Future<void> jobs() async {
       db.maintenance();
       await _runBackupIfDue();
@@ -522,7 +517,6 @@ class AbdulmalikErpServer {
 
   /// بيبلّغ كل الأجهزة المتصلة إن فيه حاجة اتغيرت لتحديث الشاشة.
   void _broadcast(String topic) {
-    if (topic == 'shop') _cloud?.kick();
     final msg = jsonEncode({'type': 'changed', 'topic': topic});
     for (final s in _sockets.toList()) {
       try {
