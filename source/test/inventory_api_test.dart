@@ -492,6 +492,110 @@ void main() {
     expect(countEntry['creditCents'], 600);
   });
 
+  test('batch-aware inventory count adjusts each lot and aggregate stock atomically', () async {
+    final product = await createProduct('جرد متعدد الدفعات');
+    final productId = product['id'] as String;
+    await owner.post('/api/products/$productId/batches', {
+      'batchNumber': 'COUNT-LOT-A',
+      'expiryDate': '2027-06-01',
+      'quantityMilli': 5000,
+      'costCents': 1000,
+    });
+    await owner.post('/api/products/$productId/batches', {
+      'batchNumber': 'COUNT-LOT-B',
+      'expiryDate': '2027-09-01',
+      'quantityMilli': 3000,
+      'costCents': 2000,
+    });
+    final batches = (await owner.get('/api/products/$productId/batches'))['batches'] as List;
+    final lotA = batches.singleWhere((batch) => batch['batchNumber'] == 'COUNT-LOT-A');
+    final lotB = batches.singleWhere((batch) => batch['batchNumber'] == 'COUNT-LOT-B');
+
+    final created = await owner.post('/api/inventory/counts', {'warehouseId': 'default-warehouse'});
+    final countId = created['count']['id'] as String;
+    await owner.post('/api/inventory/counts/$countId/items', {
+      'items': [{
+        'productId': productId,
+        'actualQtyMilli': 7200,
+        'batches': [
+          {'batchId': lotA['id'], 'actualQtyMilli': 4500},
+          {'batchId': lotB['id'], 'actualQtyMilli': 2700},
+        ],
+      }],
+    });
+    final payload = {'idempotencyKey': 'batch-count-approve-001'};
+    final approved = await owner.post('/api/inventory/counts/$countId/approve', payload);
+    final replay = await owner.post('/api/inventory/counts/$countId/approve', payload);
+    expect(replay['count'], approved['count']);
+    expect(approved['count']['negativeAdjustmentCents'], 1100);
+
+    final after = (await owner.get('/api/products/$productId/batches'))['batches'] as List;
+    expect(after.singleWhere((batch) => batch['batchNumber'] == 'COUNT-LOT-A')['qtyMilli'], 4500);
+    expect(after.singleWhere((batch) => batch['batchNumber'] == 'COUNT-LOT-B')['qtyMilli'], 2700);
+    final productAfter = (await owner.get('/api/products', query: {'q': 'جرد متعدد الدفعات'}))['products'] as List;
+    expect(productAfter.single['qtyMilli'], 7200);
+    final warehouse = await owner.get('/api/warehouses/default-warehouse/stock');
+    expect((warehouse['items'] as List).singleWhere((item) => item['productId'] == productId)['quantityMilli'], 7200);
+    final countMoves = server.db.select(
+      "SELECT batch_id, qty_change_milli FROM stock_moves WHERE ref_type = 'inventory_count' AND ref_id = ? ORDER BY batch_id",
+      [countId],
+    );
+    expect(countMoves.length, 2);
+    expect(countMoves.map((move) => move['qty_change_milli']).toSet(), {-500, -300});
+    final journal = await owner.get('/api/accounting/journal');
+    final entry = (journal['entries'] as List).singleWhere((row) => row['sourceType'] == 'inventory_count');
+    expect(entry['debitCents'], 1100);
+    expect(entry['creditCents'], 1100);
+    final reconciliation = await owner.get('/api/inventory/reconciliation');
+    expect(reconciliation['isConsistent'], true);
+  });
+
+  test('batch inventory count rejects stale batch and rolls back earlier lot updates', () async {
+    final product = await createProduct('دفعات تغيرت بعد الجرد');
+    final productId = product['id'] as String;
+    await owner.post('/api/products/$productId/batches', {
+      'batchNumber': 'STALE-COUNT-A',
+      'quantityMilli': 4000,
+      'costCents': 800,
+    });
+    await owner.post('/api/products/$productId/batches', {
+      'batchNumber': 'STALE-COUNT-B',
+      'quantityMilli': 3000,
+      'costCents': 900,
+    });
+    final created = await owner.post('/api/inventory/counts', {'warehouseId': 'default-warehouse'});
+    final countId = created['count']['id'] as String;
+    final snapshot = server.db.select(
+      'SELECT batch_id, expected_qty_milli FROM inventory_count_batch_items WHERE count_id = ? AND product_id = ? ORDER BY batch_id',
+      [countId, productId],
+    );
+    expect(snapshot.length, 2);
+    final firstId = snapshot.first['batch_id'] as String;
+    final staleId = snapshot.last['batch_id'] as String;
+    await owner.post('/api/products/$productId/batches/$staleId/status', {'status': 'quarantined'});
+    final batchCounts = [
+      for (final row in snapshot)
+        {
+          'batchId': row['batch_id'],
+          'actualQtyMilli': row['batch_id'] == firstId ? 3000 : row['expected_qty_milli'],
+        },
+    ];
+    await owner.post('/api/inventory/counts/$countId/items', {
+      'items': [{
+        'productId': productId,
+        'batches': batchCounts,
+      }],
+    });
+    await expectApiError(owner.post('/api/inventory/counts/$countId/approve', {}), 409);
+    final after = (await owner.get('/api/products/$productId/batches'))['batches'] as List;
+    expect(after.singleWhere((batch) => batch['id'] == firstId)['qtyMilli'], snapshot.first['expected_qty_milli']);
+    expect(server.db.selectOne('SELECT status FROM inventory_counts WHERE id = ?', [countId])!['status'], 'draft');
+    expect(server.db.selectOne(
+      'SELECT COUNT(*) AS n FROM stock_moves WHERE ref_type = ? AND ref_id = ?',
+      ['inventory_count', countId],
+    )!['n'], 0);
+  });
+
   test('inventory count approval rejects stale snapshot after stock movement', () async {
     final product = (await owner.post('/api/products', {
       'name': 'جرد متغير',
