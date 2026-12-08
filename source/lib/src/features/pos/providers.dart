@@ -2,7 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/pos_models.dart';
 import '../../core/realtime.dart';
-import '../tickets/providers.dart';
+import '../customers/providers.dart';
 
 typedef ProductQuery = ({String q, String? category, bool low, String section});
 
