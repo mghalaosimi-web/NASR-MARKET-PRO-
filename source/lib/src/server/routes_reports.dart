@@ -1,6 +1,6 @@
 part of 'api_server.dart';
 
-/// تقارير صاحب المحل: المبيعات، والصيانة، والفنيين، والخدمات، والمصروفات، والمخزون، والديون.
+/// تقارير صاحب المحل: المبيعات، والمصروفات، والمخزون، والذمم.
 extension _ReportRoutes on AbdulmalikErpServer {
   void _registerReportRoutes(Router r) {
     r.get('/api/reports/summary', _authed(_reportSummary, only: {'owner'}));
@@ -109,7 +109,6 @@ extension _ReportRoutes on AbdulmalikErpServer {
         'byCashier': byCashier,
       },
       'services': {'commissionCents': commissions, 'byWallet': byWallet},
-      'used': {'bought': usedBought['c'], 'boughtCents': usedBought['s']},
       'expenses': {'totalCents': expenses, 'byCategory': byCategory},
       'cashDifferenceCents': cashDiff,
       'netProfitCents': salesProfit - expenses,
