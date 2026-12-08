@@ -1,0 +1,47 @@
+# Phase 3 runtime validation — 2026-12-09
+
+**Repository:** `mghalaosimi-web/NASR-MARKET-PRO-`  
+**Working branch:** `work/phase-3-inventory-implementation-2026-12-09`  
+**HEAD before validation:** `f0c67c18c6530b266a784d0f14382159e5464e3c`  
+**Main baseline:** `5e0661dc3f3a3cde748b8944f51977a7a3aa438f`  
+**Runtime:** Flutter 3.50.2 stable, Dart 3.14.2, Debian 12, isolated ephemeral container.  
+**Database target:** disposable SQLite file created under the OS temporary directory and deleted after the smoke test.
+
+## What was run
+
+| Command | Exit | Actual result |
+|---|---:|---|
+| `flutter pub get` | 0 | Dependency resolution completed. It temporarily changed the lockfile and generated Windows plugin registrant files; those incidental changes were restored. |
+| `dart format --output=none --set-exit-if-changed lib test` | 1 | Formatter check reported 91 of 95 files would be reformatted under Dart 3.14.2. Output-only check; no files were formatted or changed. |
+| `flutter analyze` | 1 | 250 issues. Includes compile/analyzer errors from missing project files and unresolved symbols, not just style warnings. Examples: missing `ticket_status.dart`, `ticket_models.dart`, `phones_screen.dart`, `ticket_widgets.dart`, and `tickets/providers.dart`; unresolved `PaymentMethod`, `_cents`, `_money`, `normalizePhone`, and related members. |
+| `flutter test test/inventory_schema_test.dart` | 0 | 3 tests passed: v26 schema creation, v19→v26 upgrade preserving a sale, and unit factor/dimension constraints. |
+| `flutter test test/db_migration_test.dart` | 0 | 3 tests passed: current DB reopen, v19 legacy return migration, and v25 historical accounting migration. |
+| `flutter test test/inventory_api_test.dart` | 1 | Test failed to compile because the application library has unresolved symbols including `PaymentMethod`, `_cents`, `_money`, `normalizePhone`, and `_validDate`. No API assertions ran. |
+| `flutter test test/stock_test.dart` | 1 | Test failed to compile for the same unresolved application symbols. No stock assertions ran. |
+| `flutter test test/pos_test.dart` | 1 | Test failed to compile for the same unresolved application symbols. No POS assertions ran. |
+| Disposable SQLite smoke script | 0 | Opened a new temporary DB using the current migration list: user_version=26, `PRAGMA integrity_check` returned `ok`, `PRAGMA foreign_key_check` returned 0 violations, 46 tables. The temporary DB and script were deleted after the run. |
+
+## Interpretation
+
+1. The isolated schema and migration tests pass on this checkout.
+2. The app-level inventory, stock and POS tests cannot currently compile due to baseline repository inconsistencies. The analyzer reports missing source modules and unresolved symbols across several domains. This blocks trustworthy feature implementation and integration validation.
+3. The formatter check is not clean under the installed Dart 3.14.2 SDK. No mass-formatting was applied because that would create unrelated churn across 91 files.
+4. No batch-aware count table or API has been implemented. No new migration was created. Existing migrations remain unchanged.
+5. No source-code behavior was changed. The only intended project change in this validation step is this evidence report and the execution status update.
+
+## Safety
+
+- No production database was connected or modified.
+- The SQLite smoke database was newly created in a temporary directory and deleted after validation.
+- No table or historical record was deleted from any persistent database.
+- No old migration was edited.
+- No deployment or merge was performed.
+- Dependency-generated lockfile/plugin changes were restored; the repository working tree was checked before committing documentation.
+
+## Decision
+
+**Phase 3 remains NOT ACCEPTED.** Schema/migration checks are green, but inventory API, stock and POS integration tests are blocked at compilation. Batch-level stock counting is still absent. Do not proceed to Phase 4.
+
+## Resume point
+
+First resolve the pre-existing missing modules and unresolved server helpers on a separately scoped repair branch (or identify the correct source branch containing them), without merging to main. Re-run analyzer and inventory API/stock/POS tests. Only then add the batch-aware stock-count migration and transactional API, followed by tests for multi-batch counts, stale snapshots, duplicate approval/replay, rollback, FEFO exclusions/tie-breaks/concurrency, transfer atomicity and aggregate reconciliation.
