@@ -1219,4 +1219,51 @@ const _migrations = <String>[
     AND NOT EXISTS (SELECT 1 FROM journal_lines l WHERE l.id = 'legacy-repair-delivery-revenue-' || t.id);
   ''',
 
+  // v27: دعم الجرد الفعلي على مستوى دفعات المنتج دون المساس بمستندات الجرد التاريخية.
+  '''
+  ALTER TABLE inventory_count_items
+    ADD COLUMN batch_tracked INTEGER NOT NULL DEFAULT 0 CHECK (batch_tracked IN (0, 1));
+
+  CREATE TABLE inventory_count_batch_items (
+    id                    TEXT PRIMARY KEY,
+    count_id              TEXT NOT NULL,
+    product_id            TEXT NOT NULL,
+    batch_id              TEXT NOT NULL REFERENCES product_batches(id) ON DELETE RESTRICT,
+    expected_qty_milli    INTEGER NOT NULL CHECK (expected_qty_milli >= 0),
+    expected_updated_at   TEXT NOT NULL,
+    actual_qty_milli      INTEGER CHECK (actual_qty_milli IS NULL OR actual_qty_milli >= 0),
+    difference_qty_milli  INTEGER,
+    cost_cents            INTEGER NOT NULL DEFAULT 0 CHECK (cost_cents >= 0),
+    UNIQUE(count_id, batch_id),
+    FOREIGN KEY(count_id, product_id)
+      REFERENCES inventory_count_items(count_id, product_id) ON DELETE RESTRICT
+  );
+  CREATE INDEX idx_inventory_count_batch_items_count
+    ON inventory_count_batch_items(count_id, product_id);
+  CREATE INDEX idx_inventory_count_batch_items_batch
+    ON inventory_count_batch_items(batch_id);
+
+  CREATE TRIGGER trg_inventory_count_batch_matches_snapshot_insert
+  BEFORE INSERT ON inventory_count_batch_items
+  WHEN NOT EXISTS (
+    SELECT 1 FROM product_batches b
+    JOIN inventory_counts c ON c.id = NEW.count_id
+    WHERE b.id = NEW.batch_id
+      AND b.product_id = NEW.product_id
+      AND b.warehouse_id = c.warehouse_id
+  )
+  BEGIN SELECT RAISE(ABORT, 'count batch must match product and warehouse'); END;
+
+  CREATE TRIGGER trg_inventory_count_batch_matches_snapshot_update
+  BEFORE UPDATE OF count_id, product_id, batch_id ON inventory_count_batch_items
+  WHEN NOT EXISTS (
+    SELECT 1 FROM product_batches b
+    JOIN inventory_counts c ON c.id = NEW.count_id
+    WHERE b.id = NEW.batch_id
+      AND b.product_id = NEW.product_id
+      AND b.warehouse_id = c.warehouse_id
+  )
+  BEGIN SELECT RAISE(ABORT, 'count batch must match product and warehouse'); END;
+  ''',
+
 ];
