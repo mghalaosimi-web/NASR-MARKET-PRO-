@@ -53,7 +53,7 @@ None. No migration was added or executed. Existing migration definitions remain 
 
 ## Outstanding Phase 1 tasks
 
-- Retrieve exact analyzer failure diagnostics for run 48133879705.
+- Complete the analyzer repair plan from the retrieved diagnostics; obtain an exact-head CI run after source fixes.
 - Build a complete endpoint and authorization inventory from all route files.
 - Complete DB catalog: columns, PK/FK, unique constraints, indexes, triggers, and migration-by-migration deltas.
 - Count and classify Dart files, tests, screens, providers, route registrations, and external/internal dependencies.
