@@ -385,15 +385,12 @@ extension _AccountingRoutes on AbdulmalikErpServer {
     final salesReceivables = db.selectOne(
       'SELECT COALESCE(SUM(total_cents - returned_cents - paid_cents), 0) AS balance FROM sales WHERE customer_id IS NOT NULL',
     )!['balance'] as int;
-    final repairReceivables = db.selectOne(
-      "SELECT COALESCE(SUM(MAX(0, COALESCE(t.final_cents, 0) - COALESCE((SELECT SUM(p.amount_cents) FROM payments p WHERE p.ticket_id = t.id AND p.created_at <= t.delivered_at), 0) - COALESCE((SELECT SUM(CASE WHEN p.amount_cents > 0 THEN p.amount_cents ELSE 0 END) FROM payments p WHERE p.ticket_id = t.id AND p.created_at > t.delivered_at), 0))), 0) AS balance FROM tickets t WHERE t.status = 'delivered' AND t.delivered_at IS NOT NULL",
-    )!['balance'] as int;
-    final customerSubledger = salesReceivables + repairReceivables;
+    final customerSubledger = salesReceivables;
     final supplierSubledger = db.select('SELECT id FROM suppliers').fold<int>(
       0, (sum, row) => sum + _supplierBalance(row['id'] as String),
     );
     final customerAdvancesSubledger = db.selectOne(
-      "SELECT COALESCE(SUM(CASE WHEN t.status = 'delivered' AND t.delivered_at IS NOT NULL THEN MAX(0, COALESCE((SELECT SUM(p.amount_cents) FROM payments p WHERE p.ticket_id = t.id AND p.created_at <= t.delivered_at), 0) - COALESCE(t.final_cents, 0)) WHEN t.status <> 'delivered' THEN COALESCE((SELECT SUM(p.amount_cents) FROM payments p WHERE p.ticket_id = t.id), 0) ELSE 0 END), 0) AS balance FROM tickets t",
+      'SELECT COALESCE(SUM(MAX(0, paid_cents - (total_cents - returned_cents))), 0) AS balance FROM sales WHERE customer_id IS NOT NULL',
     )!['balance'] as int;
     final inventorySubledger = db.selectOne(
       'SELECT COALESCE(SUM((qty_milli * cost_cents + 500) / 1000), 0) AS value FROM products WHERE active = 1',

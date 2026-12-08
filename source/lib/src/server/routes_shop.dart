@@ -18,10 +18,6 @@ extension _ShopRoutes on AbdulmalikErpServer {
       await syncNow();
       return _shopJson();
     }, only: {'owner'}));
-    r.get('/api/tickets/<id>/message', _authed(_messagePreview));
-    r.post('/api/tickets/<id>/messages', _authed(_logMessage));
-    r.get('/api/messages/queue', _authed(_claimSmsQueue));
-    r.post('/api/messages/<id>/result', _authed(_smsResult));
   }
 
   // ---------------------------------------------------------------- shop profile

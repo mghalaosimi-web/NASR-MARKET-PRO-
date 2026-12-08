@@ -474,29 +474,12 @@ extension _PosRoutes on AbdulmalikErpServer {
     return {'customer': _customerJson(db.selectOne('SELECT * FROM customers WHERE id = ?', [id])!)};
   }
 
-  /// المبالغ المستحقة على العميل: فواتير البيع الآجل + أجهزة الصيانة المسلّمة ذات المبالغ المتبقية − المبالغ المسددة.
-  int _customerBalance(String customerId) {
-    final sales = db.selectOne(
-      'SELECT COALESCE(SUM(total_cents - returned_cents - paid_cents), 0) AS s FROM sales WHERE customer_id = ?', [customerId])!['s'] as int;
-    final repairs = db.selectOne(
-      "SELECT COALESCE(SUM(COALESCE(t.final_cents, t.estimated_cents) - (SELECT COALESCE(SUM(amount_cents), 0) FROM payments p WHERE p.ticket_id = t.id)), 0) AS s "
-      "FROM tickets t WHERE t.customer_id = ? AND t.status = 'delivered'",
-      [customerId],
-    )!['s'] as int;
-    final paid = db.selectOne('SELECT COALESCE(SUM(amount_cents), 0) AS s FROM customer_payments WHERE customer_id = ?', [customerId])!['s'] as int;
-    return sales + repairs - paid;
-  }
-
   Object? _customerLedger(Request req, AuthUser u) {
     final id = req.params['id']!;
     if (db.selectOne('SELECT id FROM customers WHERE id = ?', [id]) == null) throw ApiError(404, 'العميل غير موجود');
     final entries = <Map<String, Object?>>[
       for (final s in db.select('SELECT id, number, total_cents, paid_cents, returned_cents, created_at FROM sales WHERE customer_id = ? AND total_cents - returned_cents - paid_cents <> 0', [id]))
         {'type': 'sale', 'refId': s['id'], 'label': 'فاتورة بيع #${s['number']}', 'amountCents': (s['total_cents'] as int) - (s['returned_cents'] as int) - (s['paid_cents'] as int), 'createdAt': s['created_at']},
-      for (final t in db.select(
-          "SELECT t.id, t.number, t.delivered_at, COALESCE(t.final_cents, t.estimated_cents) - (SELECT COALESCE(SUM(amount_cents), 0) FROM payments p WHERE p.ticket_id = t.id) AS due "
-          "FROM tickets t WHERE t.customer_id = ? AND t.status = 'delivered'", [id]))
-        if ((t['due'] as int) != 0) {'type': 'repair', 'refId': t['id'], 'label': 'صيانة جهاز #${t['number']}', 'amountCents': t['due'], 'createdAt': t['delivered_at']},
       for (final p in db.select('SELECT * FROM customer_payments WHERE customer_id = ?', [id]))
         {'type': 'payment', 'refId': p['id'], 'label': 'تحصيل (${PaymentMethod.parse(p['method'] as String?).label})', 'amountCents': -(p['amount_cents'] as int), 'createdAt': p['created_at'], 'note': p['note']},
     ]..sort((a, b) => (b['createdAt'] as String? ?? '').compareTo(a['createdAt'] as String? ?? ''));
