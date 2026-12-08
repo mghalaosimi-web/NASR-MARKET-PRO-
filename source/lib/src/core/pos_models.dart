@@ -125,7 +125,10 @@ class SaleItem {
         qty = j['qty'] as int,
         unitPriceCents = j['unitPriceCents'] as int,
         returnedQty = j['returnedQty'] as int? ?? 0,
-        costCents = j['costCents'] as int?;
+        costCents = j['costCents'] as int?,
+        imei = j['imei'] as String?,
+        condition = j['condition'] as String?,
+        warrantyMonths = j['warrantyMonths'] as int? ?? 0;
 
   final String id;
   final String? productId;
@@ -134,6 +137,9 @@ class SaleItem {
   final int unitPriceCents;
   final int returnedQty;
   final int? costCents;
+  final String? imei;
+  final String? condition;
+  final int warrantyMonths;
 
   int get returnableQty => qty - returnedQty;
 }
@@ -234,6 +240,59 @@ class CashSession {
   int get salesCents => (byType['sale'] ?? 0) + (byType['sale_refund'] ?? 0);
   int get repairsCents => (byType['repair_payment'] ?? 0) + (byType['repair_refund'] ?? 0);
   int get expensesCents => -(byType['expense'] ?? 0);
+}
+
+/// جهاز واحد برقم IMEI الخاص به، سواء أكان جديداً أم مستعملاً.
+class PhoneUnit {
+  PhoneUnit(Map<String, dynamic> j)
+      : id = j['id'] as String,
+        productId = j['productId'] as String,
+        productName = j['productName'] as String? ?? '',
+        imei = j['imei'] as String,
+        imei2 = j['imei2'] as String?,
+        condition = j['condition'] as String? ?? 'new',
+        color = j['color'] as String?,
+        storage = j['storage'] as String?,
+        notes = j['notes'] as String?,
+        priceCents = j['priceCents'] as int? ?? 0,
+        costCents = j['costCents'] as int?,
+        warrantyMonths = j['warrantyMonths'] as int? ?? 0,
+        status = j['status'] as String? ?? 'in_stock',
+        source = j['source'] as String? ?? 'manual',
+        createdAt = parseDate(j['createdAt']),
+        soldAt = parseDate(j['soldAt']),
+        sellerName = j['sellerName'] as String?,
+        sellerPhone = j['sellerPhone'] as String?,
+        sellerNationalId = j['sellerNationalId'] as String?,
+        sellerIdPhoto = j['sellerIdPhoto'] as String?,
+        supplierName = j['supplierName'] as String?,
+        soldToName = j['soldToName'] as String?;
+
+  final String id;
+  final String productId;
+  final String productName;
+  final String imei;
+  final String? imei2;
+  final String condition;
+  final String? color;
+  final String? storage;
+  final String? notes;
+  final int priceCents;
+  final int? costCents;
+  final int warrantyMonths;
+  final String status;
+  final String source;
+  final DateTime? createdAt;
+  final DateTime? soldAt;
+  final String? sellerName;
+  final String? sellerPhone;
+  final String? sellerNationalId;
+  final String? sellerIdPhoto;
+  final String? supplierName;
+  final String? soldToName;
+
+  bool get isUsed => condition == 'used';
+  String get details => [?color, ?storage, if (isUsed) 'مستعمل'].join(' • ');
 }
 
 class Supplier {
