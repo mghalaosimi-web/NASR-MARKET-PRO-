@@ -1,7 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/pos_models.dart';
-import '../../core/ticket_models.dart';
+import '../../core/customer.dart';
 
 class CartState {
   const CartState({this.lines = const [], this.customer, this.discountCents = 0, this.note});
