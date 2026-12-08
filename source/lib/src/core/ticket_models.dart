@@ -198,32 +198,3 @@ class StaffMember {
   final String name;
   final Role role;
 }
-
-class DashboardStats {
-  DashboardStats(Map<String, dynamic> j)
-      : receivedToday = j['receivedToday'] as int? ?? 0,
-        inProgress = j['inProgress'] as int? ?? 0,
-        ready = j['ready'] as int? ?? 0,
-        awaitingPickup = j['awaitingPickup'] as int? ?? 0,
-        overdue = j['overdue'] as int? ?? 0,
-        deliveredToday = j['deliveredToday'] as int? ?? 0,
-        collectedTodayCents = j['collectedTodayCents'] as int?,
-        pickupsToday = j['pickupsToday'] as int? ?? 0,
-        salesTodayCount = j['salesTodayCount'] as int?,
-        salesTodayCents = j['salesTodayCents'] as int?,
-        salesCollectedTodayCents = j['salesCollectedTodayCents'] as int? ?? 0,
-        lowStockCount = j['lowStockCount'] as int? ?? 0;
-
-  final int receivedToday;
-  final int inProgress;
-  final int ready;
-  final int awaitingPickup;
-  final int overdue;
-  final int deliveredToday;
-  final int? collectedTodayCents;
-  final int pickupsToday;
-  final int? salesTodayCount;
-  final int? salesTodayCents;
-  final int salesCollectedTodayCents;
-  final int lowStockCount;
-}
