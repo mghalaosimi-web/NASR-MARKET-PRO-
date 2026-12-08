@@ -19,45 +19,45 @@ import '../phones/phones_screen.dart' show captureAndUploadPhoto;
 import 'import_screen.dart';
 
 
-const _productTemplates = <({String label, String category, int cost, int price, bool serialized, int warranty})>[
-  (label: 'مياه شرب 600 مل', category: 'مشروبات', cost: 100, price: 150, serialized: false, warranty: 0),
-  (label: 'حليب كامل الدسم 1 لتر', category: 'ألبان وأجبان', cost: 450, price: 550, serialized: false, warranty: 0),
-  (label: 'أرز 5 كجم', category: 'مواد غذائية', cost: 2800, price: 3300, serialized: false, warranty: 0),
-  (label: 'سكر 1 كجم', category: 'مواد غذائية', cost: 450, price: 550, serialized: false, warranty: 0),
-  (label: 'زيت طبخ 1.5 لتر', category: 'مواد غذائية', cost: 1100, price: 1350, serialized: false, warranty: 0),
-  (label: 'دقيق أبيض 1 كجم', category: 'مواد غذائية', cost: 350, price: 450, serialized: false, warranty: 0),
-  (label: 'عصير فواكه 1 لتر', category: 'مشروبات', cost: 500, price: 650, serialized: false, warranty: 0),
-  (label: 'بسكويت شوكولاتة', category: 'تسالي وحلويات', cost: 120, price: 180, serialized: false, warranty: 0),
-  (label: 'منظف متعدد الاستخدامات', category: 'منظفات', cost: 650, price: 850, serialized: false, warranty: 0),
-  (label: 'مناديل ورقية', category: 'مستلزمات منزلية', cost: 250, price: 350, serialized: false, warranty: 0),
+const _productTemplates = <({String label, String category, int cost, int price})>[
+  (label: 'مياه شرب 600 مل', category: 'مشروبات', cost: 100, price: 150),
+  (label: 'حليب كامل الدسم 1 لتر', category: 'ألبان وأجبان', cost: 450, price: 550),
+  (label: 'أرز 5 كجم', category: 'مواد غذائية', cost: 2800, price: 3300),
+  (label: 'سكر 1 كجم', category: 'مواد غذائية', cost: 450, price: 550),
+  (label: 'زيت طبخ 1.5 لتر', category: 'مواد غذائية', cost: 1100, price: 1350),
+  (label: 'دقيق أبيض 1 كجم', category: 'مواد غذائية', cost: 350, price: 450),
+  (label: 'عصير فواكه 1 لتر', category: 'مشروبات', cost: 500, price: 650),
+  (label: 'بسكويت شوكولاتة', category: 'تسالي وحلويات', cost: 120, price: 180),
+  (label: 'منظف متعدد الاستخدامات', category: 'منظفات', cost: 650, price: 850),
+  (label: 'مناديل ورقية', category: 'مستلزمات منزلية', cost: 250, price: 350),
 ];
-const _demoProducts = <({String name, String category, int cost, int price, int qty, bool serialized, int warranty})>[
-  (name: 'عينة تجريبية — مياه شرب 600 مل', category: 'مشروبات', cost: 100, price: 150, qty: 48, serialized: false, warranty: 0),
-  (name: 'عينة تجريبية — حليب كامل الدسم 1 لتر', category: 'ألبان وأجبان', cost: 450, price: 550, qty: 18, serialized: false, warranty: 0),
-  (name: 'عينة تجريبية — أرز 5 كجم', category: 'مواد غذائية', cost: 2800, price: 3300, qty: 12, serialized: false, warranty: 0),
-  (name: 'عينة تجريبية — سكر 1 كجم', category: 'مواد غذائية', cost: 450, price: 550, qty: 25, serialized: false, warranty: 0),
-  (name: 'عينة تجريبية — زيت طبخ 1.5 لتر', category: 'مواد غذائية', cost: 1100, price: 1350, qty: 14, serialized: false, warranty: 0),
-  (name: 'عينة تجريبية — دقيق أبيض 1 كجم', category: 'مواد غذائية', cost: 350, price: 450, qty: 20, serialized: false, warranty: 0),
-  (name: 'عينة تجريبية — عصير فواكه 1 لتر', category: 'مشروبات', cost: 500, price: 650, qty: 16, serialized: false, warranty: 0),
-  (name: 'عينة تجريبية — بسكويت شوكولاتة', category: 'تسالي وحلويات', cost: 120, price: 180, qty: 36, serialized: false, warranty: 0),
-  (name: 'عينة تجريبية — منظف متعدد الاستخدامات', category: 'منظفات', cost: 650, price: 850, qty: 10, serialized: false, warranty: 0),
-  (name: 'عينة تجريبية — مناديل ورقية', category: 'مستلزمات منزلية', cost: 250, price: 350, qty: 30, serialized: false, warranty: 0),
-  (name: 'عينة تجريبية — مشروب غازي 330 مل', category: 'مشروبات', cost: 180, price: 250, qty: 48, serialized: false, warranty: 0),
-  (name: 'عينة تجريبية — مياه شرب 1.5 لتر', category: 'مشروبات', cost: 180, price: 250, qty: 36, serialized: false, warranty: 0),
-  (name: 'عينة تجريبية — عصير عبوة 250 مل', category: 'مشروبات', cost: 120, price: 180, qty: 60, serialized: false, warranty: 0),
-  (name: 'عينة تجريبية — تونة معلبة', category: 'مواد غذائية', cost: 550, price: 700, qty: 24, serialized: false, warranty: 0),
-  (name: 'عينة تجريبية — فاصوليا معلبة', category: 'مواد غذائية', cost: 300, price: 400, qty: 24, serialized: false, warranty: 0),
-  (name: 'عينة تجريبية — معجون طماطم 135 جم', category: 'مواد غذائية', cost: 100, price: 150, qty: 48, serialized: false, warranty: 0),
-  (name: 'عينة تجريبية — مكرونة 400 جم', category: 'مواد غذائية', cost: 250, price: 350, qty: 30, serialized: false, warranty: 0),
-  (name: 'عينة تجريبية — عدس 1 كجم', category: 'مواد غذائية', cost: 650, price: 800, qty: 18, serialized: false, warranty: 0),
-  (name: 'عينة تجريبية — شاي 250 جم', category: 'مشروبات', cost: 900, price: 1100, qty: 12, serialized: false, warranty: 0),
-  (name: 'عينة تجريبية — قهوة 200 جم', category: 'مشروبات', cost: 1200, price: 1450, qty: 10, serialized: false, warranty: 0),
-  (name: 'عينة تجريبية — تمر 500 جم', category: 'مواد غذائية', cost: 700, price: 900, qty: 16, serialized: false, warranty: 0),
-  (name: 'عينة تجريبية — رقائق بطاطس', category: 'تسالي وحلويات', cost: 150, price: 220, qty: 40, serialized: false, warranty: 0),
-  (name: 'عينة تجريبية — بسكويت سادة', category: 'تسالي وحلويات', cost: 100, price: 150, qty: 48, serialized: false, warranty: 0),
-  (name: 'عينة تجريبية — صابون يدين', category: 'منظفات', cost: 250, price: 350, qty: 24, serialized: false, warranty: 0),
-  (name: 'عينة تجريبية — سائل غسل الصحون', category: 'منظفات', cost: 500, price: 650, qty: 12, serialized: false, warranty: 0),
-  (name: 'عينة تجريبية — مناديل مطبخ رول', category: 'مستلزمات منزلية', cost: 300, price: 400, qty: 20, serialized: false, warranty: 0),
+const _demoProducts = <({String name, String category, int cost, int price, int qty})>[
+  (name: 'عينة تجريبية — مياه شرب 600 مل', category: 'مشروبات', cost: 100, price: 150, qty: 48),
+  (name: 'عينة تجريبية — حليب كامل الدسم 1 لتر', category: 'ألبان وأجبان', cost: 450, price: 550, qty: 18),
+  (name: 'عينة تجريبية — أرز 5 كجم', category: 'مواد غذائية', cost: 2800, price: 3300, qty: 12),
+  (name: 'عينة تجريبية — سكر 1 كجم', category: 'مواد غذائية', cost: 450, price: 550, qty: 25),
+  (name: 'عينة تجريبية — زيت طبخ 1.5 لتر', category: 'مواد غذائية', cost: 1100, price: 1350, qty: 14),
+  (name: 'عينة تجريبية — دقيق أبيض 1 كجم', category: 'مواد غذائية', cost: 350, price: 450, qty: 20),
+  (name: 'عينة تجريبية — عصير فواكه 1 لتر', category: 'مشروبات', cost: 500, price: 650, qty: 16),
+  (name: 'عينة تجريبية — بسكويت شوكولاتة', category: 'تسالي وحلويات', cost: 120, price: 180, qty: 36),
+  (name: 'عينة تجريبية — منظف متعدد الاستخدامات', category: 'منظفات', cost: 650, price: 850, qty: 10),
+  (name: 'عينة تجريبية — مناديل ورقية', category: 'مستلزمات منزلية', cost: 250, price: 350, qty: 30),
+  (name: 'عينة تجريبية — مشروب غازي 330 مل', category: 'مشروبات', cost: 180, price: 250, qty: 48),
+  (name: 'عينة تجريبية — مياه شرب 1.5 لتر', category: 'مشروبات', cost: 180, price: 250, qty: 36),
+  (name: 'عينة تجريبية — عصير عبوة 250 مل', category: 'مشروبات', cost: 120, price: 180, qty: 60),
+  (name: 'عينة تجريبية — تونة معلبة', category: 'مواد غذائية', cost: 550, price: 700, qty: 24),
+  (name: 'عينة تجريبية — فاصوليا معلبة', category: 'مواد غذائية', cost: 300, price: 400, qty: 24),
+  (name: 'عينة تجريبية — معجون طماطم 135 جم', category: 'مواد غذائية', cost: 100, price: 150, qty: 48),
+  (name: 'عينة تجريبية — مكرونة 400 جم', category: 'مواد غذائية', cost: 250, price: 350, qty: 30),
+  (name: 'عينة تجريبية — عدس 1 كجم', category: 'مواد غذائية', cost: 650, price: 800, qty: 18),
+  (name: 'عينة تجريبية — شاي 250 جم', category: 'مشروبات', cost: 900, price: 1100, qty: 12),
+  (name: 'عينة تجريبية — قهوة 200 جم', category: 'مشروبات', cost: 1200, price: 1450, qty: 10),
+  (name: 'عينة تجريبية — تمر 500 جم', category: 'مواد غذائية', cost: 700, price: 900, qty: 16),
+  (name: 'عينة تجريبية — رقائق بطاطس', category: 'تسالي وحلويات', cost: 150, price: 220, qty: 40),
+  (name: 'عينة تجريبية — بسكويت سادة', category: 'تسالي وحلويات', cost: 100, price: 150, qty: 48),
+  (name: 'عينة تجريبية — صابون يدين', category: 'منظفات', cost: 250, price: 350, qty: 24),
+  (name: 'عينة تجريبية — سائل غسل الصحون', category: 'منظفات', cost: 500, price: 650, qty: 12),
+  (name: 'عينة تجريبية — مناديل مطبخ رول', category: 'مستلزمات منزلية', cost: 300, price: 400, qty: 20),
 ];
 class ProductsScreen extends ConsumerStatefulWidget {
   const ProductsScreen({super.key, this.accessories = false});
@@ -107,7 +107,7 @@ class _ProductsScreenState extends ConsumerState<ProductsScreen> {
         await api.post('/api/products', {
           'name': item.name, 'category': item.category, 'costCents': item.cost,
           'priceCents': item.price, 'qty': item.qty, 'lowStock': 1,
-          'trackStock': true, 'serialized': item.serialized, 'warrantyMonths': item.warranty,
+          'trackStock': true,
           'notes': 'بيانات تجريبية — يمكن تعديلها أو إيقاف الصنف.',
         });
         added++;
@@ -286,7 +286,7 @@ class _ProductRow extends ConsumerWidget {
         subtitle: Text([if ((p.category ?? '').isNotEmpty) visibleProductCategory(p.category), if (p.barcode != null) p.barcode!, if (showCost) 'سعر الشراء ${money(p.costCents)}'].join(' • ')),
         leading: p.imageFileId != null
             ? _ProductImageThumbnail(fileId: p.imageFileId!, size: 52)
-            : p.trackStock && !p.serialized
+            : p.trackStock
                 ? IconButton.filledTonal(
                     tooltip: 'إضافة كمية واردة',
                     icon: const Icon(Icons.add_rounded),
@@ -304,7 +304,7 @@ class _ProductRow extends ConsumerWidget {
                 builder: (_) => ProductUnitsDialog(product: p),
               ),
             ),
-            if (p.trackStock && !p.serialized)
+            if (p.trackStock)
               IconButton(
                 tooltip: 'الدفعات والصلاحية',
                 icon: const Icon(Icons.event_available_outlined),
@@ -816,8 +816,6 @@ class _ProductDialogState extends ConsumerState<ProductDialog> {
   late final _qty = TextEditingController(text: p == null ? '' : p!.formattedQty);
   late final _low = TextEditingController(text: '${p?.lowStock ?? 2}');
   late bool _track = p?.trackStock ?? true;
-  late bool _serialized = false;
-  late final _warranty = TextEditingController(text: '${p?.warrantyMonths ?? 0}');
   bool _busy = false;
   String? _error;
   String? _imageFileId;
@@ -830,7 +828,7 @@ class _ProductDialogState extends ConsumerState<ProductDialog> {
 
   @override
   void dispose() {
-    for (final c in [_name, _barcode, _category, _cost, _price, _qty, _low, _warranty]) {
+    for (final c in [_name, _barcode, _category, _cost, _price, _qty, _low]) {
       c.dispose();
     }
     super.dispose();
@@ -862,8 +860,6 @@ class _ProductDialogState extends ConsumerState<ProductDialog> {
         'priceCents': parseMoney(_price.text) ?? 0,
         'lowStock': int.tryParse(latinDigits(_low.text)) ?? 0,
         'trackStock': _track,
-        'serialized': _serialized,
-        'warrantyMonths': int.tryParse(latinDigits(_warranty.text)) ?? 0,
         if (_imageChanged) 'imageFileId': _imageFileId,
       };
       if (_isNew) {
@@ -922,9 +918,7 @@ class _ProductDialogState extends ConsumerState<ProductDialog> {
                             _name.text = t.label; _category.text = t.category;
                             _cost.text = (t.cost / 100).toStringAsFixed(2);
                             _price.text = (t.price / 100).toStringAsFixed(2);
-                            _serialized = false; _track = true;
-                            _warranty.text = '0';
-                            if (t.serialized) _qty.text = '0';
+                            _track = true;
                           });
                         },
                         itemBuilder: (_) => [for (var i=0; i<_productTemplates.length; i++) PopupMenuItem(value:i, child:Text(_productTemplates[i].label))],
@@ -1017,15 +1011,14 @@ class _ProductDialogState extends ConsumerState<ProductDialog> {
                   ],
                 ),
                 const SizedBox(height: 12),
-                if (!_serialized)
-                  SwitchListTile(
+                SwitchListTile(
                     contentPadding: EdgeInsets.zero,
                     title: const Text('متابعة الكمية في المخزون'),
                     subtitle: const Text('عطّلها للخدمات أو الأصناف التي لا تُتابع كميتها'),
                     value: _track,
                     onChanged: (v) => setState(() => _track = v),
                   ),
-                if (_track && !_serialized)
+                if (_track)
                   Row(
                     children: [
                       Expanded(
@@ -1046,7 +1039,7 @@ class _ProductDialogState extends ConsumerState<ProductDialog> {
                       ),
                     ],
                   ),
-                if (!_isNew && _track && !_serialized) ...[
+                if (!_isNew && _track) ...[
                   const SizedBox(height: 8),
                   Align(
                     alignment: AlignmentDirectional.centerStart,
