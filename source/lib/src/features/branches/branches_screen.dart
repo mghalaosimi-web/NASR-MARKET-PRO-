@@ -11,8 +11,7 @@ import '../../core/session.dart';
 import '../../core/theme.dart';
 import '../../widgets/common.dart';
 import '../../widgets/form_fields.dart';
-import '../../widgets/ticket_widgets.dart';
-import '../tickets/providers.dart';
+import '../customers/providers.dart';
 
 final _orgProvider = FutureProvider.autoDispose<Map<String, dynamic>>((ref) async {
   refreshOn(ref, 'org');
