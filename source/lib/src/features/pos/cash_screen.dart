@@ -1,11 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/payment_method.dart';
 import '../../core/format.dart';
 import '../../core/pos_models.dart';
 import '../../core/session.dart';
 import '../../core/theme.dart';
-import '../../core/ticket_status.dart';
 import '../../widgets/common.dart';
 import '../../widgets/form_fields.dart';
 import 'providers.dart';
