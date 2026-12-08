@@ -216,6 +216,43 @@ void main() {
     expect(batches.singleWhere((b) => b['batchNumber'] == 'VALID-LOT')['qtyMilli'], 2000);
   });
 
+  test('POS FEFO consumes only the main warehouse until stock is transferred there', () async {
+    final product = await createProduct('بيع من المستودع الرئيسي فقط');
+    final id = product['id'] as String;
+    final remote = (await owner.post('/api/warehouses', {
+      'name': 'مستودع مخزون احتياطي',
+      'code': 'RESERVE-01',
+    }))['warehouse'] as Map<String, dynamic>;
+    await owner.post('/api/products/$id/batches', {
+      'warehouseId': remote['id'],
+      'batchNumber': 'REMOTE-ONLY-LOT',
+      'expiryDate': '2027-12-01',
+      'quantityMilli': 3000,
+      'costCents': 1000,
+    });
+    await expectApiError(cashier.post('/api/sales', {
+      'items': [{'productId': id, 'qty': 1}],
+      'payments': [{'method': 'cash', 'amountCents': 1500}],
+    }), 409);
+    var batches = (await owner.get('/api/products/$id/batches'))['batches'] as List;
+    expect(batches.single['qtyMilli'], 3000);
+
+    await owner.post('/api/inventory/transfers', {
+      'fromWarehouseId': remote['id'],
+      'toWarehouseId': 'default-warehouse',
+      'items': [{'productId': id, 'quantityMilli': 1000}],
+    });
+    await cashier.post('/api/sales', {
+      'items': [{'productId': id, 'qty': 1}],
+      'payments': [{'method': 'cash', 'amountCents': 1500}],
+    });
+    batches = (await owner.get('/api/products/$id/batches'))['batches'] as List;
+    expect(batches.singleWhere((b) => b['warehouseId'] == remote['id'])['qtyMilli'], 2000);
+    expect(batches.singleWhere((b) => b['warehouseId'] == 'default-warehouse')['qtyMilli'], 0);
+    final reconciliation = await owner.get('/api/inventory/reconciliation');
+    expect(reconciliation['isConsistent'], true);
+  });
+
   test('concurrent sales cannot oversell a batch-tracked product', () async {
     final product = await createProduct('مخزون بيع متزامن');
     final id = product['id'] as String;
