@@ -134,8 +134,8 @@ Migration v27 is additive and intentionally has no automatic destructive down mi
 
 ## Continuation update — 2026-12-09
 
-The phase-3 branch now includes an owner-facing physical stock-count workflow, a count-detail API, a reusable product-photo capture/upload helper, expired-lot FEFO coverage, and concurrent sale/transfer oversell regression tests. The cash-drawer POS fixture was moved from the retired ticket endpoint to the supported cash-sale flow.
+The phase-3 branch now includes an owner-facing physical stock-count workflow, a count-detail API, a reusable product-photo capture/upload helper, expired-lot FEFO coverage, main-warehouse POS fulfilment, and concurrent sale/transfer oversell regression tests. The cash-drawer POS fixture was moved from the retired ticket endpoint to the supported cash-sale flow.
 
-Latest focused runtime evidence: 54 tests passed across inventory API, stock, schema, migrations, and POS suites. Fresh isolated SQLite: schema v27, integrity check ok, zero foreign-key violations, 47 tables. Focused analysis of the touched implementation and tests has no errors. Repository-wide analysis remains non-clean: 37 errors / 103 diagnostics in retired receipt/ticket, license/messages, and cloud-test areas. Phase 3 remains pending final acceptance; phase 4 remains blocked.
+Latest focused runtime evidence: 55 tests passed across inventory API, stock, schema, migrations, and POS suites (29 inventory API tests). Fresh isolated SQLite: schema v27, integrity check ok, zero foreign-key violations, 47 tables. Focused analysis of the touched implementation and tests has no errors. Repository-wide analysis remains non-clean: 37 errors / 103 diagnostics in retired receipt/ticket, license/messages, and cloud-test areas. Phase 3 remains pending final acceptance; phase 4 remains blocked.
 
 See docs/PHASE3_CONTINUATION_2026-12-09.md for commands, scope, and detailed evidence.
