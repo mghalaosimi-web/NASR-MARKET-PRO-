@@ -141,14 +141,30 @@ extension _InventoryRoutes on AbdulmalikErpServer {
         [warehouseId],
       );
       for (final product in products) {
-        final batchCount = db.selectOne('SELECT COUNT(*) AS n FROM product_batches WHERE product_id = ?', [product['id']])!['n'] as int;
-        if (batchCount > 0) {
-          throw ApiError(409, 'الجرد العام لا يشمل المنتجات ذات التشغيلات؛ يجب جرد كل دفعة بشكل مستقل');
-        }
+        final productId = product['id'] as String;
+        final batchCount = db.selectOne('SELECT COUNT(*) AS n FROM product_batches WHERE product_id = ?', [productId])!['n'] as int;
+        final batchTracked = batchCount > 0;
         db.execute(
-          'INSERT INTO inventory_count_items(id, count_id, product_id, expected_qty_milli, expected_updated_at, cost_cents) VALUES(?, ?, ?, ?, ?, ?)',
-          [_uuid.v4(), id, product['id'], product['qty_milli'], product['updated_at'], product['cost_cents']],
+          'INSERT INTO inventory_count_items(id, count_id, product_id, expected_qty_milli, expected_updated_at, cost_cents, batch_tracked) '
+          'VALUES(?, ?, ?, ?, ?, ?, ?)',
+          [_uuid.v4(), id, productId, product['qty_milli'], product['updated_at'], product['cost_cents'], batchTracked ? 1 : 0],
         );
+        if (!batchTracked) continue;
+        final batches = db.select(
+          'SELECT id, qty_milli, updated_at, cost_cents FROM product_batches WHERE product_id = ? AND warehouse_id = ? ORDER BY id',
+          [productId, warehouseId],
+        );
+        final batchTotal = batches.fold<int>(0, (sum, batch) => sum + (batch['qty_milli'] as int));
+        if (batchTotal != product['qty_milli']) {
+          throw ApiError(409, 'رصيد دفعات الصنف لا يطابق رصيد المستودع؛ عالج المصالحة قبل بدء الجرد');
+        }
+        for (final batch in batches) {
+          db.execute(
+            'INSERT INTO inventory_count_batch_items(id, count_id, product_id, batch_id, expected_qty_milli, expected_updated_at, cost_cents) '
+            'VALUES(?, ?, ?, ?, ?, ?, ?)',
+            [_uuid.v4(), id, productId, batch['id'], batch['qty_milli'], batch['updated_at'], batch['cost_cents']],
+          );
+        }
       }
       return next;
     });
@@ -164,20 +180,59 @@ extension _InventoryRoutes on AbdulmalikErpServer {
     final body = await _body(req);
     final items = body['items'];
     if (items is! List || items.isEmpty) throw ApiError(400, 'أدخل كميات الجرد الفعلية');
+    final seenProducts = <String>{};
     db.transaction(() {
       for (final raw in items) {
-        if (raw is! Map || raw['productId'] is! String || raw['actualQtyMilli'] is! int || (raw['actualQtyMilli'] as int) < 0) {
-          throw ApiError(400, 'بيانات صنف الجرد غير صحيحة');
-        }
+        if (raw is! Map || raw['productId'] is! String) throw ApiError(400, 'بيانات صنف الجرد غير صحيحة');
+        final productId = raw['productId'] as String;
+        if (!seenProducts.add(productId)) throw ApiError(400, 'لا تكرر الصنف في مستند الجرد');
         final existing = db.selectOne(
-          'SELECT id FROM inventory_count_items WHERE count_id = ? AND product_id = ?',
-          [id, raw['productId']],
+          'SELECT id, batch_tracked FROM inventory_count_items WHERE count_id = ? AND product_id = ?',
+          [id, productId],
         );
         if (existing == null) throw ApiError(400, 'الصنف غير مدرج في مستند الجرد');
+        int actualQtyMilli;
+        if (existing['batch_tracked'] == 1) {
+          final rawBatches = raw['batches'];
+          if (rawBatches is! List) throw ApiError(400, 'أدخل الكمية الفعلية لكل دفعة على حدة');
+          final expectedBatches = db.select(
+            'SELECT batch_id FROM inventory_count_batch_items WHERE count_id = ? AND product_id = ?',
+            [id, productId],
+          );
+          final expectedIds = expectedBatches.map((row) => row['batch_id'] as String).toSet();
+          final seenBatches = <String>{};
+          actualQtyMilli = 0;
+          for (final batchRaw in rawBatches) {
+            if (batchRaw is! Map || batchRaw['batchId'] is! String ||
+                batchRaw['actualQtyMilli'] is! int || (batchRaw['actualQtyMilli'] as int) < 0) {
+              throw ApiError(400, 'بيانات جرد الدفعة غير صحيحة');
+            }
+            final batchId = batchRaw['batchId'] as String;
+            final batchActual = batchRaw['actualQtyMilli'] as int;
+            if (!expectedIds.contains(batchId) || !seenBatches.add(batchId)) {
+              throw ApiError(400, 'الدفعة غير مدرجة في مستند الجرد أو مكررة');
+            }
+            db.execute(
+              'UPDATE inventory_count_batch_items SET actual_qty_milli = ?, difference_qty_milli = ? - expected_qty_milli '
+              'WHERE count_id = ? AND product_id = ? AND batch_id = ?',
+              [batchActual, batchActual, id, productId, batchId],
+            );
+            actualQtyMilli += batchActual;
+          }
+          if (seenBatches.length != expectedIds.length) throw ApiError(400, 'يجب إدخال الكمية الفعلية لجميع دفعات الصنف');
+          if (raw['actualQtyMilli'] != null && raw['actualQtyMilli'] != actualQtyMilli) {
+            throw ApiError(400, 'إجمالي الصنف لا يساوي مجموع كميات دفعاته');
+          }
+        } else {
+          if (raw['actualQtyMilli'] is! int || (raw['actualQtyMilli'] as int) < 0) {
+            throw ApiError(400, 'الكمية الفعلية للصنف غير صحيحة');
+          }
+          actualQtyMilli = raw['actualQtyMilli'] as int;
+        }
         db.execute(
           'UPDATE inventory_count_items SET actual_qty_milli = ?, difference_qty_milli = ? - expected_qty_milli '
           'WHERE count_id = ? AND product_id = ?',
-          [raw['actualQtyMilli'], raw['actualQtyMilli'], id, raw['productId']],
+          [actualQtyMilli, actualQtyMilli, id, productId],
         );
       }
     });
@@ -206,8 +261,8 @@ extension _InventoryRoutes on AbdulmalikErpServer {
       if (lines.isEmpty || lines.any((line) => line['actual_qty_milli'] == null)) {
         throw ApiError(409, 'يجب إدخال الكمية الفعلية لجميع أصناف الجرد قبل الاعتماد');
       }
-      var positiveValue = 0;
-      var negativeValue = 0;
+      var positiveValueMilliCents = 0;
+      var negativeValueMilliCents = 0;
       for (final line in lines) {
         final productId = line['product_id'] as String;
         final current = db.selectOne(
@@ -220,25 +275,79 @@ extension _InventoryRoutes on AbdulmalikErpServer {
           throw ApiError(409, 'تغير مخزون الصنف ${line['product_name']} بعد بدء الجرد؛ ألغِ الجرد وابدأ جرداً جديداً');
         }
         final actual = line['actual_qty_milli'] as int;
-        final delta = actual - currentQty;
-        if (delta == 0) continue;
         final globalQty = line['global_qty_milli'] as int;
+        final delta = actual - currentQty;
         final newGlobal = globalQty + delta;
         if (newGlobal < 0) throw ApiError(409, 'نتيجة الجرد تجعل رصيد الصنف سالباً');
-        db.execute(
-          'INSERT INTO warehouse_stock(warehouse_id, product_id, qty_milli, updated_at) VALUES(?, ?, ?, ?) '
-          'ON CONFLICT(warehouse_id, product_id) DO UPDATE SET qty_milli = excluded.qty_milli, updated_at = excluded.updated_at',
-          [count['warehouse_id'], productId, actual, now],
-        );
-        db.execute('UPDATE products SET qty_milli = ?, qty = ?, updated_at = ? WHERE id = ?', [newGlobal, newGlobal ~/ 1000, now, productId]);
-        db.execute(
-          'INSERT INTO stock_moves(product_id, qty_change, qty_after, qty_change_milli, qty_after_milli, warehouse_id, reason, ref_type, ref_id, note, user_id, created_at) '
-          'VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-          [productId, delta ~/ 1000, newGlobal ~/ 1000, delta, newGlobal, count['warehouse_id'], 'count', 'inventory_count', id, 'اعتماد الجرد رقم ${count['count_no']}', u.id, now],
-        );
-        final value = (delta.abs() * (line['cost_cents'] as int) + 500) ~/ 1000;
-        if (delta > 0) positiveValue += value; else negativeValue += value;
+
+        if (line['batch_tracked'] == 1) {
+          final batchLines = db.select(
+            'SELECT * FROM inventory_count_batch_items WHERE count_id = ? AND product_id = ? ORDER BY batch_id',
+            [id, productId],
+          );
+          if (batchLines.any((batchLine) => batchLine['actual_qty_milli'] == null)) {
+            throw ApiError(409, 'يجب إدخال الكمية الفعلية لجميع دفعات الصنف قبل الاعتماد');
+          }
+          final batchActualTotal = batchLines.fold<int>(0, (sum, batchLine) => sum + (batchLine['actual_qty_milli'] as int));
+          if (batchActualTotal != actual) throw ApiError(409, 'إجمالي الجرد لا يساوي مجموع الدفعات');
+
+          var runningGlobal = globalQty;
+          for (final batchLine in batchLines) {
+            final batchId = batchLine['batch_id'] as String;
+            final currentBatch = db.selectOne(
+              'SELECT qty_milli, updated_at, warehouse_id FROM product_batches WHERE id = ? AND product_id = ?',
+              [batchId, productId],
+            );
+            if (currentBatch == null || currentBatch['warehouse_id'] != count['warehouse_id'] ||
+                currentBatch['qty_milli'] != batchLine['expected_qty_milli'] ||
+                currentBatch['updated_at'] != batchLine['expected_updated_at']) {
+              throw ApiError(409, 'تغيرت إحدى دفعات الصنف بعد بدء الجرد؛ ألغِ الجرد وابدأ جرداً جديداً');
+            }
+            final batchActual = batchLine['actual_qty_milli'] as int;
+            final batchDelta = batchActual - (currentBatch['qty_milli'] as int);
+            if (batchDelta == 0) continue;
+            db.execute('UPDATE product_batches SET qty_milli = ?, updated_at = ? WHERE id = ?', [batchActual, now, batchId]);
+            runningGlobal += batchDelta;
+            db.execute(
+              'INSERT INTO stock_moves(product_id, qty_change, qty_after, qty_change_milli, qty_after_milli, warehouse_id, batch_id, reason, ref_type, ref_id, note, user_id, created_at) '
+              'VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+              [productId, batchDelta ~/ 1000, runningGlobal ~/ 1000, batchDelta, runningGlobal,
+               count['warehouse_id'], batchId, 'count', 'inventory_count', id,
+               'اعتماد جرد الدفعة رقم ${count['count_no']}', u.id, now],
+            );
+            final valueMilliCents = batchDelta.abs() * (batchLine['cost_cents'] as int);
+            if (batchDelta > 0) {
+              positiveValueMilliCents += valueMilliCents;
+            } else {
+              negativeValueMilliCents += valueMilliCents;
+            }
+          }
+          if (runningGlobal != newGlobal) throw ApiError(409, 'تعذر مطابقة إجمالي دفعات الصنف مع رصيد الصنف');
+        } else if (delta != 0) {
+          db.execute(
+            'INSERT INTO stock_moves(product_id, qty_change, qty_after, qty_change_milli, qty_after_milli, warehouse_id, reason, ref_type, ref_id, note, user_id, created_at) '
+            'VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+            [productId, delta ~/ 1000, newGlobal ~/ 1000, delta, newGlobal, count['warehouse_id'],
+             'count', 'inventory_count', id, 'اعتماد الجرد رقم ${count['count_no']}', u.id, now],
+          );
+          final valueMilliCents = delta.abs() * (line['cost_cents'] as int);
+          if (delta > 0) {
+            positiveValueMilliCents += valueMilliCents;
+          } else {
+            negativeValueMilliCents += valueMilliCents;
+          }
+        }
+        if (delta != 0) {
+          db.execute(
+            'INSERT INTO warehouse_stock(warehouse_id, product_id, qty_milli, updated_at) VALUES(?, ?, ?, ?) '
+            'ON CONFLICT(warehouse_id, product_id) DO UPDATE SET qty_milli = excluded.qty_milli, updated_at = excluded.updated_at',
+            [count['warehouse_id'], productId, actual, now],
+          );
+          db.execute('UPDATE products SET qty_milli = ?, qty = ?, updated_at = ? WHERE id = ?', [newGlobal, newGlobal ~/ 1000, now, productId]);
+        }
       }
+      final positiveValue = (positiveValueMilliCents + 500) ~/ 1000;
+      final negativeValue = (negativeValueMilliCents + 500) ~/ 1000;
       final journalLines = <Map<String, Object?>>[
         if (positiveValue > 0) {'accountCode': '1300', 'debitCents': positiveValue, 'creditCents': 0, 'description': 'زيادة المخزون حسب الجرد'},
         if (positiveValue > 0) {'accountCode': '4200', 'debitCents': 0, 'creditCents': positiveValue, 'description': 'فروقات جرد موجبة'},
@@ -253,9 +362,29 @@ extension _InventoryRoutes on AbdulmalikErpServer {
         'warehouseId': count['warehouse_id'],
         'positiveAdjustmentCents': positiveValue,
         'negativeAdjustmentCents': negativeValue,
-        'items': [for (final line in lines) {'productId': line['product_id'], 'expectedQtyMilli': line['expected_qty_milli'], 'actualQtyMilli': line['actual_qty_milli']}],
+        'items': [
+          for (final line in lines)
+            {
+              'productId': line['product_id'],
+              'expectedQtyMilli': line['expected_qty_milli'],
+              'actualQtyMilli': line['actual_qty_milli'],
+              if (line['batch_tracked'] == 1)
+                'batches': db.select(
+                  'SELECT batch_id, expected_qty_milli, actual_qty_milli FROM inventory_count_batch_items WHERE count_id = ? AND product_id = ? ORDER BY batch_id',
+                  [id, line['product_id']],
+                ).map((batchLine) => {
+                  'batchId': batchLine['batch_id'],
+                  'expectedQtyMilli': batchLine['expected_qty_milli'],
+                  'actualQtyMilli': batchLine['actual_qty_milli'],
+                }).toList(),
+            },
+        ],
       });
-      final result = <String, Object?>{'count': {'positiveAdjustmentCents': positiveValue, 'negativeAdjustmentCents': negativeValue, 'lineCount': lines.length}};
+      final result = <String, Object?>{'count': {
+        'positiveAdjustmentCents': positiveValue,
+        'negativeAdjustmentCents': negativeValue,
+        'lineCount': lines.length,
+      }};
       if (key != null) _rememberIdempotency('inventory_count_approve:$id', key, body, result);
       return result;
     });
