@@ -62,6 +62,8 @@ void main() {
     db.raw.execute('DROP TABLE idempotency_requests');
     db.raw.execute('DROP TABLE sale_return_items');
     db.raw.execute('DROP TABLE sale_returns');
+    db.raw.execute('DROP TABLE inventory_count_batch_items');
+    db.raw.execute('ALTER TABLE inventory_count_items DROP COLUMN batch_tracked');
     db.raw.userVersion = 19;
     db.close();
 
@@ -113,6 +115,8 @@ void main() {
     );
 
     db.execute("DELETE FROM accounts WHERE id IN ('acc-2300', 'acc-4400')");
+    db.raw.execute('DROP TABLE inventory_count_batch_items');
+    db.raw.execute('ALTER TABLE inventory_count_items DROP COLUMN batch_tracked');
     db.raw.userVersion = 25;
     db.close();
 
