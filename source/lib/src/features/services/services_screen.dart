@@ -7,7 +7,6 @@ import '../../core/session.dart';
 import '../../core/theme.dart';
 import '../../widgets/common.dart';
 import '../../widgets/form_fields.dart';
-import '../../widgets/ticket_widgets.dart';
 import '../pos/providers.dart';
 
 const _kindColors = {
