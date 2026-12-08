@@ -5,7 +5,7 @@ import '../../core/format.dart';
 import '../../core/theme.dart';
 import '../../widgets/common.dart';
 import '../../widgets/form_fields.dart';
-import '../tickets/providers.dart';
+import '../customers/providers.dart';
 import 'report_export.dart';
 
 typedef ReportRange = ({DateTime from, DateTime to, String label});
