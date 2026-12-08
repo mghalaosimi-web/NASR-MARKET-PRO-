@@ -46,6 +46,16 @@ jobs:
       - name: Run all tests
         working-directory: source
         run: flutter test --reporter expanded
+      - name: Capture visual previews
+        working-directory: source
+        run: flutter test test_visual --update-goldens --reporter expanded
+      - name: Upload visual preview screenshots
+        uses: actions/upload-artifact@v4
+        with:
+          name: NASR-MARKET-PRO-Visual-Previews
+          path: source/test_visual/shots/*.png
+          if-no-files-found: error
+          retention-days: 14
 
   windows:
     needs: validate
