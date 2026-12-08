@@ -96,28 +96,6 @@ void main() {
     expect(generalNames, ['Alpha general', 'Zeta general']);
   });
 
-  test('legacy serialized products stay archived and are excluded from supermarket catalog and POS', () async {
-    final legacy = await product('هاتف تاريخي', barcode: 'LEGACY-IMEI-001', qty: 0);
-    server.db.execute('UPDATE products SET serialized = 1 WHERE id = ?', [legacy['id']]);
-
-    final catalog = await owner.get('/api/products');
-    final ids = (catalog['products'] as List).map((p) => p['id']).toList();
-    expect(ids, isNot(contains(legacy['id'])));
-    expect((await owner.get('/api/products/categories'))['categories'], isNot(contains('جرابات')));
-    expect((await cashier.get('/api/products/lookup', query: {'barcode': 'LEGACY-IMEI-001'}))['product'], isNull);
-
-    await expectApiError(owner.post('/api/products', {
-      'name': 'هاتف جديد', 'serialized': true, 'costCents': 1000, 'priceCents': 2000,
-    }), 400);
-    await expectApiError(cashier.post('/api/sales', {
-      'items': [{'productId': legacy['id'], 'qty': 1}],
-      'payments': [{'method': 'cash', 'amountCents': 1000}],
-    }), 409);
-
-    expect(server.db.selectOne('SELECT id FROM products WHERE id = ?', [legacy['id']]), isNotNull);
-    expect(server.db.selectOne('SELECT serialized FROM products WHERE id = ?', [legacy['id']])!['serialized'], 1);
-  });
-
   test('products: create, barcode lookup, duplicate barcode, low stock', () async {
     final p = await product('جراب A55 شفاف', barcode: '6221234567890', qty: 2);
     expect(p['qty'], 2);

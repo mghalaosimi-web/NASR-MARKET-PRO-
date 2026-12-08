@@ -187,7 +187,6 @@ extension _PosRoutes on AbdulmalikErpServer {
     final id = _uuid.v4();
     final now = nowIso();
     if (body['serialized'] == true) throw ApiError(400, 'الأصناف التسلسلية وأرقام IMEI غير مدعومة في كتالوج السوبرماركت');
-    const serialized = false;
     final qty = body['qty'] is int ? body['qty'] as int : 0;
     if (qty < 0) throw ApiError(400, 'رصيد أول المدة لا يمكن أن يكون سالباً');
     db.transaction(() {
@@ -199,8 +198,8 @@ extension _PosRoutes on AbdulmalikErpServer {
           body['costCents'] == null ? 0 : _cents(body['costCents'], 'سعر الشراء'),
           body['priceCents'] == null ? 0 : _cents(body['priceCents'], 'سعر البيع'),
           body['lowStock'] is int ? (body['lowStock'] as int).clamp(0, 100000) : 0,
-          serialized || body['trackStock'] != false ? 1 : 0,
-          serialized ? 1 : 0,
+          body['trackStock'] != false ? 1 : 0,
+          0,
           body['warrantyMonths'] is int ? (body['warrantyMonths'] as int).clamp(0, 120) : 0,
           _optionalText(body, 'notes'), _optionalText(body, 'imageFileId'), now, now,
         ],
