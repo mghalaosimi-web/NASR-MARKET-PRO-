@@ -94,3 +94,10 @@ Phase 1 is **not complete**. Await additional audit work; do not mark complete o
 - API composition calls 12 registrars: retail, customers, shop, POS, inventory, accounting, stock, services, backup, reports, organization, and licensing.
 - Current migration source list contains 27 entries (initial schema plus migrations through v26).
 - Failed analyzer job diagnostics include unresolved `PaymentMethod`, `_cents`, `_money`, `_validDate`, `_localDayStartUtc`, missing cloud members `syncNow`/`cloudError`, and stale visual-test references to removed ticket model/provider types. A stock route also has a double-to-int assignment error. Tests were skipped after analyzer failure.
+
+
+## Additional UI and backup inventory
+
+- Feature folders: 13; screen-named Dart files: 23; server Dart files: 19.
+- Backup service defines four additional routes. Total static declarations across 13 inspected route/composition files: 102 (100 HTTP routes, one WebSocket, one catch-all).
+- Shared navigation still contains `Role.technician` and labels it “Store clerk”; role semantics and persisted user compatibility need review before removal.
