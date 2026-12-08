@@ -19,12 +19,14 @@ import '../core/app_info.dart';
 import '../core/diagnostics.dart';
 import '../core/firebase_config.dart';
 import '../core/format.dart';
+import '../core/payment_method.dart';
 import 'db.dart';
 import 'discovery.dart';
 import 'passwords.dart';
 import 'secret_box.dart';
 
 part 'firebase_sync.dart';
+part 'shared_validators.dart';
 part 'routes_pos.dart';
 part 'routes_inventory.dart';
 part 'routes_accounting.dart';
