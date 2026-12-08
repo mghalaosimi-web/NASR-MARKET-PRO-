@@ -10,6 +10,7 @@ extension _InventoryRoutes on AbdulmalikErpServer {
     r.post('/api/inventory/transfers', _authed(_createTransfer, only: {'owner', 'reception'}));
     r.get('/api/inventory/reconciliation', _authed(_inventoryReconciliation, only: {'owner'}));
     r.get('/api/inventory/counts', _authed(_listCounts, only: {'owner'}));
+    r.get('/api/inventory/counts/<id>', _authed(_countDetails, only: {'owner'}));
     r.post('/api/inventory/counts', _authed(_createCount, only: {'owner'}));
     r.post('/api/inventory/counts/<id>/items', _authed(_recordCountItems, only: {'owner'}));
     r.post('/api/inventory/counts/<id>/approve', _authed(_approveCount, only: {'owner'}));
@@ -118,6 +119,57 @@ extension _InventoryRoutes on AbdulmalikErpServer {
       'createdAt': row['created_at'],
       'approvedAt': row['approved_at'],
     }).toList()};
+  }
+
+  Object? _countDetails(Request req, AuthUser u) {
+    final id = req.params['id']!;
+    final count = db.selectOne(
+      'SELECT c.*, w.name AS warehouse_name FROM inventory_counts c '
+      'JOIN warehouses w ON w.id = c.warehouse_id WHERE c.id = ?',
+      [id],
+    );
+    if (count == null) throw ApiError(404, 'مستند الجرد غير موجود');
+    final items = db.select(
+      'SELECT i.*, p.name AS product_name, p.barcode AS product_barcode '
+      'FROM inventory_count_items i JOIN products p ON p.id = i.product_id '
+      'WHERE i.count_id = ? ORDER BY p.name',
+      [id],
+    );
+    return {
+      'count': {
+        'id': count['id'], 'number': count['count_no'],
+        'warehouseId': count['warehouse_id'], 'warehouseName': count['warehouse_name'],
+        'status': count['status'], 'note': count['note'],
+        'createdAt': count['created_at'], 'approvedAt': count['approved_at'],
+      },
+      'items': items.map((item) {
+        final batchTracked = item['batch_tracked'] == 1;
+        final batches = batchTracked
+            ? db.select(
+                'SELECT ci.batch_id, ci.expected_qty_milli, ci.actual_qty_milli, '
+                'ci.difference_qty_milli, ci.cost_cents, b.batch_number, b.expiry_date, b.status '
+                'FROM inventory_count_batch_items ci JOIN product_batches b ON b.id = ci.batch_id '
+                'WHERE ci.count_id = ? AND ci.product_id = ? '
+                'ORDER BY CASE WHEN b.expiry_date IS NULL THEN 1 ELSE 0 END, b.expiry_date, b.created_at',
+                [id, item['product_id']],
+              )
+            : <Map<String, Object?>>[];
+        return {
+          'productId': item['product_id'], 'productName': item['product_name'],
+          'barcode': item['product_barcode'], 'batchTracked': batchTracked,
+          'expectedQtyMilli': item['expected_qty_milli'],
+          'actualQtyMilli': item['actual_qty_milli'],
+          'differenceQtyMilli': item['difference_qty_milli'],
+          'batches': batches.map((batch) => {
+            'batchId': batch['batch_id'], 'batchNumber': batch['batch_number'],
+            'expiryDate': batch['expiry_date'], 'status': batch['status'],
+            'expectedQtyMilli': batch['expected_qty_milli'],
+            'actualQtyMilli': batch['actual_qty_milli'],
+            'differenceQtyMilli': batch['difference_qty_milli'],
+          }).toList(),
+        };
+      }).toList(),
+    };
   }
 
   Future<Object?> _createCount(Request req, AuthUser u) async {
