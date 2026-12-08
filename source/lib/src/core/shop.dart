@@ -36,5 +36,5 @@ class ShopProfile {
 final shopProvider = FutureProvider.autoDispose<ShopProfile>((ref) async {
   refreshOn(ref, 'shop');
   ref.keepAlive();
-  return ShopProfile(await apiOf(ref).get('/api/shop'));
+  return ShopProfile(await ref.watch(sessionProvider).value!.api!.get('/api/shop'));
 });
