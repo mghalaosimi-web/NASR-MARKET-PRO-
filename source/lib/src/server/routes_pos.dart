@@ -81,7 +81,7 @@ extension _PosRoutes on AbdulmalikErpServer {
   Object? _listProducts(Request req, AuthUser u) {
     final qp = req.url.queryParameters;
     final q = (qp['q'] ?? '').trim();
-    final where = <String>['active = 1'];
+    final where = <String>['active = 1', 'serialized = 0'];
     final params = <Object?>[];
     if (q.isNotEmpty) {
       where.add('(name LIKE ? OR barcode = ? OR category LIKE ?)');
@@ -108,7 +108,7 @@ extension _PosRoutes on AbdulmalikErpServer {
       'SELECT * FROM products WHERE ${where.join(' AND ')} ORDER BY $orderBy LIMIT ? OFFSET ?',
       [...params, limit, offset],
     );
-    final summaryWhere = <String>['active = 1'];
+    final summaryWhere = <String>['active = 1', 'serialized = 0'];
     if (qp['section'] == 'accessories') {
       summaryWhere.add("category LIKE 'الأكسسوارات::%'");
     } else if (qp['section'] == 'general') {
@@ -131,30 +131,26 @@ extension _PosRoutes on AbdulmalikErpServer {
   Object? _lookupProduct(Request req, AuthUser u) {
     final code = latinDigits((req.url.queryParameters['barcode'] ?? '').trim());
     if (code.isEmpty) return {'product': null};
-    final p = db.selectOne('SELECT * FROM products WHERE barcode = ? AND active = 1', [code]);
+    final p = db.selectOne('SELECT * FROM products WHERE barcode = ? AND active = 1 AND serialized = 0', [code]);
     if (p != null) return {'product': _productJson(p)};
     final productUnit = db.selectOne(
       'SELECT pu.* FROM product_units pu JOIN products p ON p.id = pu.product_id '
-      'WHERE pu.barcode = ? AND pu.active = 1 AND p.active = 1',
+      'WHERE pu.barcode = ? AND pu.active = 1 AND p.active = 1 AND p.serialized = 0',
       [code],
     );
     if (productUnit != null) {
       final product = db.selectOne('SELECT * FROM products WHERE id = ?', [productUnit['product_id']])!;
       return {'product': _productJson(product), 'productUnit': _productUnitJson(productUnit)};
     }
-    final unit = db.selectOne("${_StockRoutes._unitSelect} WHERE (x.imei = ? OR x.imei2 = ?) AND x.status = 'in_stock'", [code, code]);
-    if (unit == null) return {'product': null};
-    return {
-      'product': _productJson(db.selectOne('SELECT * FROM products WHERE id = ?', [unit['product_id']])!),
-      'unit': _unitJson(unit),
-    };
+    // لا يُستخدم IMEI كمعرّف بحث في كتالوج السوبرماركت.
+    return {'product': null};
   }
 
   Object? _productCategories(Request req, AuthUser u) {
     // اعرض التصنيفات المستخدمة حديثاً أولاً، حتى يظهر التصنيف الذي أُضيف للتو في مقدمة الاقتراحات.
     final rows = db.select(
       "SELECT category, MAX(updated_at) AS latest FROM products "
-      "WHERE category IS NOT NULL AND category <> '' AND active = 1 "
+      "WHERE category IS NOT NULL AND category <> '' AND active = 1 AND serialized = 0 "
       "GROUP BY category ORDER BY latest DESC, category COLLATE NOCASE",
     );
     return {'categories': rows.map((r) => r['category']).toList()};
@@ -190,9 +186,9 @@ extension _PosRoutes on AbdulmalikErpServer {
     final body = await _body(req);
     final id = _uuid.v4();
     final now = nowIso();
-    final serialized = body['serialized'] == true;
-    // الأجهزة بالـ IMEI كميتها بتيجي من الأجهزة نفسها، مش رقم بيتكتب
-    final qty = serialized ? 0 : (body['qty'] is int ? body['qty'] as int : 0);
+    if (body['serialized'] == true) throw ApiError(400, 'الأصناف التسلسلية وأرقام IMEI غير مدعومة في كتالوج السوبرماركت');
+    const serialized = false;
+    final qty = body['qty'] is int ? body['qty'] as int : 0;
     if (qty < 0) throw ApiError(400, 'رصيد أول المدة لا يمكن أن يكون سالباً');
     db.transaction(() {
       db.execute(
@@ -237,6 +233,8 @@ extension _PosRoutes on AbdulmalikErpServer {
     final p = db.selectOne('SELECT * FROM products WHERE id = ?', [id]);
     if (p == null) throw ApiError(404, 'هذا الصنف غير موجود');
     final body = await _body(req);
+    if (p['serialized'] == 1) throw ApiError(409, 'هذا سجل صنف تسلسلي تاريخي وغير متاح للتعديل في السوبرماركت');
+    if (body['serialized'] == true) throw ApiError(400, 'الأصناف التسلسلية وأرقام IMEI غير مدعومة في السوبرماركت');
     // سعر الشراء بيبان لصاحب المحل بس، فالاستقبال مايقدرش يغيّره
     if (!u.isOwner && body.containsKey('costCents')) throw ApiError(403, 'يقتصر تعديل سعر الشراء على مالك المحل');
     final sets = <String, Object?>{};
@@ -248,11 +246,6 @@ extension _PosRoutes on AbdulmalikErpServer {
     if (body.containsKey('lowStock')) sets['low_stock'] = (body['lowStock'] as int? ?? 0).clamp(0, 100000);
     if (body.containsKey('trackStock') && p['serialized'] != 1) sets['track_stock'] = body['trackStock'] == false ? 0 : 1;
     if (body['warrantyMonths'] is int) sets['warranty_months'] = (body['warrantyMonths'] as int).clamp(0, 120);
-    if (body['serialized'] == true && p['serialized'] != 1) {
-      if ((p['qty'] as int) != 0) throw ApiError(400, 'اجعل كمية الصنف صفراً أولاً، ثم أضف الأجهزة باستخدام أرقام IMEI');
-      sets['serialized'] = 1;
-      sets['track_stock'] = 1;
-    }
     if (body.containsKey('notes')) sets['notes'] = _optionalText(body, 'notes');
     if (body.containsKey('imageFileId')) sets['image_file_id'] = _optionalText(body, 'imageFileId');
     if (body.containsKey('active')) sets['active'] = body['active'] == false ? 0 : 1;
@@ -593,6 +586,7 @@ extension _PosRoutes on AbdulmalikErpServer {
       if (quantityMilli <= 0 || quantityMilli > 100000000000) throw ApiError(400, 'الكمية غير صحيحة');
       final p = db.selectOne('SELECT * FROM products WHERE id = ? AND active = 1', [it['productId']]);
       if (p == null) throw ApiError(400, 'يوجد صنف في الفاتورة غير موجود');
+      if (p['serialized'] == 1) throw ApiError(409, 'الأصناف التسلسلية التاريخية غير متاحة للبيع في نقطة بيع السوبرماركت');
 
       Map<String, Object?>? serializedUnit;
       Map<String, Object?>? productUnit;
@@ -842,9 +836,6 @@ extension _PosRoutes on AbdulmalikErpServer {
                 'productUnitId': i['product_unit_id'],
                 'unitPriceCents': i['unit_price_cents'],
                 'unitId': i['unit_id'],
-                'imei': i['imei'],
-                'condition': i['condition'],
-                'warrantyMonths': i['warranty_months'],
                 if (showCost) 'costCents': i['cost_cents'],
               })
           .toList(),
