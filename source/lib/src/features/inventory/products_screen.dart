@@ -12,7 +12,6 @@ import '../../widgets/barcode_scan.dart';
 import '../../widgets/common.dart';
 import '../../widgets/form_fields.dart';
 import '../../widgets/suggest_field.dart';
-import '../../widgets/ticket_widgets.dart';
 import '../pos/providers.dart';
 import '../receipts/print_service.dart';
 import '../phones/phones_screen.dart' show captureAndUploadPhoto;
