@@ -130,6 +130,11 @@ void main() {
     expect(s['sale']['number'], 1);
     expect(s['sale']['totalCents'], 50000);
     expect(s['sale']['dueCents'], 0);
+    final dashboard = await owner.get('/api/dashboard');
+    expect(dashboard['salesTodayCount'], 1);
+    expect(dashboard['salesTodayCents'], 50000);
+    expect(dashboard['salesCollectedTodayCents'], 50000);
+    expect(dashboard.containsKey('receivedToday'), false);
     final prod = await owner.get('/api/products', query: {'q': 'شاحن'});
     expect((prod['products'] as List).single['qty'], 8);
 
@@ -219,7 +224,9 @@ void main() {
     await expectApiError(cashier.post('/api/cash/moves', {'type': 'withdraw', 'amountCents': 1000}), 403);
 
     var cash = await cashier.get('/api/cash/current');
-    expect(cash['session']['byType']['repair_payment'], 50000);
+    expect(cash['session']['byType']['legacy_archive'], 50000);
+    expect(cash['session']['byType'].containsKey('repair_payment'), false);
+    expect((cash['session']['moves'] as List).where((move) => {'repair_payment', 'repair_refund', 'used_purchase'}.contains(move['type'])).isEmpty, true);
     expect(cash['session']['expectedCashCents'], 48000);
 
     final closePayload = {'countedCashCents': 47500, 'keptCashCents': 10000, 'idempotencyKey': 'cash-close-key-0001'};

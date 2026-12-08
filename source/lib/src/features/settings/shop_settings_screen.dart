@@ -8,7 +8,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image/image.dart' as img;
 
 import '../../core/diagnostics.dart';
-import '../../core/format.dart';
 import '../../core/session.dart';
 import '../../core/shop.dart';
 import '../../core/theme.dart';
@@ -55,21 +54,21 @@ class _ShopFormState extends ConsumerState<_ShopForm> {
   late final _address = TextEditingController(text: widget.shop.address);
   late final _branch = TextEditingController(text: widget.shop.branchName);
   late final _terms = TextEditingController(text: widget.shop.receiptTerms);
+  late final _brandName = TextEditingController(text: widget.shop.branding.displayName);
+  late final _brandTagline = TextEditingController(text: widget.shop.branding.tagline);
+  late final _brandFooter = TextEditingController(text: widget.shop.branding.receiptFooter);
+  late final _brandPrimary = TextEditingController(text: widget.shop.branding.primaryColor);
+  late final _brandAccent = TextEditingController(text: widget.shop.branding.accentColor);
   late String _paper = widget.shop.receiptPaper;
-  late final Set<int> _days = {...((widget.shop.pickupHours['days'] as List?) ?? const []).cast<int>()};
-  late String _from = widget.shop.pickupHours['from'] as String? ?? '12:00';
-  late String _to = widget.shop.pickupHours['to'] as String? ?? '22:00';
-  late int _slot = widget.shop.pickupHours['slotMinutes'] as int? ?? 30;
   late bool _cashierDiscount = widget.shop.cashierCanDiscount;
   late bool _negativeStock = widget.shop.allowNegativeStock;
-  late final _warrantyDays = TextEditingController(text: '${widget.shop.repairWarrantyDays}');
   bool _busy = false;
   bool _logoBusy = false;
   String? _error;
 
   @override
   void dispose() {
-    for (final c in [_name, _phone, _address, _branch, _terms, _warrantyDays]) {
+    for (final c in [_name, _phone, _address, _branch, _terms, _brandName, _brandTagline, _brandFooter, _brandPrimary, _brandAccent]) {
       c.dispose();
     }
     super.dispose();
@@ -88,11 +87,10 @@ class _ShopFormState extends ConsumerState<_ShopForm> {
         'address': _address.text,
         'branchName': _branch.text,
         'receiptTerms': _terms.text,
+        'branding': {'displayName': _brandName.text, 'tagline': _brandTagline.text, 'receiptFooter': _brandFooter.text, 'primaryColor': _brandPrimary.text, 'accentColor': _brandAccent.text},
         'receiptPaper': _paper,
-        'pickupHours': {'days': _days.toList(), 'from': _from, 'to': _to, 'slotMinutes': _slot},
         'cashierCanDiscount': _cashierDiscount,
         'allowNegativeStock': _negativeStock,
-        'repairWarrantyDays': int.tryParse(latinDigits(_warrantyDays.text)) ?? 30,
       });
       ref.invalidate(shopProvider);
       if (mounted) showMessage(context, 'تم حفظ بيانات المحل');
@@ -225,6 +223,20 @@ class _ShopFormState extends ConsumerState<_ShopForm> {
                   ),
                   const SizedBox(height: 12),
                   SectionCard(
+                    title: 'هوية العلامة التجارية',
+                    icon: Icons.palette_outlined,
+                    children: [
+                      const Text('اسم العلامة وعبارتها وتذييلها تظهر على فاتورة البيع؛ أما الألوان فتُطبّق على واجهة البرنامج أيضاً. لا يغيّر ذلك هوية المنتج أو بيانات التفعيل.'),
+                      const SizedBox(height: 12),
+                      TextFormField(controller: _brandName, maxLength: 120, decoration: const InputDecoration(labelText: 'الاسم الظاهر على الفاتورة')),
+                      TextFormField(controller: _brandTagline, maxLength: 180, decoration: const InputDecoration(labelText: 'العبارة التعريفية')),
+                      TextFormField(controller: _brandFooter, maxLength: 300, decoration: const InputDecoration(labelText: 'تذييل الفاتورة')),
+                      TextFormField(controller: _brandPrimary, decoration: const InputDecoration(labelText: 'اللون الأساسي HEX')),
+                      TextFormField(controller: _brandAccent, decoration: const InputDecoration(labelText: 'اللون المساعد HEX')),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  SectionCard(
                     title: 'الإيصال',
                     icon: Icons.receipt_long_rounded,
                     children: [
@@ -244,8 +256,6 @@ class _ShopFormState extends ConsumerState<_ShopForm> {
                     ],
                   ),
                   const SizedBox(height: 12),
-                  _pickupSection(),
-                  const SizedBox(height: 12),
                   SectionCard(
                     title: 'البيع',
                     icon: Icons.point_of_sale_rounded,
@@ -264,12 +274,6 @@ class _ShopFormState extends ConsumerState<_ShopForm> {
                         value: _negativeStock,
                         onChanged: (v) => setState(() => _negativeStock = v),
                       ),
-                      const SizedBox(height: 8),
-                      TextFormField(
-                        controller: _warrantyDays,
-                        keyboardType: TextInputType.number,
-                        decoration: const InputDecoration(labelText: 'ضمان الصيانة الافتراضي (بالأيام)', prefixIcon: Icon(Icons.verified_user_rounded)),
-                      ),
                     ],
                   ),
                   if (_error != null) ...[const SizedBox(height: 12), ErrorBanner(_error!)],
@@ -281,60 +285,6 @@ class _ShopFormState extends ConsumerState<_ShopForm> {
           ),
         ],
       ),
-    );
-  }
-}
-
-extension on _ShopFormState {
-  Widget _pickupSection() {
-    const dayNames = ['الأحد', 'الاتنين', 'التلات', 'الأربع', 'الخميس', 'الجمعة', 'السبت'];
-    String label(String hhmm) {
-      final p = hhmm.split(':').map(int.parse).toList();
-      return formatTime(DateTime(2000, 1, 1, p[0], p[1]));
-    }
-
-    Future<void> pick(bool isFrom) async {
-      final cur = (isFrom ? _from : _to).split(':').map(int.parse).toList();
-      final t = await showTimePicker(context: context, initialTime: TimeOfDay(hour: cur[0], minute: cur[1]));
-      if (t == null) return;
-      final v = '${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}';
-      // ignore: invalid_use_of_protected_member
-      setState(() => isFrom ? _from = v : _to = v);
-    }
-
-    return SectionCard(
-      title: 'مواعيد استلام العملاء',
-      icon: Icons.event_available_rounded,
-      children: [
-        const Text('يمكن للعميل حجز موعد لاستلام جهازه عبر صفحة التتبع خلال الأيام والساعات المحددة فقط.'),
-        const SizedBox(height: 12),
-        Wrap(spacing: 6, runSpacing: 6, children: [
-          for (var d = 0; d < 7; d++)
-            FilterChip(
-              label: Text(dayNames[d]),
-              selected: _days.contains(d),
-              // ignore: invalid_use_of_protected_member
-              onSelected: (v) => setState(() => v ? _days.add(d) : _days.remove(d)),
-            ),
-        ]),
-        const SizedBox(height: 12),
-        Row(children: [
-          Expanded(child: OutlinedButton.icon(onPressed: () => pick(true), icon: const Icon(Icons.schedule_rounded), label: Text('من ${label(_from)}'))),
-          const SizedBox(width: 8),
-          Expanded(child: OutlinedButton.icon(onPressed: () => pick(false), icon: const Icon(Icons.schedule_rounded), label: Text('لـ ${label(_to)}'))),
-        ]),
-        const SizedBox(height: 12),
-        SegmentedButton<int>(
-          segments: const [
-            ButtonSegment(value: 15, label: Text('كل ربع ساعة')),
-            ButtonSegment(value: 30, label: Text('كل نص ساعة')),
-            ButtonSegment(value: 60, label: Text('كل ساعة')),
-          ],
-          selected: {_slot},
-          // ignore: invalid_use_of_protected_member
-          onSelectionChanged: (s) => setState(() => _slot = s.first),
-        ),
-      ],
     );
   }
 }

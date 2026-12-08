@@ -1,6 +1,6 @@
 part of 'api_server.dart';
 
-/// الموردون، وفواتير الشراء، والأجهزة بأرقام IMEI، وشراء الأجهزة المستعملة، والملفات (صور الهويات).
+/// الموردون، وفواتير شراء السوبرماركت، والملفات.
 extension _StockRoutes on AbdulmalikErpServer {
   void _registerStockRoutes(Router r) {
     r.get('/api/suppliers', _authed(_listSuppliers, only: _cashStaff));
@@ -14,12 +14,6 @@ extension _StockRoutes on AbdulmalikErpServer {
     r.post('/api/purchases', _authed(_createPurchase, only: _cashStaff));
     r.get('/api/purchases/<id>', _authed(_getPurchase, only: _cashStaff));
     r.post('/api/purchases/<id>/return', _authed(_returnPurchase, only: {'owner'}));
-
-    r.get('/api/units', _authed(_listUnits));
-    r.post('/api/units', _authed(_addUnits, only: _cashStaff));
-    r.patch('/api/units/<id>', _authed(_updateUnit, only: _cashStaff));
-    r.post('/api/units/buy-used', _authed(_buyUsed, only: _cashStaff));
-    r.get('/api/imei/<imei>', _authed(_imeiHistory));
 
     r.post('/api/files', _authed(_uploadFile, only: _cashStaff));
     r.get('/api/files/<id>', _authed(_downloadFile, only: _cashStaff));
@@ -250,7 +244,6 @@ extension _StockRoutes on AbdulmalikErpServer {
     final p = db.selectOne('$_purchaseSelect WHERE p.id = ?', [req.params['id']]);
     if (p == null) throw ApiError(404, 'هذه الفاتورة غير موجودة');
     final items = db.select('SELECT * FROM purchase_items WHERE purchase_id = ? ORDER BY rowid', [p['id']]);
-    final units = db.select('SELECT product_id, imei, color, storage FROM units WHERE purchase_id = ?', [p['id']]);
     return {
       'purchase': _purchaseSummary(p),
       'items': items
@@ -267,13 +260,12 @@ extension _StockRoutes on AbdulmalikErpServer {
                 'productUnitId': i['product_unit_id'],
                 'batchId': i['batch_id'],
                 'unitCostCents': i['unit_cost_cents'],
-                'imeis': units.where((x) => x['product_id'] == i['product_id']).map((x) => x['imei']).toList(),
               })
           .toList(),
     };
   }
 
-  /// فاتورة شراء من مورد: تُضاف البضاعة إلى المخزون، وتُسجّل الأجهزة بأرقام IMEI، ويُخصم المبلغ المدفوع من الصندوق.
+  /// فاتورة شراء سوبرماركت من مورد: تُضاف الكميات ووحدات التعبئة والدفعات إلى المخزون.
   Future<Object?> _returnPurchase(Request req, AuthUser u) async {
     final purchaseId = req.params['id']!;
     final body = await _body(req);
@@ -437,33 +429,27 @@ extension _StockRoutes on AbdulmalikErpServer {
       String? batchNumber,
       String? manufactureDate,
       String? expiryDate,
-      List<Map> units,
     })>[];
     var total = 0;
-    final seenImeis = <String>{};
     for (final it in items) {
       if (it is! Map) continue;
       final p = db.selectOne('SELECT * FROM products WHERE id = ?', [it['productId']]);
       if (p == null) throw ApiError(400, 'يوجد صنف غير موجود');
+      if (p['serialized'] == 1 || it.containsKey('units')) {
+        throw ApiError(400, 'شراء الأجهزة التسلسلية وأرقام IMEI غير متاح في مشتريات السوبرماركت');
+      }
       final cost = _cents(it['unitCostCents'], 'سعر الشراء');
-      final units = (it['units'] as List? ?? const []).whereType<Map>().toList();
       final productUnitId = it['productUnitId'] as String?;
       Map<String, Object?>? productUnit;
-      if (p['serialized'] == 1) {
-        if (productUnitId != null) throw ApiError(400, 'لا تستخدم وحدات تعبئة مع أجهزة IMEI');
-      } else if (productUnitId != null) {
+      if (productUnitId != null) {
         productUnit = db.selectOne(
           "SELECT * FROM product_units WHERE id = ? AND product_id = ? AND active = 1",
           [productUnitId, p['id']],
         );
         if (productUnit == null) throw ApiError(400, 'وحدة الشراء غير موجودة أو موقوفة');
       }
-      final qtyMilli = p['serialized'] == 1
-          ? units.length * 1000
-          : (it['quantityMilli'] is int ? it['quantityMilli'] as int : (it['qty'] is int ? (it['qty'] as int) * 1000 : 0));
-      if (qtyMilli <= 0 || qtyMilli > 100000000000) {
-        throw ApiError(400, p['serialized'] == 1 ? 'سجّل الـ IMEI لكل جهاز من "${p['name']}"' : 'الكمية غير صحيحة');
-      }
+      final qtyMilli = it['quantityMilli'] is int ? it['quantityMilli'] as int : (it['qty'] is int ? (it['qty'] as int) * 1000 : 0);
+      if (qtyMilli <= 0 || qtyMilli > 100000000000) throw ApiError(400, 'الكمية غير صحيحة');
       final factorMilli = productUnit == null ? 1000 : productUnit['factor_milli'] as int;
       final baseQtyMilli = _toBaseQuantityMilli(qtyMilli, factorMilli);
       final baseCost = productUnit == null ? cost : ((cost * 1000 + factorMilli ~/ 2) ~/ factorMilli);
@@ -487,13 +473,6 @@ extension _StockRoutes on AbdulmalikErpServer {
       if (manufactureDate != null && expiryDate != null && expiryDate.compareTo(manufactureDate) < 0) {
         throw ApiError(400, 'تاريخ الانتهاء يسبق تاريخ الإنتاج');
       }
-      for (final unit in units) {
-        final imei = _validImei(unit['imei']);
-        if (!seenImeis.add(imei)) throw ApiError(400, 'الـ IMEI $imei متكرر في الفاتورة');
-        if (db.selectOne("SELECT id FROM units WHERE (imei = ? OR imei2 = ?) AND status = 'in_stock'", [imei, imei]) != null) {
-          throw ApiError(409, 'الجهاز $imei موجود في المخزون بالفعل');
-        }
-      }
       plan.add((
         product: p,
         qty: qtyMilli ~/ 1000,
@@ -505,7 +484,6 @@ extension _StockRoutes on AbdulmalikErpServer {
         batchNumber: batchNumber,
         manufactureDate: manufactureDate,
         expiryDate: expiryDate,
-        units: units,
       ));
       total += (cost * qtyMilli + 500) ~/ 1000;
     }
@@ -556,9 +534,6 @@ extension _StockRoutes on AbdulmalikErpServer {
             line.baseCost, line.cost, line.productUnitId, batchId,
           ],
         );
-        for (final unit in line.units) {
-          _insertUnit(p, unit, cost: line.cost, source: 'supplier', purchaseId: id, supplierId: supplierId, userId: u.id);
-        }
         _moveStockMilli(
           p['id'] as String,
           line.baseQtyMilli,
@@ -632,256 +607,6 @@ extension _StockRoutes on AbdulmalikErpServer {
     _broadcast('suppliers');
     _broadcast('cash');
     return {'purchase': _purchaseSummary(db.selectOne('$_purchaseSelect WHERE p.id = ?', [id])!), 'number': number};
-  }
-
-  // ================================================================ units (IMEI)
-
-  String _validImei(Object? raw) {
-    final v = latinDigits((raw as String? ?? '').trim()).replaceAll(RegExp(r'[\s-]'), '');
-    if (!RegExp(r'^[0-9A-Za-z]{8,20}$').hasMatch(v)) throw ApiError(400, 'الـ IMEI أو السيريال "$raw" غير صحيح');
-    return v;
-  }
-
-  /// IMEI الهواتف المحمولة 15 رقم وآخر رقم فيهم check digit (Luhn). بنستخدمه كتنبيه بس.
-  bool _luhnOk(String imei) {
-    if (!RegExp(r'^\d{15}$').hasMatch(imei)) return false;
-    var sum = 0;
-    for (var i = 0; i < 15; i++) {
-      var d = int.parse(imei[14 - i]);
-      if (i.isOdd) {
-        d *= 2;
-        if (d > 9) d -= 9;
-      }
-      sum += d;
-    }
-    return sum % 10 == 0;
-  }
-
-  String _insertUnit(Map<String, Object?> product, Map unit,
-      {required int cost, required String source, String? purchaseId, String? supplierId, String? userId, Map<String, Object?> seller = const {}}) {
-    final id = _uuid.v4();
-    final now = nowIso();
-    final imei2 = (unit['imei2'] as String? ?? '').trim();
-    db.execute(
-      'INSERT INTO units(id, product_id, imei, imei2, condition, color, storage, notes, cost_cents, price_cents, warranty_months, status, source, '
-      'purchase_id, supplier_id, seller_name, seller_phone, seller_national_id, seller_id_photo, created_by, created_at, updated_at) '
-      "VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'in_stock', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-      [
-        id, product['id'], _validImei(unit['imei']), imei2.isEmpty ? null : _validImei(imei2),
-        unit['condition'] == 'used' ? 'used' : 'new',
-        (unit['color'] as String?)?.trim(), (unit['storage'] as String?)?.trim(), (unit['notes'] as String?)?.trim(),
-        cost, unit['priceCents'] is int ? unit['priceCents'] : null, unit['warrantyMonths'] is int ? unit['warrantyMonths'] : null,
-        source, purchaseId, supplierId,
-        seller['name'], seller['phone'], seller['nationalId'], seller['idPhoto'],
-        userId, now, now,
-      ],
-    );
-    return id;
-  }
-
-  Map<String, Object?> _unitJson(Map<String, Object?> x, {bool showCost = false, bool showSeller = false}) => {
-        'id': x['id'],
-        'productId': x['product_id'],
-        'productName': x['product_name'],
-        'imei': x['imei'],
-        'imei2': x['imei2'],
-        'condition': x['condition'],
-        'color': x['color'],
-        'storage': x['storage'],
-        'notes': x['notes'],
-        'priceCents': x['price_cents'] ?? x['product_price'],
-        'warrantyMonths': x['warranty_months'] ?? x['product_warranty'],
-        'status': x['status'],
-        'source': x['source'],
-        'createdAt': x['created_at'],
-        'soldAt': x['sold_at'],
-        'saleId': x['sale_id'],
-        if (showCost) 'costCents': x['cost_cents'],
-        if (showSeller) ...{
-          'sellerName': x['seller_name'],
-          'sellerPhone': x['seller_phone'],
-          'sellerNationalId': x['seller_national_id'],
-          'sellerIdPhoto': x['seller_id_photo'],
-          'supplierName': x['supplier_name'],
-        },
-      };
-
-  static const _unitSelect = '''
-    SELECT x.*, p.name AS product_name, p.price_cents AS product_price, p.warranty_months AS product_warranty, s.name AS supplier_name
-    FROM units x JOIN products p ON p.id = x.product_id LEFT JOIN suppliers s ON s.id = x.supplier_id''';
-
-  Object? _listUnits(Request req, AuthUser u) {
-    final qp = req.url.queryParameters;
-    final where = <String>[];
-    final params = <Object?>[];
-    final status = qp['status'] ?? 'in_stock';
-    if (status != 'all') {
-      where.add('x.status = ?');
-      params.add(status);
-    }
-    if ((qp['productId'] ?? '').isNotEmpty) {
-      where.add('x.product_id = ?');
-      params.add(qp['productId']);
-    }
-    if (qp['condition'] == 'new' || qp['condition'] == 'used') {
-      where.add('x.condition = ?');
-      params.add(qp['condition']);
-    }
-    final q = latinDigits((qp['q'] ?? '').trim());
-    if (q.isNotEmpty) {
-      where.add('(x.imei LIKE ? OR x.imei2 LIKE ? OR p.name LIKE ?)');
-      params.addAll(['%$q%', '%$q%', '%$q%']);
-    }
-    final rows = db.select('$_unitSelect ${where.isEmpty ? '' : 'WHERE ${where.join(' AND ')}'} ORDER BY x.created_at DESC LIMIT 300', params);
-    return {'units': rows.map((x) => _unitJson(x, showCost: u.isOwner, showSeller: u.role != 'technician')).toList()};
-  }
-
-  /// إضافة أجهزة إلى المخزون دون فاتورة شراء (مثل رصيد أول المدة).
-  Future<Object?> _addUnits(Request req, AuthUser u) async {
-    await _requireLicense();
-    final body = await _body(req);
-    final p = db.selectOne('SELECT * FROM products WHERE id = ?', [body['productId']]);
-    if (p == null) throw ApiError(400, 'هذا الصنف غير موجود');
-    if (p['serialized'] != 1) throw ApiError(400, 'هذا الصنف غير مسجل بوصفه جهازاً ذا رقم IMEI');
-    final units = (body['units'] as List? ?? const []).whereType<Map>().toList();
-    if (units.isEmpty) throw ApiError(400, 'سجّل رقم IMEI لجهاز واحد على الأقل');
-    final cost = body['costCents'] == null ? p['cost_cents'] as int : _cents(body['costCents'], 'سعر الشراء');
-    final ids = db.transaction(() {
-      final ids = <String>[];
-      for (final unit in units) {
-        final imei = _validImei(unit['imei']);
-        if (db.selectOne("SELECT id FROM units WHERE (imei = ? OR imei2 = ?) AND status = 'in_stock'", [imei, imei]) != null) {
-          throw ApiError(409, 'الجهاز $imei موجود في المخزون بالفعل');
-        }
-        ids.add(_insertUnit(p, unit, cost: cost, source: 'manual', userId: u.id));
-      }
-      _moveStock(p['id'] as String, units.length, 'initial', userId: u.id, note: 'إضافة أجهزة');
-      return ids;
-    });
-    _audit(u.id, 'unit.add', 'product', p['id'] as String, '${p['name']} × ${ids.length}');
-    _broadcast('units');
-    _broadcast('products');
-    return {'added': ids.length};
-  }
-
-  Future<Object?> _updateUnit(Request req, AuthUser u) async {
-    final id = req.params['id']!;
-    final x = db.selectOne('SELECT * FROM units WHERE id = ?', [id]);
-    if (x == null) throw ApiError(404, 'الجهاز غير موجود.');
-    final body = await _body(req);
-    db.execute(
-      'UPDATE units SET price_cents = ?, color = ?, storage = ?, notes = ?, warranty_months = ?, updated_at = ? WHERE id = ?',
-      [
-        body.containsKey('priceCents') ? (body['priceCents'] == null ? null : _cents(body['priceCents'], 'السعر')) : x['price_cents'],
-        body.containsKey('color') ? _optionalText(body, 'color') : x['color'],
-        body.containsKey('storage') ? _optionalText(body, 'storage') : x['storage'],
-        body.containsKey('notes') ? _optionalText(body, 'notes') : x['notes'],
-        body.containsKey('warrantyMonths') ? body['warrantyMonths'] as int? : x['warranty_months'],
-        nowIso(),
-        id,
-      ],
-    );
-    _broadcast('units');
-    return {'unit': _unitJson(db.selectOne('$_unitSelect WHERE x.id = ?', [id])!, showCost: u.isOwner, showSeller: true)};
-  }
-
-  /// جميع المعلومات المسجلة عن رقم IMEI: ممن تم الشراء، ولمن تم البيع، ومتى دخل الجهاز للصيانة.
-  /// تُعرض هذه المعلومات قبل شراء جهاز مستعمل للمساعدة في تجنب شراء الأجهزة المسروقة.
-  Object? _imeiHistory(Request req, AuthUser u) {
-    final imei = latinDigits(req.params['imei']!.trim());
-    final units = db.select(
-      '$_unitSelect LEFT JOIN sales sl ON sl.id = x.sale_id WHERE x.imei = ? OR x.imei2 = ? ORDER BY x.created_at DESC',
-      [imei, imei],
-    );
-    final tickets = db.select(
-      'SELECT t.id, t.number, t.status, t.brand, t.model, t.created_at, c.name AS customer_name, c.phone AS customer_phone '
-      'FROM tickets t JOIN customers c ON c.id = t.customer_id WHERE t.imei = ? ORDER BY t.created_at DESC',
-      [imei],
-    );
-    final soldTo = <String, String?>{};
-    for (final x in units.where((x) => x['sale_id'] != null)) {
-      soldTo[x['id'] as String] = db.selectOne(
-        'SELECT c.name FROM sales s LEFT JOIN customers c ON c.id = s.customer_id WHERE s.id = ?',
-        [x['sale_id']],
-      )?['name'] as String?;
-    }
-    return {
-      'imei': imei,
-      'validImei': _luhnOk(imei),
-      'units': units
-          .map((x) => {..._unitJson(x, showCost: u.isOwner, showSeller: u.role != 'technician'), 'soldToName': soldTo[x['id']]})
-          .toList(),
-      'tickets': tickets
-          .map((t) => {
-                'id': t['id'],
-                'number': t['number'],
-                'status': t['status'],
-                'device': '${t['brand']} ${t['model']}',
-                'customerName': t['customer_name'],
-                if (u.role != 'technician') 'customerPhone': t['customer_phone'],
-                'createdAt': t['created_at'],
-              })
-          .toList(),
-    };
-  }
-
-  /// شراء جهاز مستعمل من عميل: بيانات البائع وصورة هويته، ويُصرف المبلغ من الصندوق، ثم يُضاف الجهاز إلى المخزون.
-  Future<Object?> _buyUsed(Request req, AuthUser u) async {
-    await _requireLicense();
-    final body = await _body(req);
-    final sellerName = _requiredText(body, 'sellerName', 'اسم البائع');
-    final sellerPhone = _validPhone(body['sellerPhone']);
-    final nationalId = latinDigits((body['sellerNationalId'] as String? ?? '').trim());
-    if (!isValidNationalId(nationalId)) throw ApiError(400, 'رقم الهوية الوطنية أو الإقامة غير صحيح.');
-    final photo = body['idPhotoId'] as String?;
-    if (photo == null || db.selectOne('SELECT id FROM files WHERE id = ?', [photo]) == null) {
-      throw ApiError(400, 'يجب إرفاق صورة هوية البائع.');
-    }
-    final imei = _validImei(body['imei']);
-    if (db.selectOne("SELECT id FROM units WHERE (imei = ? OR imei2 = ?) AND status = 'in_stock'", [imei, imei]) != null) {
-      throw ApiError(409, 'الجهاز موجود في المخزون بالفعل.');
-    }
-    final cost = _cents(body['costCents'], 'سعر الشراء');
-    if (cost <= 0) throw ApiError(400, 'يُرجى إدخال المبلغ المستحق للبائع.');
-    final method = PaymentMethod.parse(body['method'] as String?);
-
-    // الموديل: صنف موجود، أو صنف جديد بيتعمل (مستعمل وله IMEI)
-    Map<String, Object?>? product;
-    if (body['productId'] != null) {
-      product = db.selectOne('SELECT * FROM products WHERE id = ?', [body['productId']]);
-      if (product == null) throw ApiError(400, 'هذا الطراز غير موجود');
-    }
-    final id = db.transaction(() {
-      if (product == null) {
-        final pid = _uuid.v4();
-        final now = nowIso();
-        db.execute(
-          'INSERT INTO products(id, name, category, cost_cents, price_cents, qty, low_stock, track_stock, serialized, created_at, updated_at) '
-          "VALUES(?, ?, ?, ?, ?, 0, 0, 1, 1, ?, ?)",
-          [pid, _requiredText(body, 'model', 'موديل الجهاز'), 'أجهزة مستعملة', cost,
-           body['priceCents'] is int ? body['priceCents'] : cost, now, now],
-        );
-        product = db.selectOne('SELECT * FROM products WHERE id = ?', [pid]);
-      } else if (product!['serialized'] != 1) {
-        db.execute('UPDATE products SET serialized = 1 WHERE id = ?', [product!['id']]);
-      }
-      final unitId = _insertUnit(
-        product!,
-        {...body, 'imei': imei, 'condition': 'used'},
-        cost: cost,
-        source: 'customer',
-        userId: u.id,
-        seller: {'name': sellerName, 'phone': sellerPhone, 'nationalId': nationalId, 'idPhoto': photo},
-      );
-      _moveStock(product!['id'] as String, 1, 'purchase', refType: 'unit', refId: unitId, userId: u.id, note: 'شراء جهاز مستعمل من $sellerName');
-      _cashMove('used_purchase', -cost, method, userId: u.id, refType: 'unit', refId: unitId, note: '${product!['name']} من $sellerName');
-      return unitId;
-    });
-    _audit(u.id, 'unit.buy_used', 'unit', id, '${product!['name']} • $imei • $sellerName • ${_money(cost)}');
-    _broadcast('units');
-    _broadcast('products');
-    _broadcast('cash');
-    return {'unit': _unitJson(db.selectOne('$_unitSelect WHERE x.id = ?', [id])!, showCost: true, showSeller: true), 'validImei': _luhnOk(imei)};
   }
 
   // ================================================================ files

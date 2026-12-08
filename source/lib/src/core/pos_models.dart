@@ -68,14 +68,11 @@ class ProductUnit {
 }
 
 class CartLine {
-  CartLine(this.product, {int qty = 1, int? unitPriceCents, this.unit, this.productUnit})
+  CartLine(this.product, {int qty = 1, int? unitPriceCents, this.productUnit})
       : quantityMilli = qty * 1000,
-        unitPriceCents = unitPriceCents ?? unit?.priceCents ?? productUnit?.priceCents ?? product.priceCents;
+        unitPriceCents = unitPriceCents ?? productUnit?.priceCents ?? product.priceCents;
 
   final Product product;
-
-  /// الجهاز نفسه (لو الصنف هاتف محمول بـ IMEI).
-  final PhoneUnit? unit;
 
   /// مستوى التعبئة الذي اختاره الكاشير (كرتون/عبوة/كيلو...).
   final ProductUnit? productUnit;
@@ -192,15 +189,13 @@ class CashMove {
 const cashMoveLabels = {
   'sale': 'بيع',
   'sale_refund': 'مرتجع بيع',
-  'repair_payment': 'دفعة صيانة',
-  'repair_refund': 'مرتجع صيانة',
   'customer_payment': 'تحصيل من عميل',
   'expense': 'مصروف',
   'deposit': 'إيداع',
   'withdraw': 'سحب',
   'supplier_payment': 'دفعة لمورد',
   'purchase_payment': 'فاتورة شراء',
-  'used_purchase': 'شراء جهاز مستعمل',
+  'legacy_archive': 'حركات تاريخية مؤرشفة',
   'service': 'خدمات ومحافظ',
   'wallet_topup': 'تغذية محفظة',
   'wallet_withdraw': 'سحب من محفظة',

@@ -9,8 +9,6 @@ const _cashMovesShown = 200;
 const cashMoveTypes = {
   'sale': 'بيع',
   'sale_refund': 'مرتجع بيع',
-  'repair_payment': 'دفعة صيانة',
-  'repair_refund': 'مرتجع صيانة',
   'customer_payment': 'تحصيل من عميل',
   'expense': 'مصروف',
   'deposit': 'إيداع في الخزنة',
@@ -22,7 +20,6 @@ const cashMoveTypes = {
   'cash_to_safe': 'تحويل النقدية إلى الخزنة الآمنة',
   'cash_from_safe': 'سحب نقدية من الخزنة الآمنة',
   'purchase_payment': 'فاتورة شراء',
-  'used_purchase': 'شراء جهاز مستعمل',
   'service': 'خدمات ومحافظ',
   'wallet_topup': 'تغذية محفظة',
   'wallet_withdraw': 'سحب من محفظة',
@@ -81,7 +78,7 @@ extension _PosRoutes on AbdulmalikErpServer {
   Object? _listProducts(Request req, AuthUser u) {
     final qp = req.url.queryParameters;
     final q = (qp['q'] ?? '').trim();
-    final where = <String>['active = 1'];
+    final where = <String>['active = 1', 'serialized = 0'];
     final params = <Object?>[];
     if (q.isNotEmpty) {
       where.add('(name LIKE ? OR barcode = ? OR category LIKE ?)');
@@ -108,7 +105,7 @@ extension _PosRoutes on AbdulmalikErpServer {
       'SELECT * FROM products WHERE ${where.join(' AND ')} ORDER BY $orderBy LIMIT ? OFFSET ?',
       [...params, limit, offset],
     );
-    final summaryWhere = <String>['active = 1'];
+    final summaryWhere = <String>['active = 1', 'serialized = 0'];
     if (qp['section'] == 'accessories') {
       summaryWhere.add("category LIKE 'الأكسسوارات::%'");
     } else if (qp['section'] == 'general') {
@@ -131,30 +128,26 @@ extension _PosRoutes on AbdulmalikErpServer {
   Object? _lookupProduct(Request req, AuthUser u) {
     final code = latinDigits((req.url.queryParameters['barcode'] ?? '').trim());
     if (code.isEmpty) return {'product': null};
-    final p = db.selectOne('SELECT * FROM products WHERE barcode = ? AND active = 1', [code]);
+    final p = db.selectOne('SELECT * FROM products WHERE barcode = ? AND active = 1 AND serialized = 0', [code]);
     if (p != null) return {'product': _productJson(p)};
     final productUnit = db.selectOne(
       'SELECT pu.* FROM product_units pu JOIN products p ON p.id = pu.product_id '
-      'WHERE pu.barcode = ? AND pu.active = 1 AND p.active = 1',
+      'WHERE pu.barcode = ? AND pu.active = 1 AND p.active = 1 AND p.serialized = 0',
       [code],
     );
     if (productUnit != null) {
       final product = db.selectOne('SELECT * FROM products WHERE id = ?', [productUnit['product_id']])!;
       return {'product': _productJson(product), 'productUnit': _productUnitJson(productUnit)};
     }
-    final unit = db.selectOne("${_StockRoutes._unitSelect} WHERE (x.imei = ? OR x.imei2 = ?) AND x.status = 'in_stock'", [code, code]);
-    if (unit == null) return {'product': null};
-    return {
-      'product': _productJson(db.selectOne('SELECT * FROM products WHERE id = ?', [unit['product_id']])!),
-      'unit': _unitJson(unit),
-    };
+    // لا يُستخدم IMEI كمعرّف بحث في كتالوج السوبرماركت.
+    return {'product': null};
   }
 
   Object? _productCategories(Request req, AuthUser u) {
     // اعرض التصنيفات المستخدمة حديثاً أولاً، حتى يظهر التصنيف الذي أُضيف للتو في مقدمة الاقتراحات.
     final rows = db.select(
       "SELECT category, MAX(updated_at) AS latest FROM products "
-      "WHERE category IS NOT NULL AND category <> '' AND active = 1 "
+      "WHERE category IS NOT NULL AND category <> '' AND active = 1 AND serialized = 0 "
       "GROUP BY category ORDER BY latest DESC, category COLLATE NOCASE",
     );
     return {'categories': rows.map((r) => r['category']).toList()};
@@ -190,9 +183,8 @@ extension _PosRoutes on AbdulmalikErpServer {
     final body = await _body(req);
     final id = _uuid.v4();
     final now = nowIso();
-    final serialized = body['serialized'] == true;
-    // الأجهزة بالـ IMEI كميتها بتيجي من الأجهزة نفسها، مش رقم بيتكتب
-    final qty = serialized ? 0 : (body['qty'] is int ? body['qty'] as int : 0);
+    if (body['serialized'] == true) throw ApiError(400, 'الأصناف التسلسلية وأرقام IMEI غير مدعومة في كتالوج السوبرماركت');
+    final qty = body['qty'] is int ? body['qty'] as int : 0;
     if (qty < 0) throw ApiError(400, 'رصيد أول المدة لا يمكن أن يكون سالباً');
     db.transaction(() {
       db.execute(
@@ -203,8 +195,8 @@ extension _PosRoutes on AbdulmalikErpServer {
           body['costCents'] == null ? 0 : _cents(body['costCents'], 'سعر الشراء'),
           body['priceCents'] == null ? 0 : _cents(body['priceCents'], 'سعر البيع'),
           body['lowStock'] is int ? (body['lowStock'] as int).clamp(0, 100000) : 0,
-          serialized || body['trackStock'] != false ? 1 : 0,
-          serialized ? 1 : 0,
+          body['trackStock'] != false ? 1 : 0,
+          0,
           body['warrantyMonths'] is int ? (body['warrantyMonths'] as int).clamp(0, 120) : 0,
           _optionalText(body, 'notes'), _optionalText(body, 'imageFileId'), now, now,
         ],
@@ -237,6 +229,8 @@ extension _PosRoutes on AbdulmalikErpServer {
     final p = db.selectOne('SELECT * FROM products WHERE id = ?', [id]);
     if (p == null) throw ApiError(404, 'هذا الصنف غير موجود');
     final body = await _body(req);
+    if (p['serialized'] == 1) throw ApiError(409, 'هذا سجل صنف تسلسلي تاريخي وغير متاح للتعديل في السوبرماركت');
+    if (body['serialized'] == true) throw ApiError(400, 'الأصناف التسلسلية وأرقام IMEI غير مدعومة في السوبرماركت');
     // سعر الشراء بيبان لصاحب المحل بس، فالاستقبال مايقدرش يغيّره
     if (!u.isOwner && body.containsKey('costCents')) throw ApiError(403, 'يقتصر تعديل سعر الشراء على مالك المحل');
     final sets = <String, Object?>{};
@@ -248,11 +242,6 @@ extension _PosRoutes on AbdulmalikErpServer {
     if (body.containsKey('lowStock')) sets['low_stock'] = (body['lowStock'] as int? ?? 0).clamp(0, 100000);
     if (body.containsKey('trackStock') && p['serialized'] != 1) sets['track_stock'] = body['trackStock'] == false ? 0 : 1;
     if (body['warrantyMonths'] is int) sets['warranty_months'] = (body['warrantyMonths'] as int).clamp(0, 120);
-    if (body['serialized'] == true && p['serialized'] != 1) {
-      if ((p['qty'] as int) != 0) throw ApiError(400, 'اجعل كمية الصنف صفراً أولاً، ثم أضف الأجهزة باستخدام أرقام IMEI');
-      sets['serialized'] = 1;
-      sets['track_stock'] = 1;
-    }
     if (body.containsKey('notes')) sets['notes'] = _optionalText(body, 'notes');
     if (body.containsKey('imageFileId')) sets['image_file_id'] = _optionalText(body, 'imageFileId');
     if (body.containsKey('active')) sets['active'] = body['active'] == false ? 0 : 1;
@@ -485,29 +474,12 @@ extension _PosRoutes on AbdulmalikErpServer {
     return {'customer': _customerJson(db.selectOne('SELECT * FROM customers WHERE id = ?', [id])!)};
   }
 
-  /// المبالغ المستحقة على العميل: فواتير البيع الآجل + أجهزة الصيانة المسلّمة ذات المبالغ المتبقية − المبالغ المسددة.
-  int _customerBalance(String customerId) {
-    final sales = db.selectOne(
-      'SELECT COALESCE(SUM(total_cents - returned_cents - paid_cents), 0) AS s FROM sales WHERE customer_id = ?', [customerId])!['s'] as int;
-    final repairs = db.selectOne(
-      "SELECT COALESCE(SUM(COALESCE(t.final_cents, t.estimated_cents) - (SELECT COALESCE(SUM(amount_cents), 0) FROM payments p WHERE p.ticket_id = t.id)), 0) AS s "
-      "FROM tickets t WHERE t.customer_id = ? AND t.status = 'delivered'",
-      [customerId],
-    )!['s'] as int;
-    final paid = db.selectOne('SELECT COALESCE(SUM(amount_cents), 0) AS s FROM customer_payments WHERE customer_id = ?', [customerId])!['s'] as int;
-    return sales + repairs - paid;
-  }
-
   Object? _customerLedger(Request req, AuthUser u) {
     final id = req.params['id']!;
     if (db.selectOne('SELECT id FROM customers WHERE id = ?', [id]) == null) throw ApiError(404, 'العميل غير موجود');
     final entries = <Map<String, Object?>>[
       for (final s in db.select('SELECT id, number, total_cents, paid_cents, returned_cents, created_at FROM sales WHERE customer_id = ? AND total_cents - returned_cents - paid_cents <> 0', [id]))
         {'type': 'sale', 'refId': s['id'], 'label': 'فاتورة بيع #${s['number']}', 'amountCents': (s['total_cents'] as int) - (s['returned_cents'] as int) - (s['paid_cents'] as int), 'createdAt': s['created_at']},
-      for (final t in db.select(
-          "SELECT t.id, t.number, t.delivered_at, COALESCE(t.final_cents, t.estimated_cents) - (SELECT COALESCE(SUM(amount_cents), 0) FROM payments p WHERE p.ticket_id = t.id) AS due "
-          "FROM tickets t WHERE t.customer_id = ? AND t.status = 'delivered'", [id]))
-        if ((t['due'] as int) != 0) {'type': 'repair', 'refId': t['id'], 'label': 'صيانة جهاز #${t['number']}', 'amountCents': t['due'], 'createdAt': t['delivered_at']},
       for (final p in db.select('SELECT * FROM customer_payments WHERE customer_id = ?', [id]))
         {'type': 'payment', 'refId': p['id'], 'label': 'تحصيل (${PaymentMethod.parse(p['method'] as String?).label})', 'amountCents': -(p['amount_cents'] as int), 'createdAt': p['created_at'], 'note': p['note']},
     ]..sort((a, b) => (b['createdAt'] as String? ?? '').compareTo(a['createdAt'] as String? ?? ''));
@@ -593,6 +565,7 @@ extension _PosRoutes on AbdulmalikErpServer {
       if (quantityMilli <= 0 || quantityMilli > 100000000000) throw ApiError(400, 'الكمية غير صحيحة');
       final p = db.selectOne('SELECT * FROM products WHERE id = ? AND active = 1', [it['productId']]);
       if (p == null) throw ApiError(400, 'يوجد صنف في الفاتورة غير موجود');
+      if (p['serialized'] == 1) throw ApiError(409, 'الأصناف التسلسلية التاريخية غير متاحة للبيع في نقطة بيع السوبرماركت');
 
       Map<String, Object?>? serializedUnit;
       Map<String, Object?>? productUnit;
@@ -842,9 +815,6 @@ extension _PosRoutes on AbdulmalikErpServer {
                 'productUnitId': i['product_unit_id'],
                 'unitPriceCents': i['unit_price_cents'],
                 'unitId': i['unit_id'],
-                'imei': i['imei'],
-                'condition': i['condition'],
-                'warrantyMonths': i['warranty_months'],
                 if (showCost) 'costCents': i['cost_cents'],
               })
           .toList(),
@@ -1120,9 +1090,11 @@ extension _PosRoutes on AbdulmalikErpServer {
     )!;
     final byMethod = <String, int>{for (final m in PaymentMethod.values) m.name: 0};
     final byType = <String, int>{};
+    const legacyTypes = {'repair_payment', 'repair_refund', 'used_purchase'};
     for (final r in db.select('SELECT type, method, SUM(amount_cents) AS s FROM cash_moves WHERE session_id = ? GROUP BY type, method', [sessionId])) {
       byMethod[r['method'] as String] = (byMethod[r['method']] ?? 0) + (r['s'] as int);
-      byType[r['type'] as String] = (byType[r['type']] ?? 0) + (r['s'] as int);
+      final type = legacyTypes.contains(r['type']) ? 'legacy_archive' : r['type'] as String;
+      byType[type] = (byType[type] ?? 0) + (r['s'] as int);
     }
     final opening = s['opening_cash_cents'] as int;
     return {
@@ -1140,10 +1112,10 @@ extension _PosRoutes on AbdulmalikErpServer {
       'differenceCents': s['counted_cash_cents'] == null ? null : (s['counted_cash_cents'] as int) - (s['expected_cash_cents'] as int),
       'note': s['note'],
       // آخر الحركات بس: لو اليوم ما اتقفلش أسابيع، الحركات بتبقى بالآلاف وكانت بتتقل السيرفر كله
-      if (withMoves) 'movesCount': db.selectOne('SELECT COUNT(*) AS c FROM cash_moves WHERE session_id = ?', [sessionId])!['c'],
+      if (withMoves) 'movesCount': db.selectOne("SELECT COUNT(*) AS c FROM cash_moves WHERE session_id = ? AND type NOT IN ('repair_payment', 'repair_refund', 'used_purchase')", [sessionId])!['c'],
       if (withMoves)
         'moves': db
-            .select('SELECT m.*, u.name AS user_name FROM cash_moves m LEFT JOIN users u ON u.id = m.user_id WHERE m.session_id = ? '
+            .select("SELECT m.*, u.name AS user_name FROM cash_moves m LEFT JOIN users u ON u.id = m.user_id WHERE m.session_id = ? AND m.type NOT IN ('repair_payment', 'repair_refund', 'used_purchase') "
                 'ORDER BY m.created_at DESC LIMIT $_cashMovesShown', [sessionId])
             .map((m) => {
                   'id': m['id'],

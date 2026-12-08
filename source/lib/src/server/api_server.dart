@@ -40,6 +40,8 @@ part 'routes_services.dart';
 part 'routes_stock.dart';
 part 'routes_shop.dart';
 part 'routes_tickets.dart';
+part 'routes_customers.dart';
+part 'routes_retail.dart';
 
 const serverPort = 8743;
 const roles = {'owner', 'reception', 'technician'};
@@ -138,7 +140,6 @@ class AbdulmalikErpServer {
     // شغل بيتكرر: تذكير العملاء اللي ما استلموش، والنسخ الاحتياطي اليومي
     Future<void> jobs() async {
       db.maintenance();
-      _runReminderJob();
       await _runBackupIfDue();
       await _pushOrgData();
     }
@@ -212,15 +213,14 @@ class AbdulmalikErpServer {
     r.patch('/api/users/<id>', _authed(_updateUser, only: {'owner'}));
 
     r.get('/api/audit', _authed(_listAudit, only: {'owner'}));
-    _registerTicketRoutes(r);
+    _registerRetailRoutes(r);
+    _registerCustomerRoutes(r);
     _registerShopRoutes(r);
-    _registerApprovalRoutes(r);
     _registerPosRoutes(r);
     _registerInventoryRoutes(r);
     _registerAccountingRoutes(r);
     _registerStockRoutes(r);
     _registerServiceRoutes(r);
-    _registerRepairExtraRoutes(r);
     _registerBackupRoutes(r);
     _registerReportRoutes(r);
     _registerOrgRoutes(r);
@@ -522,7 +522,7 @@ class AbdulmalikErpServer {
 
   /// بيبلّغ كل الأجهزة المتصلة إن فيه حاجة اتغيرت لتحديث الشاشة.
   void _broadcast(String topic) {
-    if (topic == 'tickets' || topic == 'shop') _cloud?.kick();
+    if (topic == 'shop') _cloud?.kick();
     final msg = jsonEncode({'type': 'changed', 'topic': topic});
     for (final s in _sockets.toList()) {
       try {

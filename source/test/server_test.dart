@@ -135,6 +135,43 @@ void main() {
     tech.close();
   });
 
+  test('cashiers can read branch-link status; technicians cannot', () async {
+    api.token = await setupShop();
+    await api.post('/api/users', {
+      'name': 'أمين الصندوق',
+      'username': 'cashier',
+      'password': 'cashier123',
+      'role': 'reception',
+    });
+    await api.post('/api/users', {
+      'name': 'موظف المخزن',
+      'username': 'storeclerk',
+      'password': 'store1234',
+      'role': 'technician',
+    });
+
+    final cashier = ApiClient(api.baseUrl);
+    final cashierLogin = await cashier.post('/api/auth/login', {
+      'username': 'cashier',
+      'password': 'cashier123',
+    });
+    cashier.token = cashierLogin['token'] as String;
+    final org = await cashier.get('/api/org');
+    expect(org['linked'], false);
+    await expectApiError(cashier.post('/api/org/create', {}), 403);
+
+    final technician = ApiClient(api.baseUrl);
+    final technicianLogin = await technician.post('/api/auth/login', {
+      'username': 'storeclerk',
+      'password': 'store1234',
+    });
+    technician.token = technicianLogin['token'] as String;
+    await expectApiError(technician.get('/api/org'), 403);
+
+    cashier.close();
+    technician.close();
+  });
+
   test('last owner cannot be demoted or deactivated', () async {
     api.token = await setupShop();
     final me = await api.get('/api/auth/me');

@@ -18,10 +18,6 @@ extension _ShopRoutes on AbdulmalikErpServer {
       await syncNow();
       return _shopJson();
     }, only: {'owner'}));
-    r.get('/api/tickets/<id>/message', _authed(_messagePreview));
-    r.post('/api/tickets/<id>/messages', _authed(_logMessage));
-    r.get('/api/messages/queue', _authed(_claimSmsQueue));
-    r.post('/api/messages/<id>/result', _authed(_smsResult));
   }
 
   // ---------------------------------------------------------------- shop profile
@@ -47,6 +43,7 @@ extension _ShopRoutes on AbdulmalikErpServer {
       'branchName': branch?['name'],
       'logoBase64': logo.existsSync() ? base64.encode(logo.readAsBytesSync()) : null,
       'receiptTerms': db.setting('receipt_terms') ?? _defaultTerms,
+      'branding': _jsonSetting('customer_branding_v1', const {'schemaVersion': 1, 'displayName': '', 'tagline': '', 'receiptFooter': '', 'primaryColor': '#1B4FD8', 'accentColor': '#FF7A1A'}),
       'receiptPaper': db.setting('receipt_paper') ?? '80mm',
       'trackingBaseUrl': _trackingBase,
       'pickupHours': _jsonSetting('pickup_hours', defaultPickupHours),
@@ -86,6 +83,25 @@ extension _ShopRoutes on AbdulmalikErpServer {
         db.execute('UPDATE branches SET name = ? WHERE is_local = 1', [_requiredText(body, 'branchName', 'اسم الفرع')]);
       }
       if (body.containsKey('receiptTerms')) db.setSetting('receipt_terms', (body['receiptTerms'] as String? ?? '').trim());
+      if (body.containsKey('branding')) {
+        final value = body['branding'];
+        if (value is! Map) throw ApiError(400, 'إعدادات العلامة التجارية غير صحيحة');
+        final name = value['displayName'];
+        final tagline = value['tagline'];
+        final footer = value['receiptFooter'];
+        final primary = value['primaryColor'];
+        final accent = value['accentColor'];
+        bool colorOk(Object? v) => v is String && RegExp(r'^#[0-9A-Fa-f]{6}$').hasMatch(v);
+        if (name is! String || name.length > 120 || tagline is! String || tagline.length > 180 ||
+            footer is! String || footer.length > 300 || !colorOk(primary) || !colorOk(accent)) {
+          throw ApiError(400, 'حقول العلامة التجارية تتجاوز الحدود أو تحتوي قيماً غير صحيحة');
+        }
+        db.setSetting('customer_branding_v1', jsonEncode({
+          'schemaVersion': 1, 'displayName': name.trim(), 'tagline': tagline.trim(),
+          'receiptFooter': footer.trim(), 'primaryColor': primary, 'accentColor': accent,
+        }));
+      }
+
       if (body.containsKey('receiptPaper')) {
         final paper = body['receiptPaper'];
         if (!receiptPapers.contains(paper)) throw ApiError(400, 'مقاس الورق غير صحيح');

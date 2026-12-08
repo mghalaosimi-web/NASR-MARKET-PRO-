@@ -8,19 +8,17 @@ import 'package:abdulmalik_erp/src/core/app_config.dart';
 import 'package:abdulmalik_erp/src/core/models.dart';
 import 'package:abdulmalik_erp/src/core/session.dart';
 import 'package:abdulmalik_erp/src/core/shop.dart';
-import 'package:abdulmalik_erp/src/core/theme.dart';
 import 'package:abdulmalik_erp/src/core/ticket_models.dart';
+import 'package:abdulmalik_erp/src/core/theme.dart';
 import 'package:abdulmalik_erp/src/features/home/home_shell.dart';
-import 'package:abdulmalik_erp/src/features/tickets/intake_screen.dart';
-import 'package:abdulmalik_erp/src/features/tickets/providers.dart';
-import 'package:abdulmalik_erp/src/features/tickets/ticket_detail_screen.dart';
+import 'package:abdulmalik_erp/src/features/home/providers.dart';
 import 'package:abdulmalik_erp/src/core/pos_models.dart';
 import 'package:abdulmalik_erp/src/features/inventory/products_screen.dart';
 import 'package:abdulmalik_erp/src/features/pos/cart.dart';
 import 'package:abdulmalik_erp/src/features/pos/cash_screen.dart';
 import 'package:abdulmalik_erp/src/features/pos/pos_screen.dart';
 import 'package:abdulmalik_erp/src/features/pos/providers.dart';
-import 'package:abdulmalik_erp/src/features/phones/phones_screen.dart';
+import 'package:abdulmalik_erp/src/features/tickets/providers.dart';
 import 'package:abdulmalik_erp/src/features/services/services_screen.dart';
 import 'package:abdulmalik_erp/src/features/reports/reports_screen.dart';
 import 'package:flutter/material.dart';
@@ -40,8 +38,8 @@ class _FakeSession extends SessionController {
       setupDone: true,
       version: '0.1.0',
       api: 1,
-      shopName: 'محل النور للصيانة',
-      branchName: 'فرع المعادي',
+      shopName: 'أسواق نصر',
+      branchName: 'الفرع الرئيسي',
     ),
     user: AppUser(
       id: 'u1',
@@ -54,151 +52,6 @@ class _FakeSession extends SessionController {
 }
 
 final _testNow = DateTime.utc(2026, 10, 15, 12);
-
-String _iso(Duration d) => _testNow.add(d).toIso8601String();
-
-Map<String, dynamic> _ticket(
-  int n,
-  String status,
-  String brand,
-  String model,
-  String customer, {
-  Duration? due,
-  int paid = 50000,
-  String? tech,
-  List<String> problems = const ['الشاشة'],
-}) => {
-  'id': 't$n',
-  'number': n,
-  'status': status,
-  'deviceType': 'phone',
-  'brand': brand,
-  'model': model,
-  'color': 'أسود',
-  'problems': problems,
-  'customerId': 'c$n',
-  'customerName': customer,
-  'customerPhone': '0100 123 45$n',
-  'technicianId': tech == null ? null : 'u2',
-  'technicianName': tech,
-  'estimatedCents': 250000,
-  'finalCents': null,
-  'paidCents': paid,
-  'dueAt': due == null ? null : _iso(due),
-  'overdue':
-      due != null && due.isNegative && !['ready', 'delivered'].contains(status),
-  'createdAt': _iso(const Duration(hours: -26)),
-};
-
-final _tickets = [
-  _ticket(
-    1004,
-    'repairing',
-    'Samsung',
-    'Galaxy A55',
-    'أحمد علي',
-    due: const Duration(hours: -3),
-    tech: 'محمد',
-  ),
-  _ticket(
-    1003,
-    'ready',
-    'iPhone',
-    'iPhone 13',
-    'سارة محمود',
-    paid: 0,
-    problems: ['البطارية'],
-  ),
-  _ticket(
-    1002,
-    'waitingParts',
-    'Xiaomi',
-    'Redmi Note 13',
-    'كريم سامي',
-    due: const Duration(days: 2),
-    tech: 'محمد',
-    problems: ['الشحن', 'سوفتوير'],
-  ),
-  _ticket(
-    1001,
-    'diagnosing',
-    'Oppo',
-    'Reno 11',
-    'منى إبراهيم',
-    due: const Duration(hours: 5),
-  ),
-].map(Ticket.new).toList();
-
-final _detail = TicketDetail({
-  'ticket': {
-    ..._tickets.first.json,
-    'imei': '356789104561234',
-    'problemDesc': 'الشاشة بتنور بس مفيش صورة، وقع من إيده امبارح',
-    'powersOn': true,
-    'conditionFlags': ['خدوش', 'شاشة مكسورة'],
-    'accessories': ['جراب', 'شريحة'],
-    'lockType': 'pattern',
-    'hasLockSecret': true,
-    'canRevealLock': true,
-    'pickupPin': '4821',
-    'createdByName': 'سارة',
-    'approvalState': 'pending',
-    'approvalCents': 320000,
-    'approvalNote': 'الفلاتة كمان محتاجة تتغير',
-    'publicToken': 'AbCdEfGhIjKlMnOpQrStUvWxYz0123456789',
-  },
-  'events': [
-    {
-      'type': 'created',
-      'to': 'received',
-      'internal': false,
-      'userName': 'سارة',
-      'createdAt': _iso(const Duration(hours: -26)),
-    },
-    {
-      'type': 'payment',
-      'to': '50000',
-      'note': 'عربون • كاش',
-      'userName': 'سارة',
-      'createdAt': _iso(const Duration(hours: -26)),
-    },
-    {
-      'type': 'assign',
-      'to': 'u2',
-      'userName': 'سارة',
-      'createdAt': _iso(const Duration(hours: -25)),
-    },
-    {
-      'type': 'status',
-      'from': 'received',
-      'to': 'diagnosing',
-      'userName': 'محمد',
-      'createdAt': _iso(const Duration(hours: -20)),
-    },
-    {
-      'type': 'note',
-      'note': 'الفلاتة سليمة، المشكلة في الشاشة نفسها',
-      'userName': 'محمد',
-      'createdAt': _iso(const Duration(hours: -19)),
-    },
-    {
-      'type': 'status',
-      'from': 'diagnosing',
-      'to': 'repairing',
-      'userName': 'محمد',
-      'createdAt': _iso(const Duration(hours: -2)),
-    },
-  ],
-  'payments': [
-    {
-      'amountCents': 50000,
-      'method': 'cash',
-      'kind': 'deposit',
-      'userName': 'سارة',
-      'createdAt': _iso(const Duration(hours: -26)),
-    },
-  ],
-});
 
 Future<void> _loadFonts() async {
   Future<void> load(String family, String path) async {
@@ -239,37 +92,26 @@ Future<void> _shot(
       overrides: [
         appConfigProvider.overrideWithValue(config),
         sessionProvider.overrideWith(_FakeSession.new),
-        ticketsProvider.overrideWith(
-          (ref, q) async => switch (q.scope) {
-            'overdue' => [_tickets[0]],
-            'pickup' => [_tickets[1]],
-            _ => _tickets,
-          },
-        ),
-        ticketDetailProvider.overrideWith((ref, id) async => _detail),
         shopProvider.overrideWith(
           (ref) async => ShopProfile({
-            'name': 'محل النور للصيانة',
+            'name': 'أسواق نصر',
             'phone': '0100 555 6677',
             'receiptPaper': '80mm',
-            'trackingBaseUrl': 'https://fixtrack-7fcf9.web.app',
+            'trackingBaseUrl': 'https://nasr-market.example.invalid',
           }),
         ),
         dashboardProvider.overrideWith(
           (ref) async => DashboardStats({
-            'receivedToday': 3,
-            'inProgress': 3,
-            'ready': 1,
-            'awaitingPickup': 1,
-            'overdue': 1,
-            'deliveredToday': 2,
-            'collectedTodayCents': 420000,
+            'salesTodayCount': 3,
+            'salesTodayCents': 420000,
+            'salesCollectedTodayCents': 420000,
+            'lowStockCount': 1,
           }),
         ),
         staffProvider.overrideWith(
           (ref) async => [
             StaffMember({'id': 'u1', 'name': 'أحمد حسن', 'role': 'owner'}),
-            StaffMember({'id': 'u2', 'name': 'محمد', 'role': 'technician'}),
+            StaffMember({'id': 'u2', 'name': 'محمد', 'role': 'reception'}),
           ],
         ),
         productsProvider.overrideWith(
@@ -281,7 +123,7 @@ Future<void> _shot(
           ),
         ),
         categoriesProvider.overrideWith(
-          (ref) async => ['جرابات', 'شواحن', 'سماعات', 'اسكرينات'],
+          (ref) async => ['مواد غذائية', 'مشروبات', 'ألبان وأجبان', 'منظفات', 'مستلزمات منزلية'],
         ),
         cartProvider.overrideWith(_FakeCart.new),
         cashCurrentProvider.overrideWith(
@@ -290,7 +132,7 @@ Future<void> _shot(
             categories: ['إيجار', 'كهرباء', 'أكل وشرب', 'أخرى'],
           ),
         ),
-        unitsProvider.overrideWith((ref, q) async => _units),
+        unitsProvider.overrideWith((ref, q) async => <PhoneUnit>[]),
         walletsProvider.overrideWith(
           (ref) async => (wallets: _wallets, todayCommissionCents: 11200),
         ),
@@ -303,11 +145,6 @@ Future<void> _shot(
             'deviceCode': 'ABCDE-FGH23',
             'devices': 3,
           },
-        ),
-        remindersProvider.overrideWith(
-          (ref) async => [
-            Ticket({..._tickets[1].json, 'daysWaiting': 5}),
-          ],
         ),
       ],
       child: MaterialApp(
@@ -344,39 +181,6 @@ void main() {
     (t) => _shot(t, 'dashboard_phone', const HomeShell(), phone),
   );
   testWidgets(
-    'detail desktop',
-    (t) => _shot(
-      t,
-      'detail_desktop',
-      const TicketDetailScreen(ticketId: 't1004'),
-      desktop,
-    ),
-  );
-  testWidgets(
-    'detail phone dark',
-    (t) => _shot(
-      t,
-      'detail_phone_dark',
-      const TicketDetailScreen(ticketId: 't1004'),
-      const Size(400, 1800),
-      brightness: Brightness.dark,
-    ),
-  );
-  testWidgets(
-    'intake desktop',
-    (t) => _shot(
-      t,
-      'intake_desktop',
-      const IntakeScreen(),
-      const Size(1280, 1400),
-    ),
-  );
-  testWidgets(
-    'intake phone',
-    (t) =>
-        _shot(t, 'intake_phone', const IntakeScreen(), const Size(400, 2600)),
-  );
-  testWidgets(
     'pos desktop',
     (t) => _shot(t, 'pos_desktop', const PosScreen(), desktop),
   );
@@ -393,21 +197,8 @@ void main() {
     (t) => _shot(t, 'cash_desktop', const CashScreen(), const Size(1280, 1000)),
   );
   testWidgets(
-    'phones desktop',
-    (t) => _shot(t, 'phones_desktop', const PhonesScreen(), desktop),
-  );
-  testWidgets(
     'wallets desktop',
     (t) => _shot(t, 'wallets_desktop', const ServicesScreen(), desktop),
-  );
-  testWidgets(
-    'buy used desktop',
-    (t) => _shot(
-      t,
-      'buy_used_desktop',
-      const BuyUsedScreen(),
-      const Size(1280, 1000),
-    ),
   );
   testWidgets(
     'reports desktop',
@@ -437,9 +228,9 @@ void main() {
 final _products = [
   Product({
     'id': 'p1',
-    'name': 'جراب سيليكون A55 شفاف',
-    'barcode': '6221234567890',
-    'category': 'جرابات',
+    'name': 'أرز بسمتي 5 كجم',
+    'barcode': 'DEMO-GROCERY-001',
+    'category': 'مواد غذائية',
     'costCents': 3000,
     'priceCents': 7500,
     'qty': 24,
@@ -448,9 +239,9 @@ final _products = [
   }),
   Product({
     'id': 'p2',
-    'name': 'شاحن سامسونج 25 وات أصلي',
-    'barcode': '8806090123456',
-    'category': 'شواحن',
+    'name': 'زيت دوار الشمس 1.5 لتر',
+    'barcode': 'DEMO-GROCERY-002',
+    'category': 'مواد غذائية',
     'costCents': 28000,
     'priceCents': 45000,
     'qty': 2,
@@ -459,9 +250,9 @@ final _products = [
   }),
   Product({
     'id': 'p3',
-    'name': 'سماعة بلوتوث Lenovo LP40',
-    'barcode': '6970000000011',
-    'category': 'سماعات',
+    'name': 'حليب كامل الدسم 1 لتر',
+    'barcode': 'DEMO-DAIRY-001',
+    'category': 'ألبان وأجبان',
     'costCents': 22000,
     'priceCents': 35000,
     'qty': 9,
@@ -470,9 +261,9 @@ final _products = [
   }),
   Product({
     'id': 'p4',
-    'name': 'اسكرينة 9D iPhone 13',
-    'barcode': '2012345678906',
-    'category': 'اسكرينات',
+    'name': 'مياه شرب 600 مل',
+    'barcode': 'DEMO-DRINK-001',
+    'category': 'مشروبات',
     'costCents': 1500,
     'priceCents': 5000,
     'qty': 60,
@@ -481,9 +272,9 @@ final _products = [
   }),
   Product({
     'id': 'p5',
-    'name': 'كابل Type-C سريع 1 متر',
+    'name': 'منظف أرضيات 1 لتر',
     'barcode': null,
-    'category': 'شواحن',
+    'category': 'مواد غذائية',
     'costCents': 2500,
     'priceCents': 6000,
     'qty': 0,
@@ -492,7 +283,7 @@ final _products = [
   }),
   Product({
     'id': 'p6',
-    'name': 'تركيب اسكرينة',
+    'name': 'خدمة توصيل الطلبات',
     'barcode': null,
     'category': null,
     'costCents': 0,
@@ -530,7 +321,7 @@ final _session = CashSession({
     'card': 0,
     'other': 0,
   },
-  'byType': {'sale': 312000, 'repair_payment': 200000, 'expense': -30000},
+  'byType': {'sale': 512000, 'expense': -30000},
   'expectedCashCents': 487000,
   'moves': [
     {
@@ -559,10 +350,10 @@ final _session = CashSession({
     },
     {
       'id': 'm3',
-      'type': 'repair_payment',
+      'type': 'sale',
       'amountCents': 200000,
       'method': 'cash',
-      'note': 'جهاز #1004',
+      'note': 'فاتورة مبيعات #1004',
       'userName': 'أحمد حسن',
       'createdAt': _testNow
           .subtract(const Duration(hours: 2))
@@ -583,35 +374,6 @@ final _session = CashSession({
     },
   ],
 });
-
-final _units = [
-  PhoneUnit({
-    'id': 'u1',
-    'productId': 'p9',
-    'productName': 'Samsung Galaxy A55 256GB',
-    'imei': '490154203237518',
-    'condition': 'new',
-    'color': 'أسود',
-    'priceCents': 1800000,
-    'costCents': 1450000,
-    'status': 'in_stock',
-    'source': 'supplier',
-  }),
-  PhoneUnit({
-    'id': 'u2',
-    'productId': 'p10',
-    'productName': 'iPhone 12 128GB',
-    'imei': '353918105555550',
-    'condition': 'used',
-    'color': 'أزرق',
-    'storage': '128GB',
-    'priceCents': 1100000,
-    'costCents': 900000,
-    'status': 'in_stock',
-    'source': 'customer',
-    'sellerName': 'محمد علي',
-  }),
-];
 
 final _wallets = [
   Wallet({
@@ -650,8 +412,7 @@ Map<String, dynamic> _report() {
             .toIso8601String()
             .substring(0, 10),
         'sales': 80000 + (i * 37 % 11) * 30000,
-        'repairs': 50000 + (i * 53 % 7) * 40000,
-        'expenses': 10000,
+                'expenses': 10000,
       },
   ];
   return {
@@ -665,13 +426,13 @@ Map<String, dynamic> _report() {
       'returnsCents': 18000,
       'topProducts': [
         {
-          'name': 'جراب سيليكون A55',
+          'name': 'أرز بسمتي 5 كجم',
           'qty': 64,
           'revenue': 480000,
           'profit': 288000,
         },
         {
-          'name': 'شاحن سامسونج 25 وات',
+          'name': 'زيت دوار الشمس 1.5 لتر',
           'qty': 21,
           'revenue': 945000,
           'profit': 357000,
@@ -679,53 +440,12 @@ Map<String, dynamic> _report() {
       ],
       'byCashier': [],
     },
-    'repairs': {
-      'received': 97,
-      'delivered': 88,
-      'revenueCents': 2960000,
-      'partsCostCents': 1150000,
-      'profitCents': 1810000,
-      'avgHours': 31,
-      'warrantyReturns': 3,
-      'topProblems': [
-        {'name': 'الشاشة', 'count': 41},
-        {'name': 'البطارية', 'count': 22},
-      ],
-      'topModels': [
-        {'name': 'Samsung A55', 'count': 12},
-      ],
-    },
-    'technicians': [
-      {
-        'name': 'محمد',
-        'delivered': 52,
-        'revenueCents': 1800000,
-        'partsCostCents': 700000,
-        'laborCents': 1100000,
-        'commissionCents': 220000,
-        'commissionType': 'percent',
-        'warrantyReturns': 2,
-        'avgHours': 28,
-      },
-      {
-        'name': 'كريم',
-        'delivered': 36,
-        'revenueCents': 1160000,
-        'partsCostCents': 450000,
-        'laborCents': 710000,
-        'commissionCents': 0,
-        'commissionType': 'none',
-        'warrantyReturns': 1,
-        'avgHours': 35,
-      },
-    ],
     'services': {
       'commissionCents': 145000,
       'byWallet': [
         {'name': 'فودافون كاش', 'count': 310, 'commission': 120000},
       ],
     },
-    'used': {'bought': 4, 'boughtCents': 3200000},
     'expenses': {
       'totalCents': 260000,
       'byCategory': [
@@ -738,7 +458,7 @@ Map<String, dynamic> _report() {
     'stock': {
       'valueCents': 18450000,
       'deadStock': [
-        {'name': 'جراب iPhone 8', 'qty': 14, 'value': 42000},
+        {'name': 'بسكويت ويفر', 'qty': 14, 'value': 42000},
       ],
       'lowStock': [],
     },
@@ -751,7 +471,7 @@ Map<String, dynamic> _report() {
     'payables': {
       'totalCents': 1200000,
       'suppliers': [
-        {'name': 'موبي تريد', 'balanceCents': 1200000},
+        {'name': 'مؤسسة توريد المواد الغذائية', 'balanceCents': 1200000},
       ],
     },
   };

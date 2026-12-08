@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'branding.dart';
 import 'session.dart';
 
 const brandBlue = Color(0xFF1B4FD8);
@@ -37,11 +38,18 @@ TextTheme _cairo(TextTheme t) {
   );
 }
 
-ThemeData buildTheme(Brightness brightness) {
+Color _tokenColor(String hex, Color fallback) {
+  if (!RegExp(r'^#[0-9A-Fa-f]{6}$').hasMatch(hex)) return fallback;
+  return Color(0xFF000000 | int.parse(hex.substring(1), radix: 16));
+}
+
+ThemeData buildTheme(Brightness brightness, {CustomerBrand? branding}) {
+  final primary = _tokenColor(branding?.primaryColor ?? '#1B4FD8', brandBlue);
+  final accent = _tokenColor(branding?.accentColor ?? '#FF7A1A', brandOrange);
   final scheme = ColorScheme.fromSeed(
-    seedColor: brandBlue,
+    seedColor: primary,
     brightness: brightness,
-    secondary: brandOrange,
+    secondary: accent,
   );
   final base = ThemeData(colorScheme: scheme, useMaterial3: true, fontFamily: 'Cairo');
   final text = _cairo(base.textTheme);

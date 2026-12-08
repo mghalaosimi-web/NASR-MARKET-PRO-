@@ -16,7 +16,6 @@ import '../../widgets/barcode_scan.dart';
 import '../../widgets/common.dart';
 import '../../widgets/form_fields.dart';
 import '../inventory/products_screen.dart';
-import '../phones/phones_screen.dart';
 import '../receipts/print_service.dart';
 import 'cart.dart';
 import 'providers.dart';
@@ -54,10 +53,8 @@ class _PosScreenState extends ConsumerState<PosScreen> {
     try {
       final res = await api.get('/api/products/lookup', query: {'barcode': v});
       if (res['product'] != null) {
-        final unit = res['unit'] == null ? null : PhoneUnit(res['unit'] as Map<String, dynamic>);
         await _addProduct(
           Product(res['product'] as Map<String, dynamic>),
-          unit: unit,
           productUnit: res['productUnit'] == null ? null : ProductUnit(res['productUnit'] as Map<String, dynamic>),
         );
         _search.clear();
@@ -82,12 +79,9 @@ class _PosScreenState extends ConsumerState<PosScreen> {
     _searchFocus.requestFocus();
   }
 
-  Future<void> _addProduct(Product p, {PhoneUnit? unit, ProductUnit? productUnit}) async {
-    if (p.serialized && unit == null) {
-      unit = await showDialog<PhoneUnit>(context: context, builder: (_) => UnitPickerDialog(product: p));
-      if (unit == null) return;
-    }
-    if (!p.serialized && productUnit == null) {
+  Future<void> _addProduct(Product p, {ProductUnit? productUnit}) async {
+    if (p.serialized) return;
+    if (productUnit == null) {
       try {
         final api = ref.read(sessionProvider).value!.api!;
         final response = await api.get('/api/products/${p.id}/units');
@@ -106,7 +100,7 @@ class _PosScreenState extends ConsumerState<PosScreen> {
         return;
       }
     }
-    _cart.add(p, unit: unit, productUnit: productUnit);
+    _cart.add(p, productUnit: productUnit);
     if (p.outOfStock && mounted) showMessage(context, 'تنبيه: "${p.name}" لا تتوفر منه كمية في المخزون');
   }
 
@@ -379,8 +373,6 @@ class _CartPanel extends ConsumerWidget {
                                   Text(l.product.name, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle().semiBold),
                                   if (l.productUnit != null)
                                     Text('الوحدة: ${l.productUnit!.name}', style: TextStyle(fontSize: 11, color: scheme.onSurfaceVariant)),
-                                  if (l.unit != null)
-                                    Text('IMEI ${l.unit!.imei}${l.unit!.details.isNotEmpty ? ' • ${l.unit!.details}' : ''}', style: TextStyle(fontSize: 11, color: scheme.onSurfaceVariant)),
                                   InkWell(
                                     onTap: canDiscount
                                         ? () async {
@@ -575,7 +567,6 @@ class _PaymentDialogState extends ConsumerState<_PaymentDialog> {
             'quantityMilli': l.quantityMilli,
             'productUnitId': l.productUnit?.id,
             'unitPriceCents': l.unitPriceCents,
-            'unitId': l.unit?.id,
           },
         ],
         'discountCents': cart.discountCents,

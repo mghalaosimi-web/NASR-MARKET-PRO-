@@ -62,16 +62,16 @@ void main() {
     expect(d['ticket']['approvalState'], 'rejected');
   });
 
-  test('pickup time shows up in today list and dashboard', () async {
+  test('pickup time remains in the legacy ticket list, outside supermarket dashboard', () async {
     final t = await intake();
     final now = DateTime.now();
     final later = DateTime(now.year, now.month, now.day, 23, 30);
     await api.post('/api/tickets/${t['id']}/pickup', {'at': later.toIso8601String()});
     final today = await api.get('/api/tickets', query: {'scope': 'pickupToday'});
     expect((today['tickets'] as List).single['id'], t['id']);
-    expect((await api.get('/api/dashboard'))['pickupsToday'], 1);
+    final dashboard = await api.get('/api/dashboard');
+    expect(dashboard.containsKey('pickupsToday'), false);
     await api.post('/api/tickets/${t['id']}/pickup', {'at': null});
-    expect((await api.get('/api/dashboard'))['pickupsToday'], 0);
   });
 
   test('pickup hours validation', () async {

@@ -4,9 +4,6 @@ const _ticketStaff = {'owner', 'reception'};
 
 extension _TicketRoutes on AbdulmalikErpServer {
   void _registerTicketRoutes(Router r) {
-    r.get('/api/staff', _authed(_listStaff));
-    r.get('/api/dashboard', _authed(_dashboard));
-
     r.get('/api/customers', _authed(_listCustomers, only: _ticketStaff));
     r.get('/api/customers/lookup', _authed(_lookupCustomer, only: _ticketStaff));
     r.get('/api/customers/<id>', _authed(_getCustomer, only: _ticketStaff));
@@ -33,49 +30,6 @@ extension _TicketRoutes on AbdulmalikErpServer {
   }
 
   // ---------------------------------------------------------------- staff & dashboard
-
-  Object? _listStaff(Request req, AuthUser u) {
-    final rows = db.select("SELECT id, name, role FROM users WHERE active = 1 ORDER BY role = 'technician' DESC, name");
-    return {'staff': rows};
-  }
-
-  Object? _dashboard(Request req, AuthUser u) {
-    final todayStart = _localDayStartUtc();
-    final now = nowIso();
-    final mine = u.role == 'technician' ? ' AND technician_id = ?' : '';
-    final p = [if (u.role == 'technician') u.id];
-    int count(String where, [List<Object?> extra = const []]) =>
-        db.selectOne('SELECT COUNT(*) AS c FROM tickets WHERE $where$mine', [...extra, ...p])!['c'] as int;
-
-    final open = _openStatuses.map((s) => "'$s'").join(',');
-    final result = <String, Object?>{
-      'receivedToday': count('created_at >= ?', [todayStart]),
-      'inProgress': count('status IN ($open)'),
-      'ready': count("status = 'ready'"),
-      'awaitingPickup': count("status IN ('ready', 'cancelled', 'unrepairable')"),
-      'overdue': count('status IN ($open) AND due_at IS NOT NULL AND due_at < ?', [now]),
-      'deliveredToday': count("status = 'delivered' AND delivered_at >= ?", [todayStart]),
-      'pickupsToday': count("status <> 'delivered' AND pickup_at >= ? AND pickup_at < ?", [todayStart, _localDayStartUtc(1)]),
-    };
-    {
-      final sales = db.selectOne(
-        'SELECT COUNT(*) AS c, COALESCE(SUM(total_cents - returned_cents), 0) AS s FROM sales WHERE created_at >= ?',
-        [todayStart],
-      )!;
-      result['salesTodayCount'] = sales['c'];
-      result['salesTodayCents'] = sales['s'];
-      result['salesCollectedTodayCents'] = db.selectOne(
-        'SELECT COALESCE(SUM(paid_cents - returned_cents), 0) AS s FROM sales WHERE created_at >= ?',
-        [todayStart],
-      )!['s'];
-      result['lowStockCount'] = db.selectOne('SELECT COUNT(*) AS c FROM products WHERE active = 1 AND track_stock = 1 AND qty <= low_stock')!['c'];
-    }
-    if (u.isOwner) {
-      result['collectedTodayCents'] =
-          db.selectOne('SELECT COALESCE(SUM(amount_cents), 0) AS s FROM payments WHERE created_at >= ?', [todayStart])!['s'];
-    }
-    return result;
-  }
 
   String _localDayStartUtc([int addDays = 0]) {
     final n = DateTime.now();

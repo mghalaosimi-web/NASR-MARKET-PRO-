@@ -12,7 +12,7 @@ import '../pos/cash_screen.dart';
 import '../pos/pos_screen.dart';
 import '../purchases/purchases_screen.dart';
 import '../reports/reports_screen.dart';
-import '../tickets/providers.dart';
+import 'providers.dart';
 
 class DashboardScreen extends ConsumerWidget {
   const DashboardScreen({super.key});
@@ -65,7 +65,7 @@ class DashboardScreen extends ConsumerWidget {
             LayoutBuilder(builder: (context, c) {
               final columns = c.maxWidth >= 900 ? 4 : 2;
               final cards = [
-                _MetricCard(icon: Icons.payments_rounded, label: ar ? 'إجمالي المبيعات' : 'Sales total', value: s?.salesTodayCents == null ? '—' : money(s!.salesTodayCents!), color: brandBlue),
+                _MetricCard(icon: Icons.payments_rounded, label: ar ? 'إجمالي المبيعات' : 'Sales total', value: s == null ? '—' : money(s.salesTodayCents), color: brandBlue),
                 _MetricCard(icon: Icons.receipt_long_rounded, label: ar ? 'عدد الفواتير' : 'Invoices', value: '${s?.salesTodayCount ?? 0}', color: const Color(0xFF0D9488)),
                 _MetricCard(icon: Icons.inventory_2_rounded, label: ar ? 'أصناف منخفضة المخزون' : 'Low-stock items', value: '${s?.lowStockCount ?? 0}', color: brandOrange),
                 _MetricCard(icon: Icons.account_balance_wallet_rounded, label: ar ? 'المحصّل من المبيعات' : 'Collected from sales', value: money(s?.salesCollectedTodayCents ?? 0), color: const Color(0xFF16A34A)),
