@@ -43,3 +43,10 @@ This is a source/documentation status inventory, not a claim that a module is co
 - End-to-end restore rehearsal on clean and upgraded disposable databases.
 - Supermarket-only route/UI/report cleanup without loss of shared customer/product functions.
 - Current-main CI/analyzer failure and clean Windows installer evidence on the current accepted source.
+
+## Inventory coverage details
+
+- Recursive source tree: 110 Dart files total; 26 Dart files under test roots.
+- Server composition and the inspected route files: 98 literal route declarations across the 12 inspected files, including WebSocket and catch-all; backup route definitions are separate.
+- Database migration source: 45 distinct table declarations; migration list through v26.
+- These are static source counts only. They do not represent test case counts, live database contents, or authorization coverage.
