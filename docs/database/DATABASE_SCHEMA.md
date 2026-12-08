@@ -69,3 +69,7 @@ These are required Phase 1 follow-up items. No assumptions should be treated as 
 - Validate migrations on disposable copies of representative legacy databases.
 - Never run migration or repair scripts against production without explicit owner approval.
 - Backup restoration must be verified by data and financial reconciliation, not merely by successful archive extraction.
+
+## Table inventory count
+
+A source scan of the migration SQL found 45 distinct table declarations across the migration sequence. This includes legacy service/repair tables as well as current retail, inventory, procurement, cash, wallet, accounting, branch, and integration tables. The count is not evidence that a deployed database contains all 45 tables or that every foreign key/index is valid.
