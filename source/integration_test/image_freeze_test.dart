@@ -12,7 +12,7 @@ import 'package:abdulmalik_erp/src/core/app_config.dart';
 import 'package:abdulmalik_erp/src/core/models.dart';
 import 'package:abdulmalik_erp/src/core/session.dart';
 import 'package:abdulmalik_erp/src/core/theme.dart';
-import 'package:abdulmalik_erp/src/features/phones/phones_screen.dart';
+import 'package:abdulmalik_erp/src/features/inventory/product_photo.dart';
 import 'package:abdulmalik_erp/src/server/server_host.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
