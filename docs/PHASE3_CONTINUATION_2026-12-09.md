@@ -43,12 +43,12 @@ Executed using Flutter 3.50.2 / Dart 3.14.2 in a disposable isolated environment
 
 | Suite | Result |
 |---|---:|
-| test/inventory_api_test.dart | 28 passed |
+| test/inventory_api_test.dart | 29 passed |
 | test/stock_test.dart | 4 passed |
 | test/inventory_schema_test.dart | 3 passed |
 | test/db_migration_test.dart | 3 passed |
 | test/pos_test.dart | 16 passed |
-| **Total** | **54 passed** |
+| **Total** | **55 passed** |
 
 Fresh SQLite smoke:
 - user_version=27
@@ -70,4 +70,11 @@ Repository-wide flutter analyze --no-pub still exits non-zero with 37 errors and
 
 ## Acceptance status
 
-The batch-aware count API, detail read model, client workflow, FEFO expiry exclusion, and transactional concurrency regressions now have focused runtime evidence. Phase 3 is not yet accepted as a whole: repository-wide analyzer errors remain, and a final end-to-end review of the inventory UI, transfer semantics, reconciliation edge cases, and FEFO across warehouse selection is still required. Phase 4 remains blocked.
+The batch-aware count API, detail read model, client workflow, FEFO expiry exclusion, main-warehouse-only POS allocation, and transactional concurrency regressions now have focused runtime evidence. Phase 3 is not yet accepted as a whole: repository-wide analyzer errors remain, and a final end-to-end review of the inventory UI, transfer semantics, reconciliation edge cases, and FEFO across warehouse selection is still required. Phase 4 remains blocked.
+
+
+### POS warehouse fulfilment rule
+
+The POS screen does not yet expose a warehouse selector. The batch FEFO allocator now consumes only from the main warehouse, matching the existing non-batch sale movement path. A regression test proves stock held in a reserve warehouse cannot be sold from POS until it is transferred to the main warehouse; after transfer, the sale consumes the main-warehouse lot and reconciliation remains consistent.
+
+The inventory API suite now has 29 passing tests; the five-suite total is 55.
