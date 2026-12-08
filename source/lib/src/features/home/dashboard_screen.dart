@@ -8,6 +8,7 @@ import '../../core/session.dart';
 import '../../core/theme.dart';
 import '../../widgets/common.dart';
 import '../inventory/products_screen.dart';
+import '../inventory/inventory_count_screen.dart';
 import '../pos/cash_screen.dart';
 import '../pos/pos_screen.dart';
 import '../purchases/purchases_screen.dart';
@@ -87,6 +88,10 @@ class DashboardScreen extends ConsumerWidget {
             const SizedBox(height: 8),
             _ActionTile(icon: Icons.inventory_2_rounded, title: ar ? 'إدارة الأصناف والمخزون' : 'Manage products and stock', subtitle: ar ? 'إضافة الأصناف وتحديث الأسعار والكميات' : 'Add products and update prices and quantities', onTap: () => _open(context, const ProductsScreen())),
             const SizedBox(height: 8),
+            if (session.user!.isOwner) ...[
+              _ActionTile(icon: Icons.fact_check_rounded, title: ar ? 'الجرد الفعلي' : 'Physical stock count', subtitle: ar ? 'مطابقة الأرصدة والدفعات مع الكميات الفعلية' : 'Reconcile book stock and batches against physical quantities', onTap: () => _open(context, const InventoryCountScreen())),
+              const SizedBox(height: 8),
+            ],
             _ActionTile(icon: Icons.local_shipping_rounded, title: ar ? 'تسجيل مشتريات جديدة' : 'Record a purchase', subtitle: ar ? 'استلام البضائع وتحديث رصيد المورد' : 'Receive goods and update supplier balances', onTap: () => _open(context, const PurchasesScreen())),
             const SizedBox(height: 8),
             _ActionTile(icon: Icons.account_balance_wallet_rounded, title: ar ? 'إدارة الخزنة' : 'Manage cash drawer', subtitle: ar ? 'فتح الوردية ومراجعة حركة النقد' : 'Open a shift and review cash movements', onTap: () => _open(context, const CashScreen())),
