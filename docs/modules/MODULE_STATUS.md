@@ -50,3 +50,11 @@ This is a source/documentation status inventory, not a claim that a module is co
 - Server composition and the inspected route files: 98 literal route declarations across the 12 inspected files, including WebSocket and catch-all; backup route definitions are separate.
 - Database migration source: 45 distinct table declarations; migration list through v26.
 - These are static source counts only. They do not represent test case counts, live database contents, or authorization coverage.
+
+
+## Additional UI/route findings
+
+- The feature tree contains 13 folders and 23 `*_screen.dart` files.
+- The server folder contains 19 Dart files.
+- Including the separate backup service, 102 literal route declarations were found across 13 inspected route/composition files (100 HTTP declarations, one WebSocket, one catch-all).
+- `home_shell.dart` retains `Role.technician` in the staff role set and maps it to “Store clerk”; treat this as a legacy-label candidate requiring role/data compatibility review, not as proof of a technician UI module.
