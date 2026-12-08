@@ -17,6 +17,13 @@ Status: security assessment and implementation plan; **not an implementation app
 - Because the ciphertext and key are stored in the same database file, copying the database or backup also copies the decryption key. This does not provide meaningful protection against an offline reader of that database/backup.
 - The `cryptography` package is already declared in `source/pubspec.yaml`, but a package dependency alone is not a migration or a secure key-management solution.
 
+### Client credentials and isolate boundary
+- The client bearer token is persisted through `SharedPreferences` in `AppConfig`; this is ordinary application preferences storage, not an OS-backed secret store.
+- `ServerHost` starts the HTTP server in a separate Dart isolate. The server currently opens SQLite and reads the legacy encryption key from that isolate.
+- A future key-store integration must not assume a Flutter platform plugin can be invoked from this server isolate. Define and test the platform-channel/isolate boundary first; do not silently fall back to SQLite, preferences, or backup files for key material.
+- The discovery responder broadcasts an HTTP URL over UDP, and the client reconstructs an `http://` endpoint from the response. Discovery therefore needs a trusted server-identity bootstrap, not merely a scheme substitution.
+- The Android main manifest currently enables `usesCleartextTraffic`. Removing that flag before the client transport, local setup flow, discovery and WebSocket paths are migrated would break existing LAN connections rather than secure them.
+
 ## Required implementation sequence
 
 ### P0 — Transport security

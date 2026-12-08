@@ -5,7 +5,8 @@ import 'package:uuid/uuid.dart';
 
 enum AppMode { server, client }
 
-/// إعدادات الجهاز، وتشمل تحديد ما إذا كان خادماً أو متصلاً بخادم، وعنوان الخادم ورمز الوصول.
+/// Device configuration. The bearer token is currently persisted in
+/// SharedPreferences for compatibility; this is not secure secret storage.
 class AppConfig {
   AppConfig._(this._prefs);
 

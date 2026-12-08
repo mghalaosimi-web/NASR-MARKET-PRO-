@@ -5,10 +5,14 @@ import 'package:crypto/crypto.dart';
 
 import 'passwords.dart';
 
-/// تشفير البيانات الحساسة (زي رمز فتح الشاشة) قبل تخزينها في قاعدة البيانات.
+/// Legacy, project-specific encryption format for sensitive ticket fields.
 ///
-/// التشفير: HMAC-SHA256 في وضع العدّاد (CTR) مع nonce عشوائي، وبعده MAC للتأكد إن البيانات ما اتلعبش فيها.
-/// المفتاح متخزن في إعدادات السيرفر، فده بيحمي من إن حد يفتح ملف قاعدة البيانات أو نسخة احتياطية ويقرأ الرموز على طول.
+/// WARNING: This is retained only for backward compatibility. Its key is
+/// stored in the same SQLite database as the ciphertext, so it does not
+/// protect copied database files or backups against offline disclosure.
+/// Do not use this format for new records; migrate to a standard AEAD
+/// construction backed by an OS-protected key before claiming at-rest
+/// protection.
 class SecretBox {
   SecretBox(List<int> key)
       : _encKey = Hmac(sha256, key).convert(utf8.encode('nasr-market-pro-enc')).bytes,
