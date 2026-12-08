@@ -58,20 +58,15 @@ void main() {
     expect(sales['profitCents'], 9000);
     expect((sales['topProducts'] as List).single['qty'], 2);
 
-    final repairs = r['repairs'] as Map;
-    expect(repairs['delivered'], 1);
-    expect(repairs['revenueCents'], 150000);
-    expect(repairs['partsCostCents'], 60000);
-    expect(repairs['profitCents'], 90000);
-    expect((repairs['topProblems'] as List).single['name'], 'الشاشة');
-
-    final techRow = (r['technicians'] as List).singleWhere((x) => x['name'] == 'محمد');
-    expect(techRow['laborCents'], 90000);
-    expect(techRow['commissionCents'], 18000);
+    // Legacy repair records remain stored, but the supermarket report must not expose them.
+    expect(r.containsKey('repairs'), false);
+    expect(r.containsKey('technicians'), false);
+    expect(r.containsKey('used'), false);
+    expect((r['daily'] as List).single.containsKey('repairs'), false);
 
     expect(r['services']['commissionCents'], 1000);
     expect(r['expenses']['totalCents'], 5000);
-    expect(r['netProfitCents'], 9000 + 90000 + 1000 - 5000);
+    expect(r['netProfitCents'], 9000 - 5000); // تقرير السوبرماركت لا يخلط إيرادات الصيانة أو الخدمات بصافي ربح المبيعات
     expect((r['daily'] as List).single['sales'], 15000);
     // المخزون: 8 جرابات × 30 + شاشة × 600
     expect(r['stock']['valueCents'], 8 * 3000 + 60000);

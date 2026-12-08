@@ -116,7 +116,7 @@ extension _OrgRoutes on AbdulmalikErpServer {
         final n = DateTime.now();
         final day = DateTime(n.year, n.month, n.day - back);
         final r = buildReport(day.toUtc().toIso8601String(), DateTime(day.year, day.month, day.day + 1).toUtc().toIso8601String());
-        final s = r['sales'] as Map, rep = r['repairs'] as Map;
+        final s = r['sales'] as Map;
         String two(int x) => x.toString().padLeft(2, '0');
         final key = '${day.year}-${two(day.month)}-${two(day.day)}';
         await fb.setDoc('orgs/$orgId/branches/$uid/days/$key', {
@@ -124,10 +124,6 @@ extension _OrgRoutes on AbdulmalikErpServer {
           'salesCount': s['count'],
           'salesCents': s['revenueCents'],
           'salesProfitCents': s['profitCents'],
-          'repairsDelivered': rep['delivered'],
-          'repairsReceived': rep['received'],
-          'repairsCents': rep['revenueCents'],
-          'repairsProfitCents': rep['profitCents'],
           'commissionCents': (r['services'] as Map)['commissionCents'],
           'expensesCents': (r['expenses'] as Map)['totalCents'],
           'netProfitCents': r['netProfitCents'],
@@ -135,7 +131,7 @@ extension _OrgRoutes on AbdulmalikErpServer {
         });
       }
       final items = db
-          .select('SELECT name, barcode, qty, price_cents, cost_cents FROM products WHERE active = 1 AND track_stock = 1 AND qty > 0 ORDER BY name LIMIT 3000')
+          .select('SELECT name, barcode, qty, price_cents, cost_cents FROM products WHERE active = 1 AND track_stock = 1 AND serialized = 0 AND qty > 0 ORDER BY name LIMIT 3000')
           .map((p) => {'n': p['name'], 'b': p['barcode'], 'q': p['qty'], 'p': p['price_cents']})
           .toList();
       final hash = sha256Hex(jsonEncode(items));
@@ -174,9 +170,6 @@ extension _OrgRoutes on AbdulmalikErpServer {
         'salesCount': total('salesCount'),
         'salesCents': total('salesCents'),
         'salesProfitCents': total('salesProfitCents'),
-        'repairsDelivered': total('repairsDelivered'),
-        'repairsCents': total('repairsCents'),
-        'repairsProfitCents': total('repairsProfitCents'),
         'commissionCents': total('commissionCents'),
         'expensesCents': total('expensesCents'),
         'netProfitCents': total('netProfitCents'),
