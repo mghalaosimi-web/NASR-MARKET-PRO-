@@ -45,3 +45,22 @@
 ## Resume point
 
 First resolve the pre-existing missing modules and unresolved server helpers on a separately scoped repair branch (or identify the correct source branch containing them), without merging to main. Re-run analyzer and inventory API/stock/POS tests. Only then add the batch-aware stock-count migration and transactional API, followed by tests for multi-batch counts, stale snapshots, duplicate approval/replay, rollback, FEFO exclusions/tie-breaks/concurrency, transfer atomicity and aggregate reconciliation.
+
+
+## Follow-up repair of shared server compile blockers — 2026-12-09
+
+Source history showed that the legacy repair/ticket module removal had also removed shared payment and validation helpers still referenced by active supermarket APIs. The follow-up extraction added:
+- `source/lib/src/core/payment_method.dart` for the shared payment enum.
+- `source/lib/src/server/shared_validators.dart` for phone normalization, amount validation/formatting, date validation and local-day boundaries.
+- Narrow import decoupling across active customer, POS, purchase, branch, reports, services, backup and product screens. Deleted repair/ticket routes and UI were not restored.
+
+### Verification
+- `flutter test test/inventory_api_test.dart`: PASS — 23 tests.
+- `flutter test test/stock_test.dart`: PASS — 4 tests.
+- `flutter test test/inventory_schema_test.dart`: PASS — 3 tests.
+- `flutter test test/db_migration_test.dart`: PASS — 3 tests.
+- Total: **33 passing tests** across the four phase-relevant suites.
+- `flutter test test/pos_test.dart`: FAIL — 15 pass, 1 stale repair-domain test fails because the removed `/api/tickets` route returns “المسار غير موجود”. It was not deleted or weakened.
+- `flutter analyze --no-pub`: FAIL — 109 issues remain, primarily stale references to removed phones/photo capture, ticket receipt models, license/messaging UI and cloud sync test APIs. This is down from 250 at baseline.
+
+No migration or production database was touched. No historical data was deleted. Phase 3 remains NOT ACCEPTED because batch-aware stock counting, FEFO concurrency, transfer atomicity and aggregate reconciliation still need implementation and evidence. Do not start Phase 4.
