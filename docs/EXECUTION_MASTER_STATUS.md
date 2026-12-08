@@ -84,3 +84,13 @@ Continue Phase 1 with endpoint/authorization inventory, full schema catalog, exa
 ## Stage gate
 
 Phase 1 is **not complete**. Await additional audit work; do not mark complete or advance to Phase 2.
+
+## Additional source inventory results
+
+- Dart files in recursive repository tree: 110.
+- Dart test files under test roots: 26.
+- Distinct table declarations found in migration source: 45.
+- Literal route declarations in 12 inspected route files: 98, including WebSocket and catch-all; backup registrar requires separate inventory.
+- API composition calls 12 registrars: retail, customers, shop, POS, inventory, accounting, stock, services, backup, reports, organization, and licensing.
+- Current migration source list contains 27 entries (initial schema plus migrations through v26).
+- Failed analyzer job diagnostics include unresolved `PaymentMethod`, `_cents`, `_money`, `_validDate`, `_localDayStartUtc`, missing cloud members `syncNow`/`cloudError`, and stale visual-test references to removed ticket model/provider types. A stock route also has a double-to-int assignment error. Tests were skipped after analyzer failure.
