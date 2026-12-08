@@ -4,11 +4,11 @@ import 'package:abdulmalik_erp/src/server/db.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  test('inventory and accounting schema v26 creates inventory workflows, refund and idempotency tables, and control accounts', () async {
+  test('inventory and accounting schema v27 creates inventory workflows, refund and idempotency tables, and control accounts', () async {
     final dir = await Directory.systemTemp.createTemp('nasr_inventory_schema');
     final db = AppDb.open('${dir.path}/inventory.db');
     try {
-      expect(db.raw.userVersion, 26);
+      expect(db.raw.userVersion, 27)
       expect(db.selectOne("SELECT code FROM accounts WHERE code = '1300'")!['code'], '1300');
       expect(db.selectOne("SELECT allow_posting FROM accounts WHERE code = '1000'")!['allow_posting'], 0);
       expect(db.selectOne('SELECT COUNT(*) AS n FROM warehouses')!['n'], 1);
@@ -65,7 +65,7 @@ void main() {
   });
 
 
-  test('schema v19 upgrades to v26 without losing existing sales', () async {
+  test('schema v19 upgrades to v27 without losing existing sales', () async {
     final dir = await Directory.systemTemp.createTemp('nasr_schema_upgrade');
     final path = '${dir.path}/upgrade.db';
     var db = AppDb.open(path);
@@ -80,6 +80,8 @@ void main() {
     db.execute('DROP TABLE supplier_refunds');
     db.execute('DROP TABLE sale_return_items');
     db.execute('DROP TABLE sale_returns');
+    db.execute('DROP TABLE inventory_count_batch_items');
+    db.execute('ALTER TABLE inventory_count_items DROP COLUMN batch_tracked');
     db.execute('PRAGMA user_version = 19');
     db.close();
 
