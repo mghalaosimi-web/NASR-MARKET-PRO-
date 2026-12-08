@@ -74,3 +74,12 @@ These require a local checkout/tooling run or a complete source extraction and p
 ## Route inventory (literal declarations)
 
 A scan of the 12 inspected route files found 98 literal route declarations, including the WebSocket route and catch-all. Route composition in `api_server.dart` invokes dedicated registrars for retail, customers, shop, POS, inventory, accounting, stock, services, backup, reports, organization, and licensing. The backup registrar is implemented outside the 12 route files scanned and must be counted separately. This is a declaration count, not a validated endpoint/authorization matrix.
+
+
+## UI and server inventory
+
+- Feature folders: 13.
+- Screen-named Dart files (`*_screen.dart`): 23.
+- Server Dart files: 19.
+- Backup route registrar adds four declarations. Combined inspected declaration count is 102 across 13 route/composition files (100 HTTP declarations plus WebSocket and catch-all).
+- The home navigation role set still includes `Role.technician`, displayed as “Store clerk”; determine whether this is a reusable staff role or a stale repair-era role before renaming/removing it.
