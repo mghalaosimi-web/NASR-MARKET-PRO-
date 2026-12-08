@@ -44,3 +44,18 @@ Pin a disposable checkout to the audited base commit. Run dependency resolution,
 - No production access, deployment, merge, deletion, or historical migration edit occurred.
 - Phase 3 remains **NOT ACCEPTED**. Phase 4 remains blocked.
 - Resume: run the baseline commands and isolated SQLite drills, then implement batch-level count lines through a new migration only after confirming the exact current migration head.
+
+
+## Phase 3 isolated runtime validation — 2026-12-09
+
+- A disposable Debian 12 environment was provisioned; Flutter 3.50.2 stable / Dart 3.14.2 installed. The exact working branch HEAD before validation was `f0c67c18c6530b266a784d0f14382159e5464e3c`.
+- `flutter pub get`: exit 0. Incidental lockfile and generated Windows plugin changes were restored.
+- `dart format --output=none --set-exit-if-changed lib test`: exit 1; 91/95 files would be reformatted by this SDK. No files were formatted.
+- `flutter analyze`: exit 1, 250 issues including missing project modules and unresolved symbols (e.g. PaymentMethod, _cents, _money, normalizePhone, ticket model/status/widget modules).
+- `flutter test test/inventory_schema_test.dart`: exit 0, 3 passed.
+- `flutter test test/db_migration_test.dart`: exit 0, 3 passed.
+- `flutter test test/inventory_api_test.dart`, `test/stock_test.dart`, and `test/pos_test.dart`: exit 1 before assertions; compilation blocked by the unresolved application symbols described above.
+- Disposable SQLite smoke: exit 0; user_version=26, PRAGMA integrity_check=ok, foreign_key_check=0, 46 tables. Temporary database and helper script were deleted.
+- No application source or migration was changed. Batch-aware stock count remains unimplemented. Phase 3 NOT ACCEPTED; Phase 4 BLOCKED.
+- Full evidence and commands: [PHASE3_RUNTIME_VALIDATION_2026-12-09.md](PHASE3_RUNTIME_VALIDATION_2026-12-09.md).
+- Resume: resolve baseline compile blockers separately, rerun analyzer and inventory API/stock/POS tests, then implement additive batch-count migration and transactional API with integration tests.
