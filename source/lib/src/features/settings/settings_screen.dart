@@ -6,7 +6,6 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../core/app_config.dart';
 import '../../core/locale.dart';
 import '../../core/app_info.dart';
-import '../../core/firebase_config.dart';
 import '../../core/format.dart';
 import '../../core/session.dart';
 import '../../core/shop.dart';
@@ -14,12 +13,10 @@ import '../../core/theme.dart';
 import '../../server/api_server.dart' show serverPort;
 import '../../server/discovery.dart';
 import '../../widgets/common.dart';
-import '../messages/sms_gateway.dart';
 import '../receipts/print_service.dart';
 import 'audit_screen.dart';
 import 'backup_screen.dart';
 import 'logs_screen.dart';
-import 'message_settings_screen.dart';
 import 'shop_settings_screen.dart';
 import '../home/about_screen.dart';
 
@@ -136,8 +133,6 @@ class SettingsScreen extends ConsumerWidget {
                   onTap: () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => const ShopSettingsScreen())),
                 ),
                 const Divider(height: 1),
-                if (firebaseApiKey.isNotEmpty) const _CloudStatusTile(),
-                const Divider(height: 1),
                 ListTile(
                   leading: const Icon(Icons.backup_rounded),
                   title: Text(ar ? 'النسخ الاحتياطي' : 'Backups'),
@@ -146,13 +141,6 @@ class SettingsScreen extends ConsumerWidget {
                   onTap: () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => const BackupScreen())),
                 ),
                 const Divider(height: 1),
-                ListTile(
-                  leading: const Icon(Icons.forum_rounded),
-                  title: Text(ar ? 'رسائل العملاء' : 'Customer messages'),
-                  subtitle: Text(ar ? 'إمتى تتبعت رسالة، واتساب ولا SMS، ونص كل رسالة' : 'Schedule, channel and message templates'),
-                  trailing: const Icon(Icons.chevron_left_rounded),
-                  onTap: () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => const MessageSettingsScreen())),
-                ),
               ]),
             ),
           ],
@@ -388,7 +376,7 @@ class _ChangePasswordDialogState extends ConsumerState<_ChangePasswordDialog> {
   }
 }
 
-/// إعدادات خاصة بهذا الجهاز: طابعة الإيصالات وبوابة الرسائل النصية.
+/// إعدادات طابعة الإيصالات الخاصة بهذا الجهاز.
 class _DeviceSettingsCard extends ConsumerStatefulWidget {
   const _DeviceSettingsCard();
 
@@ -400,103 +388,36 @@ class _DeviceSettingsCardState extends ConsumerState<_DeviceSettingsCard> {
   @override
   Widget build(BuildContext context) {
     final config = ref.read(appConfigProvider);
-    final gateway = ref.watch(smsGatewayProvider);
     final printer = config.receiptPrinterName;
-
     return Card(
-      child: Column(children: [
-        ListTile(
-          leading: const Icon(Icons.print_rounded),
-          title: const Text('طابعة الوصولات'),
-          subtitle: Text(printer != null
-              ? 'تتم الطباعة تلقائياً على: $printer'
-              : AppConfig.canHostServer
-                  ? 'غير محددة؛ سيُطلب منك الاختيار في كل مرة'
-                  : 'يستخدم شاشة الطباعة في الجهاز المحمول. لطابعات Bluetooth، ثبّت تطبيقاً للطباعة مثل RawBT.'),
-          trailing: AppConfig.canHostServer
-              ? Wrap(children: [
-                  if (printer != null)
-                    TextButton(
-                      onPressed: () async {
-                        await config.setReceiptPrinter(null, null);
-                        setState(() {});
-                      },
-                      child: const Text('إلغاء'),
-                    ),
-                  FilledButton.tonal(
+      child: ListTile(
+        leading: const Icon(Icons.print_rounded),
+        title: const Text('طابعة الوصولات'),
+        subtitle: Text(printer != null
+            ? 'تتم الطباعة تلقائياً على: $printer'
+            : AppConfig.canHostServer
+                ? 'غير محددة؛ سيُطلب منك الاختيار في كل مرة'
+                : 'يستخدم شاشة الطباعة في الجهاز المحمول. لطابعات Bluetooth، ثبّت تطبيقاً للطباعة مثل RawBT.'),
+        trailing: AppConfig.canHostServer
+            ? Wrap(children: [
+                if (printer != null)
+                  TextButton(
                     onPressed: () async {
-                      await pickReceiptPrinter(context, ref);
-                      if (mounted) setState(() {});
+                      await config.setReceiptPrinter(null, null);
+                      setState(() {});
                     },
-                    child: Text(printer == null ? 'اختيار' : 'تغيير'),
+                    child: const Text('إلغاء'),
                   ),
-                ])
-              : null,
-        ),
-        if (SmsNative.supported) ...[
-          const Divider(height: 1),
-          SwitchListTile(
-            secondary: const Icon(Icons.sms_rounded),
-            title: const Text('بوابة SMS'),
-            subtitle: Text(gateway.active
-                ? 'يرسل هذا الهاتف رسائل العملاء باستخدام شريحته • اتبعت ${gateway.sent}${gateway.failed > 0 ? ' • فشل ${gateway.failed}' : ''}'
-                    '${gateway.lastError != null ? '\nآخر خطأ: ${gateway.lastError}' : ''}\nيُرجى إبقاء التطبيق مفتوحاً لمتابعة الإرسال.'
-                : 'فعّلها على جهاز محمول واحد في المحل ليكون مسؤولاً عن إرسال الرسائل النصية تلقائياً'),
-            isThreeLine: gateway.active,
-            value: gateway.active,
-            onChanged: (v) async {
-              try {
-                await ref.read(smsGatewayProvider.notifier).setEnabled(v);
-              } catch (e) {
-                if (context.mounted) showMessage(context, e.toString().replaceFirst('Exception: ', ''), error: true);
-              }
-            },
-          ),
-        ],
-      ]),
-    );
-  }
-}
-
-/// حالة المزامنة مع صفحة التتبع التي يصل إليها العملاء عبر رمز الاستجابة السريعة.
-class _CloudStatusTile extends ConsumerStatefulWidget {
-  const _CloudStatusTile();
-
-  @override
-  ConsumerState<_CloudStatusTile> createState() => _CloudStatusTileState();
-}
-
-class _CloudStatusTileState extends ConsumerState<_CloudStatusTile> {
-  bool _busy = false;
-
-  Future<void> _sync() async {
-    setState(() => _busy = true);
-    try {
-      await ref.read(sessionProvider).value!.api!.send('POST', '/api/cloud/sync', timeout: const Duration(seconds: 60));
-      ref.invalidate(shopProvider);
-    } catch (e) {
-      if (mounted) showMessage(context, errorText(e), error: true);
-    } finally {
-      if (mounted) setState(() => _busy = false);
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final shop = ref.watch(shopProvider).value;
-    final scheme = Theme.of(context).colorScheme;
-    final error = shop?.cloudError;
-    final last = shop?.cloudLastSync;
-    return ListTile(
-      leading: Icon(Icons.cloud_sync_rounded, color: error != null ? scheme.error : const Color(0xFF16A34A)),
-      title: const Text('صفحة متابعة العملاء (QR)'),
-      subtitle: Text([
-        if (error != null) 'آخر محاولة: $error' else if (last != null) 'آخر مزامنة ${timeAgo(last)}' else 'لم تتم المزامنة بعد',
-        if ((shop?.cloudPending ?? 0) > 0) 'بانتظار الإرسال: ${shop!.cloudPending} جهاز',
-      ].join(' • ')),
-      trailing: _busy
-          ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))
-          : IconButton(tooltip: 'مزامنة الآن', icon: const Icon(Icons.sync_rounded), onPressed: _sync),
+                FilledButton.tonal(
+                  onPressed: () async {
+                    await pickReceiptPrinter(context, ref);
+                    if (mounted) setState(() {});
+                  },
+                  child: Text(printer == null ? 'اختيار' : 'تغيير'),
+                ),
+              ])
+            : null,
+      ),
     );
   }
 }
