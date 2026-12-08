@@ -8,9 +8,11 @@ import '../../core/format.dart';
 import '../../core/pos_models.dart';
 import '../../core/session.dart';
 import '../../core/theme.dart';
+import '../../core/ticket_status.dart';
 import '../../widgets/barcode_scan.dart';
 import '../../widgets/common.dart';
 import '../../widgets/form_fields.dart';
+import '../../widgets/ticket_widgets.dart';
 import '../pos/providers.dart';
 
 /// المشتريات والموردين.
