@@ -130,7 +130,7 @@ class AbdulmalikErpServer {
       // لو بورت البحث مش متاح، الهواتف المحمولة لسه تقدر تتصل يدوي بالـ IP
     }
 
-    if (cloudSync) _cloud = FirebaseSync(this)..start();
+    if (cloudSync) _cloud = FirebaseSync(this);
 
     // مهام دورية عامة: صيانة قاعدة البيانات والنسخ الاحتياطي ومزامنة بيانات المؤسسة
     Future<void> jobs() async {
@@ -143,9 +143,6 @@ class AbdulmalikErpServer {
     _jobsTimer = Timer.periodic(const Duration(hours: 1), (_) => safeJobs());
     _firstJobTimer = Timer(const Duration(minutes: 1), safeJobs);
   }
-
-  /// مزامنة فورية مع صفحة التتبع (للاختبارات وزرار "مزامنة دلوقتي").
-  Future<void> syncNow() async => _cloud?.runNow();
 
   /// بيمسح بيانات مجموعة الفروع من Firebase (للاختبارات بس، ولازم يتنادى من الفرع اللي عمل المجموعة).
   Future<void> cleanupOrgForTests(String? transferId) async {
@@ -173,9 +170,6 @@ class AbdulmalikErpServer {
 
   /// بيمسح كل بيانات المحل من Firebase (للاختبارات بس).
   Future<void> cleanupCloudForTests() async => _cloud?.deleteEverything();
-
-  /// آخر خطأ في المزامنة (فاضي لو كله تمام).
-  String? get cloudError => db.setting('cloud_last_error');
 
   Future<void> stop() async {
     _cloud?.stop();
