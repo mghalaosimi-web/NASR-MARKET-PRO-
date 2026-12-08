@@ -1018,8 +1018,10 @@ extension _InventoryRoutes on AbdulmalikErpServer {
     final count = db.selectOne('SELECT COUNT(*) AS n FROM product_batches WHERE product_id = ?', [productId])!['n'] as int;
     if (count == 0) return const [];
     final today = DateTime.now().toIso8601String().substring(0, 10);
+    // POS has no warehouse selector yet, so sales are fulfilled only from
+    // the main warehouse, matching the legacy non-batch stock movement path.
     final batches = db.select(
-      "SELECT * FROM product_batches WHERE product_id = ? AND status = 'active' AND qty_milli > 0 "
+      "SELECT * FROM product_batches WHERE product_id = ? AND warehouse_id = 'default-warehouse' AND status = 'active' AND qty_milli > 0 "
       'AND (expiry_date IS NULL OR expiry_date >= ?) '
       'ORDER BY CASE WHEN expiry_date IS NULL THEN 1 ELSE 0 END, expiry_date, created_at, id',
       [productId, today],
