@@ -58,7 +58,7 @@ Fresh SQLite smoke:
 
 Focused Dart analysis across the new count screen, photo helper, navigation, dashboard, inventory routes and the two modified test files reports no errors; four informational deprecation notices remain for package:flutter/material.dart in files using the existing Flutter UI framework.
 
-Repository-wide flutter analyze --no-pub still exits non-zero with 37 errors and 103 total diagnostics. The remaining errors are in the retired repair/ticket receipt models, license/messages screens, and cloud test APIs. They are outside the inventory-count implementation; no deleted feature modules were recreated to silence the analyzer.
+Repository-wide flutter analyze --no-pub still exits non-zero with 37 errors and 102 total diagnostics. The remaining errors are in the retired repair/ticket receipt models, license/messages screens, and cloud test APIs. They are outside the inventory-count implementation; no deleted feature modules were recreated to silence the analyzer.
 
 ## Scope and safety
 
