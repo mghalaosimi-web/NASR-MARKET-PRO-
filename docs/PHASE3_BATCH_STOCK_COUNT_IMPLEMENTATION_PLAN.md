@@ -82,3 +82,8 @@ Then use a temporary SQLite database only to run `PRAGMA integrity_check;`, `PRA
 **Phase 3 remains NOT ACCEPTED.** This run produced a source-backed implementation decision and a safe next-step specification, not an application feature or a test pass.
 
 **Resume point:** working branch `work/phase-3-inventory-implementation-2026-12-09`, based on the two-commit audit branch. First action: obtain a disposable checkout/runtime, run baseline checks, then implement the additive batch-count design above.
+
+
+## Runtime validation update — 2026-12-09
+
+The isolated runtime has now been provisioned and baseline commands executed. Schema and DB migration suites pass (3 tests each); a disposable SQLite smoke reports version 26, integrity_check=ok, and zero foreign-key violations. However, flutter analyze reports 250 issues and the inventory API, stock and POS suites fail to compile due to missing modules and unresolved server symbols. The formatter check reports 91/95 files would be reformatted under Dart 3.14.2. No source changes or migrations were made. See [PHASE3_RUNTIME_VALIDATION_2026-12-09.md](PHASE3_RUNTIME_VALIDATION_2026-12-09.md). Feature implementation remains blocked until baseline compilation is repaired and those tests can execute.
