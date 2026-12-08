@@ -215,16 +215,17 @@ void main() {
     expect(cash['session']['expectedCashCents'], 10000);
   });
 
-  test('repair payments go to the same drawer; expenses and closing the day', () async {
-    await owner.post('/api/tickets', {
-      'customer': {'name': 'سارة', 'phone': '01001234567'},
-      'brand': 'Samsung', 'model': 'A55', 'problems': ['الشاشة'], 'estimatedCents': 150000, 'depositCents': 50000,
+  test('cash sales, expenses and closing the day reconcile the drawer', () async {
+    final cashSaleProduct = await product('عملية بيع نقدية للاختبار', qty: 10, price: 5000);
+    await cashier.post('/api/sales', {
+      'items': [{'productId': cashSaleProduct['id'], 'qty': 10}],
+      'payments': [{'method': 'cash', 'amountCents': 50000}],
     });
     await cashier.post('/api/cash/moves', {'type': 'expense', 'amountCents': 2000, 'category': 'أكل وشرب'});
     await expectApiError(cashier.post('/api/cash/moves', {'type': 'withdraw', 'amountCents': 1000}), 403);
 
     var cash = await cashier.get('/api/cash/current');
-    expect(cash['session']['byType']['legacy_archive'], 50000);
+    expect(cash['session']['byType']['sale'], 50000);
     expect(cash['session']['byType'].containsKey('repair_payment'), false);
     expect((cash['session']['moves'] as List).where((move) => {'repair_payment', 'repair_refund', 'used_purchase'}.contains(move['type'])).isEmpty, true);
     expect(cash['session']['expectedCashCents'], 48000);
