@@ -136,3 +136,11 @@ A direct source scan of the 12 route composition/handler files found 98 literal 
 The schema source scan found 45 distinct `CREATE TABLE` declarations. It includes both current commercial tables and retained historical repair/ticket tables. This count is based on migration SQL declarations and is not a count of tables in any live database.
 
 The recursive tree contains 110 Dart files, of which 26 are under test roots (including unit, cloud, integration, stress, driver, and visual test folders). These are repository file counts, not test case counts.
+
+
+## UI and backup route inventory
+
+- Feature directory tree contains 13 feature folders and 23 files named `*_screen.dart`.
+- Server folder contains 19 Dart files.
+- The separately composed backup service contributes four more route declarations (`GET/POST /api/backups`, `PATCH /api/backups/settings`, `POST /api/backups/restore`). Combined with the earlier 98 declarations, 102 literal declarations were found across the 13 inspected route/composition files; subtracting the WebSocket and catch-all gives 100 HTTP route declarations. This is a static source count, not a tested endpoint count.
+- `home_shell.dart` still declares a `Role.technician` member in the shared staff role set and maps it to “Store clerk”. This may be a legacy role label, but it is not proof that a repair workflow remains active. The remaining source and data references require a targeted cleanup inventory.
