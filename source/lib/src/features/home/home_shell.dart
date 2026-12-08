@@ -66,7 +66,6 @@ class _HomeShellState extends ConsumerState<HomeShell> {
   @override
   Widget build(BuildContext context) {
     final user = ref.watch(sessionProvider).value!.user!;
-    // بوابة الـ SMS (لو متفعّلة على هذا الهاتف) بتشتغل طول ما البرنامج مفتوح
     final ar = ref.watch(localeProvider).languageCode == 'ar';
     final items = _destinations(ar)
         .where((d) => d.roles == null || d.roles!.contains(user.role))
