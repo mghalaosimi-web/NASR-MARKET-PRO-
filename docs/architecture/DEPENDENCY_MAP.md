@@ -70,3 +70,7 @@ Flutter application
 - Build-time dependency graph from Dart tooling.
 
 These require a local checkout/tooling run or a complete source extraction and parser-based analysis. They are not inferred from folder names.
+
+## Route inventory (literal declarations)
+
+A scan of the 12 inspected route files found 98 literal route declarations, including the WebSocket route and catch-all. Route composition in `api_server.dart` invokes dedicated registrars for retail, customers, shop, POS, inventory, accounting, stock, services, backup, reports, organization, and licensing. The backup registrar is implemented outside the 12 route files scanned and must be counted separately. This is a declaration count, not a validated endpoint/authorization matrix.
