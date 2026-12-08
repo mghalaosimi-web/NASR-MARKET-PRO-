@@ -7,14 +7,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/format.dart';
 import '../../core/session.dart';
 import '../../core/theme.dart';
-import '../../core/ticket_models.dart';
+import '../../core/customer.dart';
 import '../../widgets/common.dart';
-import '../../widgets/ticket_widgets.dart';
-import '../../core/ticket_status.dart';
 import '../../widgets/form_fields.dart';
 import '../pos/providers.dart';
-import '../tickets/providers.dart';
-import '../tickets/tickets_screen.dart';
+import 'providers.dart';
 
 class CustomersScreen extends ConsumerStatefulWidget {
   const CustomersScreen({super.key});
@@ -64,7 +61,7 @@ class _CustomersScreenState extends ConsumerState<CustomersScreen> {
               data: (list) => list.isEmpty
                   ? EmptyState(
                       icon: Icons.people_outline_rounded,
-                      message: _query.isEmpty ? 'لا يوجد عملاء حتى الآن. ستُسجّل بيانات العملاء تلقائياً عند تسجيل أول جهاز.' : 'لا يوجد عميل بهذا الاسم أو الرقم',
+                      message: _query.isEmpty ? 'لا يوجد عملاء حتى الآن. تُسجّل بيانات العملاء تلقائياً عند تسجيل أول عملية بيع.' : 'لا يوجد عميل بهذا الاسم أو الرقم',
                     )
                   : ListView.separated(
                       padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
@@ -82,9 +79,9 @@ class _CustomersScreenState extends ConsumerState<CustomersScreen> {
                             ),
                             title: Text(c.name, style: const TextStyle().semiBold),
                             subtitle: Text(
-                              '${c.phone}${c.lastVisit != null ? ' • آخر زيارة ${timeAgo(c.lastVisit!)}' : ''}',
+                              '${c.phone}${c.lastSaleAt != null ? ' • آخر عملية شراء ${timeAgo(c.lastSaleAt!)}' : ''}',
                             ),
-                            trailing: Text('${c.ticketsCount} ${c.ticketsCount == 1 ? 'جهاز' : 'أجهزة'}'),
+                            trailing: Text('${c.salesCount} ${c.salesCount == 1 ? 'فاتورة' : 'فواتير'}'),
                             onTap: () => Navigator.push(
                               context,
                               MaterialPageRoute<void>(builder: (_) => CustomerDetailScreen(customerId: c.id)),
@@ -119,7 +116,7 @@ class CustomerDetailScreen extends ConsumerWidget {
             IconButton(
               tooltip: 'تعديل',
               icon: const Icon(Icons.edit_rounded),
-              onPressed: () => showDialog<void>(context: context, builder: (_) => _EditCustomerDialog(customer: data.value!.customer)),
+              onPressed: () => showDialog<void>(context: context, builder: (_) => _EditCustomerDialog(customer: data.value!)),
             ),
           const SizedBox(width: 8),
         ],
@@ -130,8 +127,7 @@ class CustomerDetailScreen extends ConsumerWidget {
         loading: () => const Center(child: CircularProgressIndicator()),
         error: (e, _) => Center(child: Padding(padding: const EdgeInsets.all(20), child: ErrorBanner(errorText(e)))),
         data: (d) {
-          final c = d.customer;
-          final total = d.tickets.fold<int>(0, (s, t) => s + t.paidCents);
+          final c = d;
           final debt = c.balanceCents;
           return ListView(
             padding: const EdgeInsets.fromLTRB(20, 4, 20, 24),
@@ -167,8 +163,7 @@ class CustomerDetailScreen extends ConsumerWidget {
                       if (c.notes != null) ...[const SizedBox(height: 12), Text(c.notes!)],
                       const Divider(height: 28),
                       Row(children: [
-                        _Stat(label: 'عدد الأجهزة', value: '${d.tickets.length}'),
-                        _Stat(label: 'إجمالي المدفوع', value: money(total)),
+                        _Stat(label: 'عدد الفواتير', value: '${c.salesCount}'),
                         _Stat(label: 'عليه', value: money(debt), color: debt > 0 ? brandOrange : null),
                       ]),
                     ],
@@ -184,12 +179,6 @@ class CustomerDetailScreen extends ConsumerWidget {
                 ),
               ],
               _LedgerSection(customerId: c.id),
-              const SectionTitle('الأجهزة'),
-              for (final t in d.tickets)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 8),
-                  child: TicketCard(ticket: t, showCustomer: false, onTap: () => openTicket(context, t.id)),
-                ),
             ],
           );
         },
@@ -312,7 +301,7 @@ class _LedgerSection extends ConsumerWidget {
             ListTile(
               dense: true,
               leading: Icon(
-                e['type'] == 'payment' ? Icons.south_west_rounded : e['type'] == 'repair' ? Icons.build_rounded : Icons.receipt_long_rounded,
+                e['type'] == 'payment' ? Icons.south_west_rounded : Icons.receipt_long_rounded,
                 color: e['type'] == 'payment' ? const Color(0xFF16A34A) : brandOrange,
               ),
               title: Text(e['label'] as String),
