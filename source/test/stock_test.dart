@@ -38,6 +38,37 @@ void main() {
     }
   }
 
+  test('supermarket supplier purchase keeps payable, stock, cash and balanced journal', () async {
+    final product = (await owner.post('/api/products', {
+      'name': 'سكر 1 كجم', 'category': 'مواد غذائية', 'costCents': 1800, 'priceCents': 2200, 'qty': 0,
+    }))['product'] as Map;
+    final supplier = (await owner.post('/api/suppliers', {
+      'name': 'مورد مواد غذائية', 'phone': '770000001',
+    }))['supplier'] as Map;
+
+    final response = await cashier.post('/api/purchases', {
+      'supplierId': supplier['id'],
+      'items': [{'productId': product['id'], 'qty': 20, 'unitCostCents': 1800}],
+      'paidCents': 20000,
+      'method': 'cash',
+    });
+    expect(response['purchase']['totalCents'], 36000);
+    expect(response['purchase']['dueCents'], 16000);
+
+    final stored = await owner.get('/api/products', query: {'q': 'سكر 1 كجم'});
+    expect((stored['products'] as List).single['qty'], 20);
+    expect((stored['products'] as List).single['costCents'], 1800);
+    final supplierDetail = await cashier.get('/api/suppliers/${supplier['id']}');
+    expect(supplierDetail['supplier']['balanceCents'], 16000);
+
+    final cash = await cashier.get('/api/cash/current');
+    expect(cash['session']['byType']['purchase_payment'], -20000);
+
+    final journal = await owner.get('/api/accounting/journal');
+    final entry = (journal['entries'] as List).singleWhere((item) => item['sourceType'] == 'purchase') as Map;
+    expect(entry['debitCents'], entry['creditCents']);
+  });
+
   test('legacy serialized purchases and IMEI endpoints are disabled without deleting historical products', () async {
     final legacy = (await owner.post('/api/products', {
       'name': 'هاتف تاريخي', 'category': 'موبايلات', 'costCents': 1500000, 'priceCents': 1800000, 'qty': 0,
