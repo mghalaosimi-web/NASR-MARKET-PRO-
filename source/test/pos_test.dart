@@ -130,6 +130,11 @@ void main() {
     expect(s['sale']['number'], 1);
     expect(s['sale']['totalCents'], 50000);
     expect(s['sale']['dueCents'], 0);
+    final dashboard = await owner.get('/api/dashboard');
+    expect(dashboard['salesTodayCount'], 1);
+    expect(dashboard['salesTodayCents'], 50000);
+    expect(dashboard['salesCollectedTodayCents'], 50000);
+    expect(dashboard.containsKey('receivedToday'), false);
     final prod = await owner.get('/api/products', query: {'q': 'شاحن'});
     expect((prod['products'] as List).single['qty'], 8);
 
