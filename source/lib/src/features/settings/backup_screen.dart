@@ -8,7 +8,7 @@ import '../../core/session.dart';
 import '../../core/theme.dart';
 import '../../widgets/common.dart';
 import '../../widgets/form_fields.dart';
-import '../tickets/providers.dart';
+import '../customers/providers.dart';
 
 final _backupsProvider = FutureProvider.autoDispose<Map<String, dynamic>>((ref) => apiOf(ref).get('/api/backups'));
 
