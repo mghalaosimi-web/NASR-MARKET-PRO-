@@ -9,6 +9,7 @@ import '../../widgets/common.dart';
 import '../branches/branches_screen.dart';
 import '../customers/customers_screen.dart';
 import '../inventory/products_screen.dart';
+import '../inventory/inventory_count_screen.dart';
 import '../pos/cash_screen.dart';
 import '../pos/pos_screen.dart';
 import '../pos/sales_screen.dart';
@@ -42,6 +43,7 @@ List<_Destination> _destinations(bool ar) => [
   _Destination(ar ? 'الرئيسية' : 'Dashboard', Icons.space_dashboard_outlined, Icons.space_dashboard_rounded, () => const DashboardScreen()),
   _Destination(ar ? 'نقطة البيع' : 'Point of sale', Icons.point_of_sale_outlined, Icons.point_of_sale_rounded, () => const PosScreen(), roles: _staff),
   _Destination(ar ? 'الأصناف والمخزون' : 'Products & inventory', Icons.inventory_2_outlined, Icons.inventory_2_rounded, () => const ProductsScreen(), roles: _staff),
+  _Destination(ar ? 'الجرد الفعلي' : 'Stock count', Icons.fact_check_outlined, Icons.fact_check_rounded, () => const InventoryCountScreen(), roles: {Role.owner}),
   _Destination(ar ? 'فواتير المبيعات' : 'Sales invoices', Icons.receipt_long_outlined, Icons.receipt_long_rounded, () => const SalesScreen(), roles: _staff),
   _Destination(ar ? 'المشتريات والموردون' : 'Purchases & suppliers', Icons.local_shipping_outlined, Icons.local_shipping_rounded, () => const PurchasesScreen(), roles: _staff),
   _Destination(ar ? 'الخزنة' : 'Cash drawer', Icons.account_balance_wallet_outlined, Icons.account_balance_wallet_rounded, () => const CashScreen(), roles: _staff),
