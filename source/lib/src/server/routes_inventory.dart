@@ -754,7 +754,7 @@ extension _InventoryRoutes on AbdulmalikErpServer {
       if (raw is! String) throw ApiError(400, '$label غير صحيح');
       final parsed = DateTime.tryParse(raw);
       if (raw.length != 10 || raw[4] != '-' || raw[7] != '-' || parsed == null || parsed.toIso8601String().substring(0, 10) != raw) {
-        throw ApiError(400, label + ' يجب أن يكون بصيغة YYYY-MM-DD');
+        throw ApiError(400, '$label يجب أن يكون بصيغة YYYY-MM-DD');
       }
       return raw;
     }
