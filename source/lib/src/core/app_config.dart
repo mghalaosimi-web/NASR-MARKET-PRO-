@@ -27,7 +27,6 @@ class AppConfig {
   static const _kLanguage = 'language';
   static const _kPrinterUrl = 'receipt_printer_url';
   static const _kPrinterName = 'receipt_printer_name';
-  static const _kSmsGateway = 'sms_gateway';
 
   AppMode? get mode => switch (_prefs.getString(_kMode)) {
         'server' => AppMode.server,
@@ -79,6 +78,4 @@ extension DeviceSettings on AppConfig {
   }
 
   /// هذا الهاتف بيبعت رسائل الـ SMS الأوتوماتيك من شريحته.
-  bool get smsGateway => _prefs.getBool(AppConfig._kSmsGateway) ?? false;
-  Future<void> setSmsGateway(bool v) => _prefs.setBool(AppConfig._kSmsGateway, v);
 }
