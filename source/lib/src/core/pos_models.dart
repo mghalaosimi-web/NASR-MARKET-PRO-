@@ -1,5 +1,5 @@
 import 'format.dart';
-import 'ticket_status.dart';
+import 'payment_method.dart';
 
 class Product {
   Product(Map<String, dynamic> j)
