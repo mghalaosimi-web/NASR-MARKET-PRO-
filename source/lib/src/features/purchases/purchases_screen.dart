@@ -8,11 +8,9 @@ import '../../core/format.dart';
 import '../../core/pos_models.dart';
 import '../../core/session.dart';
 import '../../core/theme.dart';
-import '../../core/ticket_status.dart';
 import '../../widgets/barcode_scan.dart';
 import '../../widgets/common.dart';
 import '../../widgets/form_fields.dart';
-import '../../widgets/ticket_widgets.dart';
 import '../pos/providers.dart';
 
 /// المشتريات والموردين.
@@ -238,13 +236,11 @@ class _PurchaseLine {
   String? batchNumber;
   String? manufactureDate;
   String? expiryDate;
-  final imeis = <String>[];
-
-  int get count => product.serialized ? imeis.length : qty;
-  int get totalCents => product.serialized ? imeis.length * cost : (quantityMilli * cost / 1000).round();
+  int get count => qty;
+  int get totalCents => (quantityMilli * cost / 1000).round();
 }
 
-/// فاتورة شراء جديدة: المورد، والأصناف مع الكميات وأسعار الشراء، والأجهزة مع أرقام IMEI.
+/// فاتورة شراء جديدة للسوبرماركت: المورد، والأصناف، ووحدات التعبئة، والدفعات.
 class NewPurchaseScreen extends ConsumerStatefulWidget {
   const NewPurchaseScreen({super.key});
 
@@ -278,10 +274,17 @@ class _NewPurchaseScreenState extends ConsumerState<NewPurchaseScreen> {
   Future<void> _find(String v) async {
     if (v.trim().isEmpty) return setState(() => _results = []);
     final res = await ref.read(sessionProvider).value!.api!.get('/api/products', query: {'q': v.trim(), 'limit': '8'});
-    if (mounted) setState(() => _results = (res['products'] as List).map((j) => Product(j as Map<String, dynamic>)).toList());
+    if (mounted) {
+      final products = (res['products'] as List).map((j) => Product(j as Map<String, dynamic>));
+      setState(() => _results = products.where((product) => !product.serialized).toList());
+    }
   }
 
   Future<void> _add(Product p) async {
+    if (p.serialized) {
+      showMessage(context, 'الأصناف التسلسلية القديمة غير متاحة في مشتريات السوبرماركت', error: true);
+      return;
+    }
     ProductUnit? productUnit;
     if (!p.serialized) {
       try {
@@ -334,7 +337,6 @@ class _NewPurchaseScreenState extends ConsumerState<NewPurchaseScreen> {
               if (l.batchNumber?.trim().isNotEmpty == true) 'batchNumber': l.batchNumber!.trim(),
               if (l.manufactureDate?.trim().isNotEmpty == true) 'manufactureDate': l.manufactureDate!.trim(),
               if (l.expiryDate?.trim().isNotEmpty == true) 'expiryDate': l.expiryDate!.trim(),
-              if (l.product.serialized) 'units': [for (final i in l.imeis) {'imei': i}],
             },
         ],
         'paidCents': paid,
@@ -504,7 +506,6 @@ class _LineEditor extends StatefulWidget {
 class _LineEditorState extends State<_LineEditor> {
   late final _cost = TextEditingController(text: moneyInput(widget.line.cost));
   late final _qty = TextEditingController(text: _formatPurchaseQuantityMilli(widget.line.quantityMilli));
-  final _imei = TextEditingController();
   late final _batch = TextEditingController(text: widget.line.batchNumber);
   late final _manufacture = TextEditingController(text: widget.line.manufactureDate);
   late final _expiry = TextEditingController(text: widget.line.expiryDate);
@@ -513,19 +514,10 @@ class _LineEditorState extends State<_LineEditor> {
   void dispose() {
     _cost.dispose();
     _qty.dispose();
-    _imei.dispose();
     _batch.dispose();
     _manufacture.dispose();
     _expiry.dispose();
     super.dispose();
-  }
-
-  void _addImei(String v) {
-    final x = latinDigits(v.trim());
-    if (x.length < 8 || widget.line.imeis.contains(x)) return;
-    widget.line.imeis.add(x);
-    _imei.clear();
-    widget.onChanged();
   }
 
   @override
@@ -592,37 +584,6 @@ class _LineEditorState extends State<_LineEditor> {
                   onChanged: (v) => l.expiryDate = v,
                 ),
               ),
-            ]),
-          ],
-          if (l.product.serialized) ...[
-            const SizedBox(height: 8),
-            TextField(
-              controller: _imei,
-              textDirection: TextDirection.ltr,
-              decoration: InputDecoration(
-                labelText: 'امسح IMEI كل جهاز (${l.imeis.length})',
-                suffixIcon: cameraScanSupported
-                    ? IconButton(
-                        icon: const Icon(Icons.photo_camera_rounded),
-                        onPressed: () async {
-                          final c = await scanBarcode(context);
-                          if (c != null) _addImei(c);
-                        },
-                      )
-                    : null,
-              ),
-              onSubmitted: _addImei,
-            ),
-            const SizedBox(height: 6),
-            Wrap(spacing: 6, runSpacing: 6, children: [
-              for (final i in l.imeis)
-                InputChip(
-                  label: Text(i),
-                  onDeleted: () {
-                    l.imeis.remove(i);
-                    widget.onChanged();
-                  },
-                ),
             ]),
           ],
           Align(alignment: AlignmentDirectional.centerEnd, child: Text('الإجمالي: ${money(l.totalCents)}')),

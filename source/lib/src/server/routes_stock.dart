@@ -1,6 +1,6 @@
 part of 'api_server.dart';
 
-/// الموردون، وفواتير الشراء، والأجهزة بأرقام IMEI، وشراء الأجهزة المستعملة، والملفات (صور الهويات).
+/// الموردون، وفواتير شراء السوبرماركت، والملفات.
 extension _StockRoutes on AbdulmalikErpServer {
   void _registerStockRoutes(Router r) {
     r.get('/api/suppliers', _authed(_listSuppliers, only: _cashStaff));
@@ -14,12 +14,6 @@ extension _StockRoutes on AbdulmalikErpServer {
     r.post('/api/purchases', _authed(_createPurchase, only: _cashStaff));
     r.get('/api/purchases/<id>', _authed(_getPurchase, only: _cashStaff));
     r.post('/api/purchases/<id>/return', _authed(_returnPurchase, only: {'owner'}));
-
-    r.get('/api/units', _authed(_listUnits));
-    r.post('/api/units', _authed(_addUnits, only: _cashStaff));
-    r.patch('/api/units/<id>', _authed(_updateUnit, only: _cashStaff));
-    r.post('/api/units/buy-used', _authed(_buyUsed, only: _cashStaff));
-    r.get('/api/imei/<imei>', _authed(_imeiHistory));
 
     r.post('/api/files', _authed(_uploadFile, only: _cashStaff));
     r.get('/api/files/<id>', _authed(_downloadFile, only: _cashStaff));
@@ -250,7 +244,6 @@ extension _StockRoutes on AbdulmalikErpServer {
     final p = db.selectOne('$_purchaseSelect WHERE p.id = ?', [req.params['id']]);
     if (p == null) throw ApiError(404, 'هذه الفاتورة غير موجودة');
     final items = db.select('SELECT * FROM purchase_items WHERE purchase_id = ? ORDER BY rowid', [p['id']]);
-    final units = db.select('SELECT product_id, imei, color, storage FROM units WHERE purchase_id = ?', [p['id']]);
     return {
       'purchase': _purchaseSummary(p),
       'items': items
@@ -267,13 +260,12 @@ extension _StockRoutes on AbdulmalikErpServer {
                 'productUnitId': i['product_unit_id'],
                 'batchId': i['batch_id'],
                 'unitCostCents': i['unit_cost_cents'],
-                'imeis': units.where((x) => x['product_id'] == i['product_id']).map((x) => x['imei']).toList(),
               })
           .toList(),
     };
   }
 
-  /// فاتورة شراء من مورد: تُضاف البضاعة إلى المخزون، وتُسجّل الأجهزة بأرقام IMEI، ويُخصم المبلغ المدفوع من الصندوق.
+  /// فاتورة شراء سوبرماركت من مورد: تُضاف الكميات ووحدات التعبئة والدفعات إلى المخزون.
   Future<Object?> _returnPurchase(Request req, AuthUser u) async {
     final purchaseId = req.params['id']!;
     final body = await _body(req);
@@ -437,33 +429,27 @@ extension _StockRoutes on AbdulmalikErpServer {
       String? batchNumber,
       String? manufactureDate,
       String? expiryDate,
-      List<Map> units,
     })>[];
     var total = 0;
-    final seenImeis = <String>{};
     for (final it in items) {
       if (it is! Map) continue;
       final p = db.selectOne('SELECT * FROM products WHERE id = ?', [it['productId']]);
       if (p == null) throw ApiError(400, 'يوجد صنف غير موجود');
+      if (p['serialized'] == 1 || it.containsKey('units')) {
+        throw ApiError(400, 'شراء الأجهزة التسلسلية وأرقام IMEI غير متاح في مشتريات السوبرماركت');
+      }
       final cost = _cents(it['unitCostCents'], 'سعر الشراء');
-      final units = (it['units'] as List? ?? const []).whereType<Map>().toList();
       final productUnitId = it['productUnitId'] as String?;
       Map<String, Object?>? productUnit;
-      if (p['serialized'] == 1) {
-        if (productUnitId != null) throw ApiError(400, 'لا تستخدم وحدات تعبئة مع أجهزة IMEI');
-      } else if (productUnitId != null) {
+      if (productUnitId != null) {
         productUnit = db.selectOne(
           "SELECT * FROM product_units WHERE id = ? AND product_id = ? AND active = 1",
           [productUnitId, p['id']],
         );
         if (productUnit == null) throw ApiError(400, 'وحدة الشراء غير موجودة أو موقوفة');
       }
-      final qtyMilli = p['serialized'] == 1
-          ? units.length * 1000
-          : (it['quantityMilli'] is int ? it['quantityMilli'] as int : (it['qty'] is int ? (it['qty'] as int) * 1000 : 0));
-      if (qtyMilli <= 0 || qtyMilli > 100000000000) {
-        throw ApiError(400, p['serialized'] == 1 ? 'سجّل الـ IMEI لكل جهاز من "${p['name']}"' : 'الكمية غير صحيحة');
-      }
+      final qtyMilli = it['quantityMilli'] is int ? it['quantityMilli'] as int : (it['qty'] is int ? (it['qty'] as int) * 1000 : 0);
+      if (qtyMilli <= 0 || qtyMilli > 100000000000) throw ApiError(400, 'الكمية غير صحيحة');
       final factorMilli = productUnit == null ? 1000 : productUnit['factor_milli'] as int;
       final baseQtyMilli = _toBaseQuantityMilli(qtyMilli, factorMilli);
       final baseCost = productUnit == null ? cost : ((cost * 1000 + factorMilli ~/ 2) ~/ factorMilli);
@@ -487,13 +473,6 @@ extension _StockRoutes on AbdulmalikErpServer {
       if (manufactureDate != null && expiryDate != null && expiryDate.compareTo(manufactureDate) < 0) {
         throw ApiError(400, 'تاريخ الانتهاء يسبق تاريخ الإنتاج');
       }
-      for (final unit in units) {
-        final imei = _validImei(unit['imei']);
-        if (!seenImeis.add(imei)) throw ApiError(400, 'الـ IMEI $imei متكرر في الفاتورة');
-        if (db.selectOne("SELECT id FROM units WHERE (imei = ? OR imei2 = ?) AND status = 'in_stock'", [imei, imei]) != null) {
-          throw ApiError(409, 'الجهاز $imei موجود في المخزون بالفعل');
-        }
-      }
       plan.add((
         product: p,
         qty: qtyMilli ~/ 1000,
@@ -505,7 +484,6 @@ extension _StockRoutes on AbdulmalikErpServer {
         batchNumber: batchNumber,
         manufactureDate: manufactureDate,
         expiryDate: expiryDate,
-        units: units,
       ));
       total += (cost * qtyMilli + 500) ~/ 1000;
     }
@@ -556,9 +534,6 @@ extension _StockRoutes on AbdulmalikErpServer {
             line.baseCost, line.cost, line.productUnitId, batchId,
           ],
         );
-        for (final unit in line.units) {
-          _insertUnit(p, unit, cost: line.cost, source: 'supplier', purchaseId: id, supplierId: supplierId, userId: u.id);
-        }
         _moveStockMilli(
           p['id'] as String,
           line.baseQtyMilli,
