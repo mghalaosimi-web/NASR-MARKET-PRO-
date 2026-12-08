@@ -196,6 +196,90 @@ void main() {
     expect(batches.singleWhere((b) => b['batchNumber'] == 'COOKIE-LATE')['qtyMilli'], 1000);
   });
 
+  test('expired batches are excluded from FEFO allocation', () async {
+    final product = await createProduct('منتج بدفعة منتهية');
+    final id = product['id'] as String;
+    await owner.post('/api/products/$id/batches', {
+      'batchNumber': 'EXPIRED-LOT', 'expiryDate': '2026-01-01',
+      'quantityMilli': 3000, 'costCents': 700,
+    });
+    await owner.post('/api/products/$id/batches', {
+      'batchNumber': 'VALID-LOT', 'expiryDate': '2027-01-01',
+      'quantityMilli': 3000, 'costCents': 800,
+    });
+    await cashier.post('/api/sales', {
+      'items': [{'productId': id, 'qty': 1}],
+      'payments': [{'method': 'cash', 'amountCents': 1500}],
+    });
+    final batches = (await owner.get('/api/products/$id/batches'))['batches'] as List;
+    expect(batches.singleWhere((b) => b['batchNumber'] == 'EXPIRED-LOT')['qtyMilli'], 3000);
+    expect(batches.singleWhere((b) => b['batchNumber'] == 'VALID-LOT')['qtyMilli'], 2000);
+  });
+
+  test('concurrent sales cannot oversell a batch-tracked product', () async {
+    final product = await createProduct('مخزون بيع متزامن');
+    final id = product['id'] as String;
+    await owner.post('/api/products/$id/batches', {
+      'batchNumber': 'CONCURRENT-SALE-LOT', 'expiryDate': '2027-12-01',
+      'quantityMilli': 5000, 'costCents': 1000,
+    });
+    Future<bool> attemptSale() async {
+      try {
+        await cashier.post('/api/sales', {
+          'items': [{'productId': id, 'qty': 4}],
+          'payments': [{'method': 'cash', 'amountCents': 6000}],
+        });
+        return true;
+      } on ApiException catch (error) {
+        if (error.status != 409) rethrow;
+        return false;
+      }
+    }
+    final outcomes = await Future.wait([attemptSale(), attemptSale()]);
+    expect(outcomes.where((success) => success).length, 1);
+    final stored = (await owner.get('/api/products', query: {'q': 'مخزون بيع متزامن'}))['products'] as List;
+    expect(stored.single['qtyMilli'], 1000);
+    final batches = (await owner.get('/api/products/$id/batches'))['batches'] as List;
+    expect(batches.single['qtyMilli'], 1000);
+    final reconciliation = await owner.get('/api/inventory/reconciliation');
+    expect(reconciliation['isConsistent'], true);
+  });
+
+  test('concurrent warehouse transfers cannot overdraw source batch stock', () async {
+    final product = await createProduct('تحويل متزامن');
+    final id = product['id'] as String;
+    final destination = (await owner.post('/api/warehouses', {
+      'name': 'مستودع تحويل متزامن', 'code': 'RACE-01',
+    }))['warehouse'] as Map<String, dynamic>;
+    await owner.post('/api/products/$id/batches', {
+      'batchNumber': 'CONCURRENT-TRANSFER-LOT', 'expiryDate': '2027-12-01',
+      'quantityMilli': 5000, 'costCents': 1000,
+    });
+    Future<bool> attemptTransfer() async {
+      try {
+        await owner.post('/api/inventory/transfers', {
+          'fromWarehouseId': 'default-warehouse',
+          'toWarehouseId': destination['id'],
+          'items': [{'productId': id, 'quantityMilli': 4000}],
+        });
+        return true;
+      } on ApiException catch (error) {
+        if (error.status != 409) rethrow;
+        return false;
+      }
+    }
+    final outcomes = await Future.wait([attemptTransfer(), attemptTransfer()]);
+    expect(outcomes.where((success) => success).length, 1);
+    final source = await owner.get('/api/warehouses/default-warehouse/stock');
+    final target = await owner.get('/api/warehouses/${destination['id']}/stock');
+    expect((source['items'] as List).single['quantityMilli'], 1000);
+    expect((target['items'] as List).single['quantityMilli'], 4000);
+    final batches = (await owner.get('/api/products/$id/batches'))['batches'] as List;
+    expect(batches.fold<int>(0, (sum, row) => sum + (row['qtyMilli'] as int)), 5000);
+    final reconciliation = await owner.get('/api/inventory/reconciliation');
+    expect(reconciliation['isConsistent'], true);
+  });
+
   test('fractional package sales convert to base mass and fractional returns restore exact stock', () async {
     final product = await createProduct('دقيق');
     final id = product['id'] as String;
@@ -513,6 +597,15 @@ void main() {
 
     final created = await owner.post('/api/inventory/counts', {'warehouseId': 'default-warehouse'});
     final countId = created['count']['id'] as String;
+    final countDetails = await owner.get('/api/inventory/counts/$countId');
+    expect(countDetails['count']['warehouseId'], 'default-warehouse');
+    final countProduct = (countDetails['items'] as List).singleWhere(
+      (item) => item['productId'] == productId,
+    );
+    expect(countProduct['batchTracked'], true);
+    expect((countProduct['batches'] as List).length, 2);
+    expect((countProduct['batches'] as List).map((batch) => batch['batchNumber']).toSet(),
+        {'COUNT-LOT-A', 'COUNT-LOT-B'});
     await owner.post('/api/inventory/counts/$countId/items', {
       'items': [{
         'productId': productId,
