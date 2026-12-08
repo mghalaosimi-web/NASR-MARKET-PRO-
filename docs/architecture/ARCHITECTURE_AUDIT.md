@@ -128,3 +128,11 @@ The decoded log for failed validate job `147717029380` in run `48133879705` conf
 This is direct evidence of stale route/test dependencies after the legacy feature removal/merge sequence. It is a compile/analyzer blocker. The full log contains further diagnostics; the list above is representative, not exhaustive. Tests did not run because the analyzer step failed.
 
 The CI run was against commit `83901ee814fcdedfe61461910072d5a0a8e4a14c`, immediately before the final main commit `5e0661dc3f3a3cde748b8944f51977a7a3aa438f`. Since the final commit is a merge that retains the same application tree, these diagnostics are a high-confidence blocker for the audited main source, but an exact-head CI run is still required to formally confirm the result on `5e0661d`.
+
+## Route and schema inventory expansion
+
+A direct source scan of the 12 route composition/handler files found 98 literal Shelf route declarations in those files (including the WebSocket route and catch-all handler). This is a syntactic inventory, not a guarantee that every route is reachable or authorized correctly. The declarations cover application info/setup/auth/users/audit, products/categories/barcodes, customers, sales/returns, cash, purchases/suppliers/refunds, stock/warehouses/batches/counts/transfers, accounting/journals/reconciliation, wallets, branches/organization, reports, licensing, and shop settings. Backup routes are composed separately and require their own route inventory.
+
+The schema source scan found 45 distinct `CREATE TABLE` declarations. It includes both current commercial tables and retained historical repair/ticket tables. This count is based on migration SQL declarations and is not a count of tables in any live database.
+
+The recursive tree contains 110 Dart files, of which 26 are under test roots (including unit, cloud, integration, stress, driver, and visual test folders). These are repository file counts, not test case counts.
