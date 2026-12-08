@@ -5,13 +5,13 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:uuid/uuid.dart';
 
+import '../../core/payment_method.dart';
 import '../../core/format.dart';
 import '../../core/pos_models.dart';
 import '../../core/session.dart';
 import '../../core/shop.dart';
 import '../../core/theme.dart';
-import '../../core/ticket_models.dart';
-import '../../core/ticket_status.dart';
+import '../../core/customer.dart';
 import '../../widgets/barcode_scan.dart';
 import '../../widgets/common.dart';
 import '../../widgets/form_fields.dart';
