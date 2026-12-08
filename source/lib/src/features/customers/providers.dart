@@ -1,8 +1,11 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/api_client.dart';
 import '../../core/customer.dart';
 import '../../core/realtime.dart';
-import '../tickets/providers.dart' show apiOf;
+import '../../core/session.dart';
+
+ApiClient apiOf(Ref ref) => ref.watch(sessionProvider).value!.api!;
 
 final customersProvider = FutureProvider.autoDispose.family<List<Customer>, String>((ref, query) async {
   refreshOn(ref, 'customers');
