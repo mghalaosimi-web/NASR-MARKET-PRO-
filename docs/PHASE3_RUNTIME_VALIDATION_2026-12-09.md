@@ -64,3 +64,56 @@ Source history showed that the legacy repair/ticket module removal had also remo
 - `flutter analyze --no-pub`: FAIL — 109 issues remain, primarily stale references to removed phones/photo capture, ticket receipt models, license/messaging UI and cloud sync test APIs. This is down from 250 at baseline.
 
 No migration or production database was touched. No historical data was deleted. Phase 3 remains NOT ACCEPTED because batch-aware stock counting, FEFO concurrency, transfer atomicity and aggregate reconciliation still need implementation and evidence. Do not start Phase 4.
+
+
+## Phase 3 — batch-aware inventory count implemented on isolated branch
+
+**Implementation status:** Code and additive migration v27 have been implemented on this work branch; this is not a production deployment or a phase acceptance decision.
+
+### Database change
+
+- Added migration v27 only; migrations v1–v26 were not edited.
+- Added `inventory_count_items.batch_tracked` with default `0`, preserving historical count rows as non-batch rows.
+- Added `inventory_count_batch_items` to store one snapshot and actual count per product batch, including expected quantity, `updated_at`, and batch cost.
+- Added foreign keys, uniqueness and insert/update triggers to ensure the selected batch belongs to the same product and warehouse as the count.
+- Existing historical count records and stock movements are untouched.
+
+### API contract
+
+For non-batch products, the existing payload remains supported:
+
+```json
+{"items":[{"productId":"...","actualQtyMilli":8500}]}
+```
+
+For batch-tracked products, each product line supplies every batch from the count snapshot:
+
+```json
+{"items":[{"productId":"...","batches":[{"batchId":"...","actualQtyMilli":4500},{"batchId":"...","actualQtyMilli":2700}]}]}
+```
+
+An optional product-level `actualQtyMilli` is accepted only when it equals the sum of its batch quantities.
+
+### Approval semantics
+
+- The count is recorded and approved inside SQLite transactions.
+- Approval validates the warehouse aggregate snapshot and every batch's quantity, warehouse, and `updated_at` snapshot.
+- A stale batch rejects approval; earlier lot updates in that same transaction roll back.
+- Successful approval updates batch balances, warehouse balance, product aggregate, batch-linked stock movements, accounting valuation, idempotency record, and outbox event.
+- Repeated approval with the same idempotency key replays the original result without double-posting.
+
+### Rollback plan
+
+Migration v27 is additive and intentionally has no automatic destructive down migration. To roll back application code, deploy the prior application version while retaining the new nullable/defaulted column, new table, indexes, and triggers; v26 code ignores these additive objects and its inserts use the column default. Do not drop v27 schema objects or remove count history. A database restore is only a separately approved recovery operation using a verified pre-deployment backup.
+
+### Tests on disposable local SQLite
+
+- `flutter test test/inventory_api_test.dart`: PASS — 25 tests, including multi-lot adjustment, batch-specific ledger entries, balanced journal, idempotent replay, reconciliation, stale-batch rejection, and transaction rollback.
+- `flutter test test/stock_test.dart`: PASS — 4 tests.
+- `flutter test test/inventory_schema_test.dart`: PASS — 3 tests, including v19→v27 upgrade.
+- `flutter test test/db_migration_test.dart`: PASS — 3 tests, including v19 and v25 upgrade paths to v27.
+- Total: **35 passing tests** across four targeted suites.
+- Fresh isolated SQLite smoke: `user_version=27`, `integrity_check=ok`, `foreign_key_check=0`, 47 tables.
+- `flutter analyze --no-pub`: FAIL — 106 repository-wide issues remain, mainly in receipt/retired ticket types, phone photo capture, licensing/messaging, and legacy cloud tests.
+
+**Decision:** Batch-aware count behavior is implemented and its focused migration/API tests pass. Phase 3 as a whole is still NOT ACCEPTED because repository-wide analyzer errors remain, the legacy POS suite has one obsolete repair-route test failure, and FEFO concurrency/warehouse-transfer race coverage plus full end-to-end reconciliation evidence remain to be closed. Phase 4 stays blocked.
