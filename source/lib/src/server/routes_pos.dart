@@ -681,7 +681,8 @@ extension _PosRoutes on AbdulmalikErpServer {
           'VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
           [
             _uuid.v4(), id, p['id'], p['name'], quantityMilli ~/ 1000, quantityMilli, baseQtyMilli,
-            jsonEncode(batchAllocations), l['price'], serializedUnit?['cost_cents'] ?? p['cost_cents'],
+            jsonEncode(batchAllocations), l['price'],
+            serializedUnit?['cost_cents'] ?? (p['track_stock'] == 1 ? p['cost_cents'] : 0),
             serializedUnit?['id'], productUnit?['id'],
           ],
         );
@@ -718,6 +719,7 @@ extension _PosRoutes on AbdulmalikErpServer {
       }
       final costOfGoods = lines.fold<int>(0, (sum, line) {
         final p = line['product'] as Map<String, Object?>;
+        if (p['track_stock'] != 1) return sum;
         final unit = line['serializedUnit'] as Map<String, Object?>?;
         final cost = (unit?['cost_cents'] as int?) ?? (p['cost_cents'] as int);
         return sum + (cost * (line['baseQtyMilli'] as int) + 500) ~/ 1000;
@@ -935,10 +937,13 @@ extension _PosRoutes on AbdulmalikErpServer {
           (sale['paid_cents'] as int);
       final cashBack = (value - (due > 0 ? due : 0)).clamp(0, value);
       final returnId = _uuid.v4();
-      final returnedCost = plan.fold<int>(
-        0,
-        (sum, entry) => sum + ((entry.item['cost_cents'] as int) * entry.baseQtyMilli + 500) ~/ 1000,
-      );
+      final returnedCost = plan.fold<int>(0, (sum, entry) {
+        final productId = entry.item['product_id'] as String?;
+        if (productId == null) return sum;
+        final product = db.selectOne('SELECT track_stock FROM products WHERE id = ?', [productId]);
+        if (product == null || product['track_stock'] != 1) return sum;
+        return sum + ((entry.item['cost_cents'] as int) * entry.baseQtyMilli + 500) ~/ 1000;
+      });
       final returnNo = db.selectOne(
         'SELECT COALESCE(MAX(return_no), 0) + 1 AS n FROM sale_returns',
       )!['n'] as int;
