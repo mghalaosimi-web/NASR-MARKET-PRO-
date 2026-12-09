@@ -268,6 +268,47 @@ void main() {
     expect(reconciliation['isConsistent'], true);
   });
 
+  test('non-stock sales and returns do not post inventory COGS journals', () async {
+    final service = (await owner.post('/api/products', {
+      'name': 'خدمة غير مخزنية بتكلفة',
+      'category': 'خدمات',
+      'costCents': 500,
+      'priceCents': 1000,
+      'qty': 0,
+      'trackStock': false,
+    }))['product'] as Map<String, dynamic>;
+
+    final sale = await cashier.post('/api/sales', {
+      'items': [{'productId': service['id'], 'qty': 2}],
+      'payments': [{'method': 'cash', 'amountCents': 2000}],
+    });
+    final saleItem = (sale['items'] as List).single;
+    expect(saleItem['costCents'], 0);
+    final saleJournal = server.db.selectOne(
+      'SELECT SUM(l.debit_cents) AS debit, SUM(l.credit_cents) AS credit '
+      'FROM journal_lines l JOIN journal_entries e ON e.id = l.entry_id '
+      "WHERE e.source_type = 'sale' AND e.source_id = ?",
+      [sale['sale']['id']],
+    )!;
+    expect(saleJournal['debit'], 2000);
+    expect(saleJournal['credit'], 2000);
+
+    final returned = await cashier.post('/api/sales/${sale['sale']['id']}/return', {
+      'items': [{'saleItemId': saleItem['id'], 'qty': 1}],
+      'method': 'cash',
+    });
+    final returnJournal = server.db.selectOne(
+      'SELECT SUM(l.debit_cents) AS debit, SUM(l.credit_cents) AS credit '
+      'FROM journal_lines l JOIN journal_entries e ON e.id = l.entry_id '
+      "WHERE e.source_type = 'sale_return' AND e.source_id = ?",
+      [returned['returnId']],
+    )!;
+    expect(returnJournal['debit'], 1000);
+    expect(returnJournal['credit'], 1000);
+    final stored = (await owner.get('/api/products', query: {'q': 'خدمة غير مخزنية بتكلفة'}))['products'] as List;
+    expect(stored.single['qtyMilli'], 0);
+  });
+
   test('cash sales, expenses and closing the day reconcile the drawer', () async {
     final cashSaleProduct = await product('عملية بيع نقدية للاختبار', qty: 10, price: 5000);
     await cashier.post('/api/sales', {
