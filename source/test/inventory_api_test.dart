@@ -605,6 +605,70 @@ void main() {
     expect(transferMoves.every((move) => move['warehouseName'] != null), true);
   });
 
+  test('multi-batch transfer records FEFO lot movements once and remains idempotent', () async {
+    final product = await createProduct('تحويل متعدد الدفعات');
+    final productId = product['id'] as String;
+    final warehouse = (await owner.post('/api/warehouses', {
+      'name': 'مستودع متعدد الدفعات',
+      'code': 'MULTI-LOT',
+    }))['warehouse'] as Map<String, dynamic>;
+
+    await owner.post('/api/products/$productId/batches', {
+      'batchNumber': 'LOT-A',
+      'expiryDate': '2027-01-01',
+      'quantityMilli': 4000,
+      'costCents': 700,
+    });
+    await owner.post('/api/products/$productId/batches', {
+      'batchNumber': 'LOT-B',
+      'expiryDate': '2027-09-01',
+      'quantityMilli': 5000,
+      'costCents': 750,
+    });
+
+    final payload = {
+      'fromWarehouseId': 'default-warehouse',
+      'toWarehouseId': warehouse['id'],
+      'items': [{'productId': productId, 'quantityMilli': 6000}],
+      'idempotencyKey': 'multi-lot-transfer-001',
+    };
+    final first = await owner.post('/api/inventory/transfers', payload);
+    final replay = await owner.post('/api/inventory/transfers', payload);
+    final transferId = first['transfer']['id'] as String;
+    expect(replay['transfer']['id'], transferId);
+
+    final sourceBatches = (await owner.get('/api/products/$productId/batches'))['batches'] as List;
+    final destinationBatches = sourceBatches.where((batch) => batch['warehouseId'] == warehouse['id']).toList();
+    expect(destinationBatches.length, 2);
+    expect(destinationBatches.singleWhere((batch) => batch['batchNumber'] == 'LOT-A')['qtyMilli'], 4000);
+    expect(destinationBatches.singleWhere((batch) => batch['batchNumber'] == 'LOT-B')['qtyMilli'], 2000);
+
+    final ledger = server.db.select(
+      "SELECT warehouse_id, batch_id, qty_change_milli FROM stock_moves WHERE ref_type = 'transfer' AND ref_id = ?",
+      [transferId],
+    );
+    expect(ledger.length, 4);
+    int delta(String warehouseId, String batchId) => ledger.singleWhere(
+      (row) => row['warehouse_id'] == warehouseId && row['batch_id'] == batchId,
+    )['qty_change_milli'] as int;
+    final sourceA = sourceBatches.singleWhere((batch) => batch['warehouseId'] == 'default-warehouse' && batch['batchNumber'] == 'LOT-A');
+    final sourceB = sourceBatches.singleWhere((batch) => batch['warehouseId'] == 'default-warehouse' && batch['batchNumber'] == 'LOT-B');
+    final destinationA = destinationBatches.singleWhere((batch) => batch['batchNumber'] == 'LOT-A');
+    final destinationB = destinationBatches.singleWhere((batch) => batch['batchNumber'] == 'LOT-B');
+    expect(delta('default-warehouse', sourceA['id'] as String), -4000);
+    expect(delta('default-warehouse', sourceB['id'] as String), -2000);
+    expect(delta(warehouse['id'] as String, destinationA['id'] as String), 4000);
+    expect(delta(warehouse['id'] as String, destinationB['id'] as String), 2000);
+
+    final movementApi = await owner.get('/api/products/$productId/moves');
+    final transferMoves = (movementApi['moves'] as List).where((move) => move['refId'] == transferId).toList();
+    expect(transferMoves.length, 4);
+    expect(transferMoves.map((move) => move['batchNumber']).toSet(), {'LOT-A', 'LOT-B'});
+    expect(transferMoves.every((move) => move['warehouseId'] != null && move['warehouseName'] != null), true);
+    final reconciliation = await owner.get('/api/inventory/reconciliation');
+    expect(reconciliation['isConsistent'], true);
+  });
+
   test('inventory count approval posts exact stock difference and balanced journal', () async {
     final product = (await owner.post('/api/products', {
       'name': 'جرد المستودع',
