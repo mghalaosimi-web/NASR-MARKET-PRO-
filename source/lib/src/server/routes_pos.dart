@@ -324,6 +324,7 @@ extension _PosRoutes on AbdulmalikErpServer {
       final product = db.selectOne('SELECT * FROM products WHERE id = ?', [id]);
       if (product == null) throw ApiError(404, 'هذا الصنف غير موجود');
       if (product['serialized'] == 1) throw ApiError(400, 'تُضاف الأجهزة المسجلة بأرقام IMEI وتُحذف بصورة فردية، ولا تُدار من خلال الجرد');
+      if (product['track_stock'] != 1) throw ApiError(409, 'لا يمكن إجراء تسوية مخزون لصنف لا يتتبع المخزون');
       final batchCount = db.selectOne('SELECT COUNT(*) AS n FROM product_batches WHERE product_id = ?', [id])!['n'] as int;
       if (batchCount > 0) throw ApiError(409, 'هذا الصنف له تشغيلات؛ استخدم تسوية الدفعة حتى لا يختلف رصيد الدفعات عن رصيد المنتج');
       final currentMilli = (product['qty_milli'] as int?) ?? ((product['qty'] as int) * 1000);
