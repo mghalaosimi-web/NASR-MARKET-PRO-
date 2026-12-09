@@ -1,60 +1,47 @@
-# NASR MARKET PRO — Module Status
+# NASR MARKET PRO — 30-Module Status Matrix
 
 **Baseline:** `main@5e0661dc3f3a3cde748b8944f51977a7a3aa438f`  
-**Status labels:** Present = source exists; Partial = some workflows exist but acceptance is incomplete; Not proven = no adequate evidence; Blocked = known release blocker.
+**Evidence type:** remote static source/schema/test-tree inspection plus GitHub Actions logs. No local runtime test was executed.  
+**Status rule:** `Partial` means source structures exist but complete operational acceptance is not proven; `Not proven` means the evidence does not establish the behavior.
 
-This is a source/documentation status inventory, not a claim that a module is commercially complete.
+| # | Module | Status | Evidence inspected | Gap / acceptance condition |
+|---:|---|---|---|---|
+| 1 | Products | **Partial** | products schema; products_screen.dart; routes_inventory.dart; inventory_api_test.dart | SQLite-backed paths exist; CI compile currently fails; no end-to-end acceptance. |
+| 2 | Categories | **Partial** | products.category; inventory screen/routes | Category is a product field; no separately evidenced category master table. |
+| 3 | Units and packages | **Partial** | units, product_units, sale_items.unit_id; inventory schema tests | Unit records exist; legacy serialized units also exist; full retail workflow unproven. |
+| 4 | Unit conversion | **Partial** | product_units.factor_milli and dimension CHECK | Conversion metadata exists; rounding and cross-document consistency need tests. |
+| 5 | Inventory | **Partial** | stock_moves, warehouse_stock; routes_stock.dart/routes_inventory.dart | Stock APIs and ledger structures exist; aggregate reconciliation and negative-stock invariant not accepted. |
+| 6 | Batches | **Partial** | product_batches; batch/stock routes and tests | Batch schema and FEFO index exist; full batch lifecycle and costing not accepted. |
+| 7 | Expiry dates | **Partial** | product_batches.expiry_date; expiry index | Expiry data exists; expiry alerts/blocking and policy behavior not proven. |
+| 8 | FEFO | **Not proven** | idx_product_batches_fefo; batch routes | Index supports lookup order only; actual allocation correctness lacks verified execution evidence. |
+| 9 | Purchases | **Partial** | purchases, purchase_items; purchases_screen.dart; routes_inventory.dart | Purchase workflow exists in source; full receiving, reversal, settlement and reconciliation not accepted. |
+| 10 | Suppliers | **Partial** | suppliers, supplier_payments, supplier_refunds | Supplier records and payment structures exist; complete supplier subledger not proven. |
+| 11 | Sales | **Partial** | sales, sale_items, sale_returns; routes_pos.dart | Sales persistence and routes exist; atomicity, cancellation and reconciliation incomplete/unproven. |
+| 12 | POS | **Partial** | pos_screen.dart, cart.dart, routes_pos.dart, pos_test.dart | UI/API/test sources exist; current analyzer errors block build/test validation. |
+| 13 | Customer returns | **Partial** | sale_returns, sale_return_items; POS tests/routes | Return structures exist; cash/stock/COGS/journal reversal consistency requires verification. |
+| 14 | Supplier returns | **Partial** | purchase_returns, purchase_return_items, supplier_refunds | Return/refund structures exist; cash settlement and complete payable reversal not accepted. |
+| 15 | Customers | **Partial** | customers, customer_payments; customers_screen.dart; routes_customers.dart | Customer records and payments exist; balances and receivable reconciliation incomplete. |
+| 16 | Debts / receivables | **Partial** | customer_payments; sales paid/returned totals; accounting routes | Debt-related data exists; complete receivable subledger, aging and reversal behavior unproven. |
+| 17 | Cash / registers | **Partial** | register_sessions, cash_moves; cash_screen.dart | Cash movement/register structures exist; close, reconciliation and all operation coverage not accepted. |
+| 18 | Expenses | **Partial** | cash_moves.type/category and accounting routes | No separate expenses table identified; expense classification/posting needs workflow and ledger proof. |
+| 19 | Revenue | **Partial** | sales and journal structures; reports/accounting routes | Revenue can be represented through sales/journals; full recognition, reversals and reports not reconciled. |
+| 20 | Accounting | **Partial** | accounts, journal_entries, journal_lines; routes_accounting.dart | General-ledger foundation exists; complete posting/reversal, opening balances and period close unproven. |
+| 21 | Journal entries | **Partial** | journal_entries/journal_lines constraints and routes | Line-level checks exist; whole-entry balance and source coverage need tests. |
+| 22 | Reports | **Partial** | reports_screen.dart; routes_reports.dart; reports_test.dart | Report UI/API/tests exist; reconciliation to ledger/subledgers not accepted. |
+| 23 | Users | **Partial** | users/sessions tables; users_screen.dart; password/auth code | User/session source exists; full lifecycle and lockout/security verification incomplete. |
+| 24 | Roles / permissions | **Partial** | users.role CHECK; route authorization helpers; home_shell.dart | Role enum/data exists; comprehensive endpoint permission matrix and negative tests missing. |
+| 25 | Branches | **Partial** | branches table; branches_screen.dart; routes_org.dart | Branch structures exist; branch data isolation and multi-branch consistency not proven. |
+| 26 | Backup / restore | **Partial** | backup_service.dart; backup_restore_test.dart | Archive and restore code/tests exist; disposable full restore with DB/file/ledger reconciliation not evidenced. |
+| 27 | Offline operation | **Partial** | local SQLite, embedded server and local-first data path | Local database supports local operation; product-wide offline behavior and recovery not proven. |
+| 28 | Synchronization | **Partial** | sync_outbox; firebase_sync.dart; cloud tests | Outbox/Firebase code exists; remote worker, retry, idempotent delivery and conflict resolution not accepted. |
+| 29 | Commercial licensing | **Partial** | core/license.dart; license_screen.dart; license-maker/ | License issuance/validation code exists; tamper resistance, device binding, offline grace and commercial lifecycle need proof. |
+| 30 | Settings | **Partial** | settings/shop_settings_screen.dart; settings table; server settings routes | Settings UI/storage exist; scope, authorization and compatibility need full regression. |
 
-| Module / capability | Evidence in repository | Phase 1 assessment |
-|---|---|---|
-| Products/catalog/categories/barcodes | inventory feature and routes; products schema | Present; full acceptance not proven |
-| Units and package conversion | product_units and units schema; prior test/documentation evidence | Implemented foundation; edge-case acceptance required |
-| Inventory/stock movements | stock routes, stock_moves, warehouse_stock | Partial; reconciliation required |
-| Warehouses/transfers | warehouses and inventory transfer tables/routes | Partial; full operational acceptance required |
-| Batches/expiry/FEFO | product_batches and prior feature/CI evidence | Partial; batch count/valuation reconciliation remains open |
-| Purchases/suppliers | purchase routes and supplier/purchase tables | Partial; full receiving, return, settlement and cancellation acceptance required |
-| Customers/receivables | customer routes and payment tables | Partial; full subledger/GL reconciliation required |
-| Sales/POS/returns | POS routes, sales and sale-return tables | Partial; full cancellation/reversal and mixed-tender acceptance required |
-| Cash/register sessions | register_sessions and cash_moves | Partial; full close/reconciliation acceptance required |
-| Wallets/services/commissions | wallets, wallet_txns, services feature | Present foundation; provider integrations must not be inferred |
-| General ledger/accounting | accounts, journal_entries, journal_lines and accounting routes | Partial; complete source reversal, period close and reconciliation not proven |
-| Reports | report routes and UI | Partial; reports must reconcile to ledger/subledgers |
-| Employees/users/roles | users, sessions, user feature | Present; authorization matrix and negative API tests not fully audited |
-| Branches | branches schema and branch feature/routes | Present foundation; multi-branch isolation/sync acceptance not proven |
-| Outbox/sync | sync_outbox and optional Firebase code | Local persistence present; remote delivery/retry/conflict resolution not proven |
-| Backup/restore | backup service and restore tests | Implementation/tests present; full disposable restore drill not evidenced |
-| Security/cryptography | passwords, secret_box, auth and server code | Blocked pending transport/key-management acceptance |
-| Licensing | license core, license screen, license-maker utility | Present; tamper/device/offline commercial acceptance not proven |
-| Printing/barcodes | printing/PDF/receipt and barcode scan code | Present; hardware acceptance not proven |
-| Windows packaging | Windows workflow and Inno Setup script | Workflow exists; current main validation failure prevents acceptance |
-| Android | Android scaffolding and workflow | Experimental; not production accepted |
-| Repair/phone legacy | Historical schema/source references remain | Must be isolated from active supermarket UI/API while retaining historical data |
+## Cross-cutting findings
 
-## Known gaps to carry forward
-
-- Complete sales/purchase/source-document cancellation and reversal workflows.
-- Full idempotency coverage across every mutating endpoint.
-- Batch-level inventory counting.
-- Full supplier refund/settlement and customer/supplier subledger reconciliation.
-- Opening-balance and period-close completeness.
-- Wallet/bank/provider reconciliation and external API integrations.
-- Remote outbox worker, retry/backoff, idempotent delivery, and conflict resolution.
-- LAN transport encryption and standard AEAD/key lifecycle.
-- End-to-end restore rehearsal on clean and upgraded disposable databases.
-- Supermarket-only route/UI/report cleanup without loss of shared customer/product functions.
-- Current-main CI/analyzer failure and clean Windows installer evidence on the current accepted source.
-
-## Inventory coverage details
-
-- Recursive source tree: 110 Dart files total; 26 Dart files under test roots.
-- Server composition and the inspected route files: 98 literal route declarations across the 12 inspected files, including WebSocket and catch-all; backup route definitions are separate.
-- Database migration source: 45 distinct table declarations; migration list through v26.
-- These are static source counts only. They do not represent test case counts, live database contents, or authorization coverage.
-
-
-## Additional UI/route findings
-
-- The feature tree contains 13 folders and 23 `*_screen.dart` files.
-- The server folder contains 19 Dart files.
-- Including the separate backup service, 102 literal route declarations were found across 13 inspected route/composition files (100 HTTP declarations, one WebSocket, one catch-all).
-- `home_shell.dart` retains `Role.technician` in the staff role set and maps it to “Store clerk”; treat this as a legacy-label candidate requiring role/data compatibility review, not as proof of a technician UI module.
+- Current CI analyzer failure blocks confidence in whether the combined app compiles. Tests and Windows packaging were skipped in the latest inspected run.
+- Presence of screens, route files, tables or tests is not proof of a working user journey.
+- No module is labelled commercially complete in this audit.
+- No production DB, customer data or migration was accessed.
+- Legacy repair/phone tables and historic records must remain intact. Their removal from active UI/API must be a separate, reviewed compatibility effort.
+- Before module acceptance, require positive and negative API tests, fresh and upgraded DB tests, transaction/idempotency tests, business-ledger reconciliation, and a successful Windows build/install smoke test on the exact candidate SHA.
