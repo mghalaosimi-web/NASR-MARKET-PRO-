@@ -203,7 +203,7 @@ Directory _extractValidatedBackup(String zipPath, String parentDir) {
         throw const FormatException('SQLite integrity_check failed');
       }
       final version = database.userVersion;
-      if (version < 1 || version > 26) {
+      if (version < 1 || version > AppDb.currentSchemaVersion) {
         throw FormatException('Unsupported database schema version: $version');
       }
       final tables = database.select(
