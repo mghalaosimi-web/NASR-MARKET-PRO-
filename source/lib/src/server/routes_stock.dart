@@ -438,6 +438,9 @@ extension _StockRoutes on AbdulmalikErpServer {
       if (p['serialized'] == 1 || it.containsKey('units')) {
         throw ApiError(400, 'شراء الأجهزة التسلسلية وأرقام IMEI غير متاح في مشتريات السوبرماركت');
       }
+      if (p['track_stock'] != 1) {
+        throw ApiError(409, 'لا يمكن تسجيل فاتورة شراء لصنف لا يتتبع المخزون');
+      }
       final cost = _cents(it['unitCostCents'], 'سعر الشراء');
       final productUnitId = it['productUnitId'] as String?;
       Map<String, Object?>? productUnit;
