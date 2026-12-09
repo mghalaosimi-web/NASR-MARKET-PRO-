@@ -611,6 +611,18 @@ void main() {
     final countEntry = (journal['entries'] as List).singleWhere((e) => e['sourceType'] == 'inventory_count');
     expect(countEntry['debitCents'], 600);
     expect(countEntry['creditCents'], 600);
+
+    await expectApiError(
+      owner.post('/api/inventory/counts/$countId/items', {
+        'items': [{'productId': product['id'], 'actualQtyMilli': 9000}],
+      }),
+      409,
+    );
+    final persistedCount = await owner.get('/api/inventory/counts/$countId');
+    final persistedItem = (persistedCount['items'] as List).singleWhere(
+      (item) => item['productId'] == product['id'],
+    );
+    expect(persistedItem['actualQtyMilli'], 8500);
   });
 
   test('batch-aware inventory count adjusts each lot and aggregate stock atomically', () async {
