@@ -533,8 +533,9 @@ extension _InventoryRoutes on AbdulmalikErpServer {
         [transferId, number, fromId, toId, _optionalText(body, 'note'), u.id, now],
       );
       for (final item in items) {
-        final product = db.selectOne('SELECT id, qty_milli, name FROM products WHERE id = ? AND active = 1', [item.productId]);
+        final product = db.selectOne('SELECT id, qty_milli, name, track_stock FROM products WHERE id = ? AND active = 1', [item.productId]);
         if (product == null) throw ApiError(404, 'أحد أصناف التحويل غير موجود');
+        if (product['track_stock'] != 1) throw ApiError(409, 'لا يمكن تحويل صنف لا يتتبع المخزون');
         final globalQty = product['qty_milli'] as int;
         final sourceBalanceAtStart = db.selectOne(
           'SELECT qty_milli FROM warehouse_stock WHERE warehouse_id = ? AND product_id = ?',
@@ -960,7 +961,8 @@ extension _InventoryRoutes on AbdulmalikErpServer {
       }
       final available = batch['qty_milli'] as int;
       if (quantityMilli > available) throw ApiError(409, 'كمية التسوية تتجاوز رصيد الدفعة');
-      final product = db.selectOne('SELECT qty_milli FROM products WHERE id = ?', [productId])!;
+      final product = db.selectOne('SELECT qty_milli, track_stock FROM products WHERE id = ?', [productId])!;
+      if (product['track_stock'] != 1) throw ApiError(409, 'لا يمكن تسوية دفعة لصنف لا يتتبع المخزون');
       final productQty = product['qty_milli'] as int;
       if (quantityMilli > productQty) throw ApiError(409, 'رصيد المنتج أقل من رصيد الدفعة؛ أوقف التسوية وراجع المخزون');
       final warehouseId = batch['warehouse_id'] as String;
