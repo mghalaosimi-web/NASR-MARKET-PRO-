@@ -679,7 +679,13 @@ extension _PosRoutes on AbdulmalikErpServer {
         [id, number, customerId, session, subtotal, discount, total, paid, _optionalText(body, 'note'), u.id, now, idempotencyKey],
       );
       for (final l in lines) {
-        final p = l['product'] as Map<String, Object?>;
+        final plannedProduct = l['product'] as Map<String, Object?>;
+        final p = db.selectOne(
+          'SELECT * FROM products WHERE id = ? AND active = 1',
+          [plannedProduct['id']],
+        );
+        if (p == null) throw ApiError(409, 'أحد أصناف الفاتورة لم يعد متاحاً للبيع');
+        l['product'] = p;
         final serializedUnit = l['serializedUnit'] as Map<String, Object?>?;
         final productUnit = l['productUnit'] as Map<String, Object?>?;
         final quantityMilli = l['qtyMilli'] as int;
