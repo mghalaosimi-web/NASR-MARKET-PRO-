@@ -309,6 +309,17 @@ void main() {
     expect(stored.single['qtyMilli'], 0);
   });
 
+  test('stock tracking cannot be disabled after stock movement history exists', () async {
+    final p = await product('صنف له تاريخ حركة', qty: 1, cost: 500, price: 1000);
+    await cashier.post('/api/sales', {
+      'items': [{'productId': p['id'], 'qty': 1}],
+      'payments': [{'method': 'cash', 'amountCents': 1000}],
+    });
+    final stored = (await owner.get('/api/products', query: {'q': 'صنف له تاريخ حركة'}))['products'] as List;
+    expect(stored.single['qtyMilli'], 0);
+    await expectApiError(owner.patch('/api/products/${p['id']}', {'trackStock': false}), 409);
+  });
+
   test('cash sales, expenses and closing the day reconcile the drawer', () async {
     final cashSaleProduct = await product('عملية بيع نقدية للاختبار', qty: 10, price: 5000);
     await cashier.post('/api/sales', {
