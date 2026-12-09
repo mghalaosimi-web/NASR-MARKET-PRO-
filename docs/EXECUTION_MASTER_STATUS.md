@@ -231,3 +231,9 @@ No merge to main, deployment, production database access, data/table deletion, o
 - GitHub source verification confirms the getter, validator and test cases are present on this branch.
 - **Not runtime-verified in this session:** no Flutter/Dart checkout or disposable runtime is available through the current GitHub connection. The backup test and analyzer have not been run after these commits. Do not treat this change as tested or Phase 3 acceptance.
 - No build, deployment, production database operation, main-branch update, or historical migration edit was performed.
+
+### Follow-up: schema-version-independent backup fixtures — 2026-12-10
+
+- Replaced the backup test's literal v27/v28 fixtures with `AppDb.currentSchemaVersion` and `AppDb.currentSchemaVersion + 1`. This prevents the test from becoming stale when a later additive migration increments the supported schema.
+- Commit: `4476f373f2e6c19087a1d5478ae6f35d530a4f71`.
+- Source-level verification only. No Actions workflow was triggered, and no local Flutter/Dart runtime was available; test execution remains pending.
