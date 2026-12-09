@@ -200,3 +200,24 @@ Reasons: repository-wide analyzer failure remains documented; the branch has no 
 5. Re-review the resulting evidence and explicitly record a Phase 3 acceptance decision before any Phase 4 work.
 
 No merge to main, deployment, production database access, data/table deletion, or historical migration edit occurred.
+
+## Integration checkpoint — 2026-12-10
+
+### Branch integration
+- The Manus-created branch `fix/supermarket-demo-catalog-and-branch-names` was confirmed to be an ancestor of the Phase 3 implementation commit `662dccc996468efee08c8409d3d8daacc8ed9c06`.
+- The branch was fast-forwarded to `662dccc996468efee08c8409d3d8daacc8ed9c06`. This preserves the Manus branch history and brings in the 33 commits that had advanced `main`, plus the 54-commit Phase 3 implementation history on top of `main`.
+- Post-update comparison: `main...fix/supermarket-demo-catalog-and-branch-names` = 54 commits ahead, 0 behind.
+- `main` was not changed. No PR was merged into `main`, no deployment occurred, and no build was started.
+
+### Local hardening report reconciliation
+- The supplied `NASR_MARKET_PRO_EXECUTION_REPORT_AR.md` reports a local working branch named `work/complete-product-hardening-2026-12-10`, based on `662dccc996468efee08c8409d3d8daacc8ed9c06`, with 110 core tests, 3 local cloud-disabled tests, and 13 visual tests passing.
+- That branch name does not currently resolve to a remote GitHub branch, and the supplied archive contains reports and an image only—not a source patch or repository checkout.
+- Therefore the report's listed local hardening source edits are **not yet proven to be present in the remote Manus branch** and must not be represented as merged. The reported test results remain evidence for the local checkout described by the report, not for the current remote branch HEAD.
+- Reported changes needing source-level reconciliation include backup schema-version validation, receipt cleanup, open-license UI behavior, settings cleanup, report tests, cloud-disabled tests, visual goldens, and the lockfile updates.
+
+### Current gate and next resume point
+- Keep the current branch as the integration branch; keep `main` untouched.
+- First recover or reproduce the hardening source changes from the local checkout, then compare them file-by-file against this branch before committing.
+- Re-run the Phase 3 acceptance gates on the resulting exact commit: repository-wide analyzer, focused inventory/stock/schema/migration/POS suites, and isolated FEFO/transfer/reconciliation drills. Do not rely on historical test counts as current-HEAD evidence.
+- Phase 3 remains **NOT ACCEPTED** until those gates are closed. Phase 4 remains blocked by the master plan's acceptance sequence.
+- Windows build, installer packaging, Firebase production integration, and all other builds remain deferred until all planned development and verification work is complete, as explicitly requested.
