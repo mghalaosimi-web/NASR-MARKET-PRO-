@@ -101,6 +101,53 @@ void main() {
     }
   });
 
+  test('non-stock products cannot create or retain batch inventory', () async {
+    await expectApiError(
+      owner.post('/api/products', {
+        'name': 'خدمة بلا مخزون',
+        'category': 'خدمات',
+        'costCents': 0,
+        'priceCents': 500,
+        'qty': 2,
+        'trackStock': false,
+      }),
+      400,
+    );
+
+    final service = (await owner.post('/api/products', {
+      'name': 'خدمة غير مخزنية',
+      'category': 'خدمات',
+      'costCents': 0,
+      'priceCents': 500,
+      'qty': 0,
+      'trackStock': false,
+    }))['product'] as Map<String, dynamic>;
+    await expectApiError(
+      owner.post('/api/products/${service['id']}/batches', {
+        'batchNumber': 'SERVICE-LOT-01',
+        'quantityMilli': 1000,
+        'costCents': 0,
+      }),
+      409,
+    );
+
+    final tracked = await createProduct('صنف له سجل دفعات');
+    final trackedId = tracked['id'] as String;
+    await owner.post('/api/products/$trackedId/batches', {
+      'batchNumber': 'TRACKED-LOT-01',
+      'quantityMilli': 1000,
+      'costCents': 500,
+    });
+    await expectApiError(
+      owner.patch('/api/products/$trackedId', {'trackStock': false}),
+      409,
+    );
+    final stored = (await owner.get('/api/products', query: {'q': 'صنف له سجل دفعات'}))['products'] as List;
+    expect(stored.single['trackStock'], true);
+    final reconciliation = await owner.get('/api/inventory/reconciliation');
+    expect(reconciliation['isConsistent'], true);
+  });
+
   test('batch receipt updates product and warehouse stock and expiry report', () async {
     final product = await createProduct('سكر');
     final id = product['id'] as String;
