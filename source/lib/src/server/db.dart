@@ -9,6 +9,9 @@ class AppDb {
 
   final Database raw;
 
+  /// Highest schema version supported by this application build.
+  static int get currentSchemaVersion => _migrations.length;
+
   /// الجمل المجهزة بتتحفظ وتتعاد بدل ما SQLite يحللها من الأول مع كل طلب.
   final _statements = <String, PreparedStatement>{};
   static const _maxStatements = 300;
