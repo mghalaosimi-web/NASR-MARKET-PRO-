@@ -669,6 +669,51 @@ void main() {
     expect(reconciliation['isConsistent'], true);
   });
 
+  test('batch transfer rejects destination lot with a different manufacture date atomically', () async {
+    final product = await createProduct('دفعة بتاريخ إنتاج مختلف');
+    final productId = product['id'] as String;
+    final warehouse = (await owner.post('/api/warehouses', {
+      'name': 'مستودع الوجهة غير المتطابقة',
+      'code': 'LOT-MISMATCH',
+    }))['warehouse'] as Map<String, dynamic>;
+
+    await owner.post('/api/products/$productId/batches', {
+      'batchNumber': 'SAME-LOT-NO',
+      'warehouseId': 'default-warehouse',
+      'manufactureDate': '2026-01-01',
+      'expiryDate': '2027-12-01',
+      'quantityMilli': 5000,
+      'costCents': 800,
+    });
+    await owner.post('/api/products/$productId/batches', {
+      'batchNumber': 'SAME-LOT-NO',
+      'warehouseId': warehouse['id'],
+      'manufactureDate': '2026-02-01',
+      'expiryDate': '2027-12-01',
+      'quantityMilli': 1000,
+      'costCents': 800,
+    });
+
+    await expectApiError(
+      owner.post('/api/inventory/transfers', {
+        'fromWarehouseId': 'default-warehouse',
+        'toWarehouseId': warehouse['id'],
+        'items': [{'productId': productId, 'quantityMilli': 1000}],
+      }),
+      409,
+    );
+
+    final batches = (await owner.get('/api/products/$productId/batches'))['batches'] as List;
+    expect(batches.singleWhere((batch) => batch['warehouseId'] == 'default-warehouse')['qtyMilli'], 5000);
+    expect(batches.singleWhere((batch) => batch['warehouseId'] == warehouse['id'])['qtyMilli'], 1000);
+    expect(server.db.selectOne('SELECT COUNT(*) AS n FROM inventory_transfers')!['n'], 0);
+    expect(server.db.selectOne(
+      "SELECT COUNT(*) AS n FROM stock_moves WHERE ref_type = 'transfer'",
+    )!['n'], 0);
+    final reconciliation = await owner.get('/api/inventory/reconciliation');
+    expect(reconciliation['isConsistent'], true);
+  });
+
   test('inventory count approval posts exact stock difference and balanced journal', () async {
     final product = (await owner.post('/api/products', {
       'name': 'جرد المستودع',
