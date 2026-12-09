@@ -239,6 +239,16 @@ No merge to main, deployment, production database access, data/table deletion, o
 - Source-level verification only. No Actions workflow was triggered, and no local Flutter/Dart runtime was available; test execution remains pending.
 
 #
+## Inventory return quarantine correction — 2026-12-10
+
+- Fixed batch-aware sales returns: when the original sale batch is no longer active, returned stock is now restored into that batch with status quarantined instead of leaving positive quantity attached to a closed/damaged/expired status.
+- Active original batches remain active. Non-active source batches remain unavailable to FEFO sales until an owner explicitly reviews them; quarantined quantities can still be handled through the documented disposal workflow.
+- Reduced duplicate database reads by retrieving the batch status and warehouse in one query.
+- Added a POS regression test covering sale, full disposal of the remaining lot, partial return into the now-inactive original lot, rejection of resale while quarantined, subsequent disposal, and final inventory reconciliation.
+- Commit: 117fad7b8212ad27678af057fbea2191822a1d17; test commit: 472ead4775a341921807f9f7fed441f7b927c84e.
+- Source-level verification only. No Flutter/Dart runtime tests or analyzer were run in this session. Phase 3 remains NOT ACCEPTED pending runtime verification and the remaining acceptance gates.
+- No production data, schema migration, historical migration, main branch, build, or deployment was touched.
+
 ## Batch transfer ledger traceability correction — 2026-12-10
 
 - Corrected batch-tracked warehouse transfers to write one outbound stock-ledger row linked to the source batch and one inbound row linked to the destination batch for every allocated lot.
