@@ -524,6 +524,15 @@ extension _StockRoutes on AbdulmalikErpServer {
       for (final line in plan) {
         final p = line.product;
         final purchaseItemId = _uuid.v4();
+        if (line.batchNumber == null) {
+          final currentBatchCount = db.selectOne(
+            'SELECT COUNT(*) AS n FROM product_batches WHERE product_id = ?',
+            [p['id']],
+          )!['n'] as int;
+          if (currentBatchCount > 0) {
+            throw ApiError(409, 'الصنف أصبح يتتبع التشغيلات؛ يجب تحديد رقم التشغيلة في فاتورة الشراء');
+          }
+        }
         String? batchId;
         if (line.batchNumber != null) {
           final existingBatch = db.selectOne(
