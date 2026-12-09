@@ -593,6 +593,20 @@ extension _InventoryRoutes on AbdulmalikErpServer {
               'INSERT INTO inventory_transfer_items(id, transfer_id, product_id, source_batch_id, destination_batch_id, quantity_milli) VALUES(?, ?, ?, ?, ?, ?)',
               [_uuid.v4(), transferId, item.productId, source['id'], destinationBatchId, take],
             );
+            // Keep the stock ledger traceable at lot level on both sides of a transfer.
+            // The product-wide quantity does not change, so both rows retain globalQty.
+            db.execute(
+              'INSERT INTO stock_moves(product_id, qty_change, qty_after, qty_change_milli, qty_after_milli, warehouse_id, batch_id, reason, ref_type, ref_id, note, user_id, created_at) '
+              'VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+              [item.productId, -(take ~/ 1000), globalQty ~/ 1000, -take, globalQty, fromId,
+               source['id'], 'transfer_out', 'transfer', transferId, _optionalText(body, 'note'), u.id, now],
+            );
+            db.execute(
+              'INSERT INTO stock_moves(product_id, qty_change, qty_after, qty_change_milli, qty_after_milli, warehouse_id, batch_id, reason, ref_type, ref_id, note, user_id, created_at) '
+              'VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+              [item.productId, take ~/ 1000, globalQty ~/ 1000, take, globalQty, toId,
+               destinationBatchId, 'transfer_in', 'transfer', transferId, _optionalText(body, 'note'), u.id, now],
+            );
             remaining -= take;
           }
         } else {
@@ -628,16 +642,18 @@ extension _InventoryRoutes on AbdulmalikErpServer {
             [toId, item.productId, item.quantityMilli, now],
           );
         }
-        db.execute(
-          'INSERT INTO stock_moves(product_id, qty_change, qty_after, qty_change_milli, qty_after_milli, warehouse_id, reason, ref_type, ref_id, note, user_id, created_at) '
-          'VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-          [item.productId, -(item.quantityMilli ~/ 1000), globalQty ~/ 1000, -item.quantityMilli, globalQty, fromId, 'transfer_out', 'transfer', transferId, _optionalText(body, 'note'), u.id, now],
-        );
-        db.execute(
-          'INSERT INTO stock_moves(product_id, qty_change, qty_after, qty_change_milli, qty_after_milli, warehouse_id, reason, ref_type, ref_id, note, user_id, created_at) '
-          'VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-          [item.productId, item.quantityMilli ~/ 1000, globalQty ~/ 1000, item.quantityMilli, globalQty, toId, 'transfer_in', 'transfer', transferId, _optionalText(body, 'note'), u.id, now],
-        );
+        if (batchCount == 0) {
+          db.execute(
+            'INSERT INTO stock_moves(product_id, qty_change, qty_after, qty_change_milli, qty_after_milli, warehouse_id, reason, ref_type, ref_id, note, user_id, created_at) '
+            'VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+            [item.productId, -(item.quantityMilli ~/ 1000), globalQty ~/ 1000, -item.quantityMilli, globalQty, fromId, 'transfer_out', 'transfer', transferId, _optionalText(body, 'note'), u.id, now],
+          );
+          db.execute(
+            'INSERT INTO stock_moves(product_id, qty_change, qty_after, qty_change_milli, qty_after_milli, warehouse_id, reason, ref_type, ref_id, note, user_id, created_at) '
+            'VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+            [item.productId, item.quantityMilli ~/ 1000, globalQty ~/ 1000, item.quantityMilli, globalQty, toId, 'transfer_in', 'transfer', transferId, _optionalText(body, 'note'), u.id, now],
+          );
+        }
       }
       _recordOutbox('inventory.transfer.created', transferId, {
         'fromWarehouseId': fromId,
