@@ -130,6 +130,21 @@ void main() {
       }),
       409,
     );
+    await expectApiError(
+      owner.post('/api/products/${service['id']}/adjust', {
+        'qtyChangeMilli': 1000,
+        'reason': 'purchase',
+      }),
+      409,
+    );
+    await expectApiError(
+      owner.post('/api/purchases', {
+        'items': [{'productId': service['id'], 'qty': 1, 'unitCostCents': 100}],
+        'paidCents': 100,
+        'method': 'cash',
+      }),
+      409,
+    );
 
     final tracked = await createProduct('صنف له سجل دفعات');
     final trackedId = tracked['id'] as String;
