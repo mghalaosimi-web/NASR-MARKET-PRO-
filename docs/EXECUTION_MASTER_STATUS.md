@@ -221,3 +221,13 @@ No merge to main, deployment, production database access, data/table deletion, o
 - Re-run the Phase 3 acceptance gates on the resulting exact commit: repository-wide analyzer, focused inventory/stock/schema/migration/POS suites, and isolated FEFO/transfer/reconciliation drills. Do not rely on historical test counts as current-HEAD evidence.
 - Phase 3 remains **NOT ACCEPTED** until those gates are closed. Phase 4 remains blocked by the master plan's acceptance sequence.
 - Windows build, installer packaging, Firebase production integration, and all other builds remain deferred until all planned development and verification work is complete, as explicitly requested.
+
+## Backup schema compatibility correction — 2026-12-10
+
+- Exposed `AppDb.currentSchemaVersion` from the migration list so backup validation follows the schema supported by the running application instead of a hardcoded historical ceiling.
+- Updated backup archive validation to reject versions newer than the application schema while accepting supported older/current versions.
+- Updated `backup_restore_test.dart`: the valid backup fixture now uses schema v27, and a future v28 backup must be rejected.
+- Commits: `fb60809b615d517513ad9c0c18ef525276d731b5`, `68e7d36cc15186ed2043d08d6a422348449d43a0`, `d385e320c17afd0532fb1685deca2d87f6032ee0`.
+- GitHub source verification confirms the getter, validator and test cases are present on this branch.
+- **Not runtime-verified in this session:** no Flutter/Dart checkout or disposable runtime is available through the current GitHub connection. The backup test and analyzer have not been run after these commits. Do not treat this change as tested or Phase 3 acceptance.
+- No build, deployment, production database operation, main-branch update, or historical migration edit was performed.
