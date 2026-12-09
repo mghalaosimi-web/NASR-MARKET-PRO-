@@ -186,6 +186,9 @@ extension _PosRoutes on AbdulmalikErpServer {
     if (body['serialized'] == true) throw ApiError(400, 'الأصناف التسلسلية وأرقام IMEI غير مدعومة في كتالوج السوبرماركت');
     final qty = body['qty'] is int ? body['qty'] as int : 0;
     if (qty < 0) throw ApiError(400, 'رصيد أول المدة لا يمكن أن يكون سالباً');
+    if (body['trackStock'] == false && qty != 0) {
+      throw ApiError(400, 'لا يمكن تحديد رصيد أول المدة لصنف لا يتتبع المخزون');
+    }
     db.transaction(() {
       db.execute(
         'INSERT INTO products(id, name, barcode, category, cost_cents, price_cents, qty, low_stock, track_stock, serialized, warranty_months, notes, image_file_id, created_at, updated_at) '
@@ -231,6 +234,19 @@ extension _PosRoutes on AbdulmalikErpServer {
     final body = await _body(req);
     if (p['serialized'] == 1) throw ApiError(409, 'هذا سجل صنف تسلسلي تاريخي وغير متاح للتعديل في السوبرماركت');
     if (body['serialized'] == true) throw ApiError(400, 'الأصناف التسلسلية وأرقام IMEI غير مدعومة في السوبرماركت');
+    if (body['trackStock'] == false && p['track_stock'] == 1) {
+      final batchHistory = db.selectOne(
+        'SELECT 1 AS found FROM product_batches WHERE product_id = ? LIMIT 1',
+        [id],
+      );
+      final warehouseQty = db.selectOne(
+        'SELECT COALESCE(SUM(qty_milli), 0) AS quantity FROM warehouse_stock WHERE product_id = ?',
+        [id],
+      )!['quantity'] as int;
+      if ((p['qty_milli'] as int) != 0 || warehouseQty != 0 || batchHistory != null) {
+        throw ApiError(409, 'لا يمكن إيقاف تتبع المخزون قبل تصفية الرصيد وسجل الدفعات؛ عالج المخزون أولاً');
+      }
+    }
     // سعر الشراء بيبان لصاحب المحل بس، فالاستقبال مايقدرش يغيّره
     if (!u.isOwner && body.containsKey('costCents')) throw ApiError(403, 'يقتصر تعديل سعر الشراء على مالك المحل');
     final sets = <String, Object?>{};
