@@ -234,6 +234,11 @@ extension _InventoryRoutes on AbdulmalikErpServer {
     if (items is! List || items.isEmpty) throw ApiError(400, 'أدخل كميات الجرد الفعلية');
     final seenProducts = <String>{};
     db.transaction(() {
+      // Re-check inside the write transaction: approval may have completed after the
+      // initial read above. Never allow edits to an already-approved count.
+      final currentCount = db.selectOne('SELECT status FROM inventory_counts WHERE id = ?', [id]);
+      if (currentCount == null) throw ApiError(404, 'مستند الجرد غير موجود');
+      if (currentCount['status'] != 'draft') throw ApiError(409, 'لا يمكن تعديل جرد معتمد');
       for (final raw in items) {
         if (raw is! Map || raw['productId'] is! String) throw ApiError(400, 'بيانات صنف الجرد غير صحيحة');
         final productId = raw['productId'] as String;
