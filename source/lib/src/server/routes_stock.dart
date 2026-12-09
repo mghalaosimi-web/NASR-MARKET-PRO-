@@ -523,6 +523,16 @@ extension _StockRoutes on AbdulmalikErpServer {
       );
       for (final line in plan) {
         final p = line.product;
+        final currentProduct = db.selectOne(
+          'SELECT active, track_stock FROM products WHERE id = ?',
+          [p['id']],
+        );
+        if (currentProduct == null || currentProduct['active'] != 1) {
+          throw ApiError(409, 'أحد أصناف فاتورة الشراء لم يعد متاحاً');
+        }
+        if (currentProduct['track_stock'] != 1) {
+          throw ApiError(409, 'تغير إعداد تتبع المخزون للصنف؛ أعد إنشاء فاتورة الشراء');
+        }
         final purchaseItemId = _uuid.v4();
         if (line.batchNumber == null) {
           final currentBatchCount = db.selectOne(
