@@ -570,6 +570,113 @@ void main() {
     expect((stored['products'] as List).single['qtyMilli'], 20000);
   });
 
+  test('batch-tracked products require a batch number on every purchase receipt', () async {
+    final product = await createProduct('مخزون يتتبع التشغيلة');
+    final productId = product['id'] as String;
+    await owner.post('/api/products/$productId/batches', {
+      'batchNumber': 'TRACKED-PURCHASE-01',
+      'quantityMilli': 5000,
+      'costCents': 700,
+    });
+
+    await expectApiError(
+      owner.post('/api/purchases', {
+        'items': [{'productId': productId, 'qty': 1, 'unitCostCents': 700}],
+        'paidCents': 700,
+        'method': 'cash',
+      }),
+      409,
+    );
+    final stored = (await owner.get('/api/products', query: {'q': 'مخزون يتتبع التشغيلة'}))['products'] as List;
+    expect(stored.single['qtyMilli'], 5000);
+    expect((await owner.get('/api/purchases'))['purchases'], isEmpty);
+    expect((await owner.get('/api/inventory/reconciliation'))['isConsistent'], true);
+  });
+
+  test('repeated purchase receipt merges the same lot without duplicating it', () async {
+    final product = await createProduct('استلام نفس التشغيلة');
+    final productId = product['id'] as String;
+    final first = await owner.post('/api/purchases', {
+      'items': [{
+        'productId': productId,
+        'quantityMilli': 2000,
+        'unitCostCents': 500,
+        'batchNumber': 'RICE-LOT-01',
+        'manufactureDate': '2026-01-01',
+        'expiryDate': '2027-12-01',
+      }],
+      'paidCents': 1000,
+      'method': 'cash',
+    });
+    final second = await owner.post('/api/purchases', {
+      'items': [{
+        'productId': productId,
+        'quantityMilli': 3000,
+        'unitCostCents': 500,
+        'batchNumber': 'RICE-LOT-01',
+        'manufactureDate': '2026-01-01',
+        'expiryDate': '2027-12-01',
+      }],
+      'paidCents': 1500,
+      'method': 'cash',
+    });
+
+    final firstDetail = await owner.get('/api/purchases/${first['purchase']['id']}');
+    final secondDetail = await owner.get('/api/purchases/${second['purchase']['id']}');
+    final firstBatchId = (firstDetail['items'] as List).single['batchId'];
+    final secondBatchId = (secondDetail['items'] as List).single['batchId'];
+    expect(secondBatchId, firstBatchId);
+
+    final batches = (await owner.get('/api/products/$productId/batches'))['batches'] as List;
+    expect(batches.length, 1);
+    expect(batches.single['qtyMilli'], 5000);
+    expect(batches.single['receivedQtyMilli'], 5000);
+    final stored = (await owner.get('/api/products', query: {'q': 'استلام نفس التشغيلة'}))['products'] as List;
+    expect(stored.single['qtyMilli'], 5000);
+    expect((await owner.get('/api/inventory/reconciliation'))['isConsistent'], true);
+  });
+
+  test('purchase receipt rejects conflicting metadata for an existing lot atomically', () async {
+    final product = await createProduct('تشغيلة بيانات متعارضة');
+    final productId = product['id'] as String;
+    await owner.post('/api/purchases', {
+      'items': [{
+        'productId': productId,
+        'quantityMilli': 2000,
+        'unitCostCents': 500,
+        'batchNumber': 'CONFLICT-LOT-01',
+        'manufactureDate': '2026-01-01',
+        'expiryDate': '2027-12-01',
+      }],
+      'paidCents': 1000,
+      'method': 'cash',
+    });
+
+    await expectApiError(
+      owner.post('/api/purchases', {
+        'items': [{
+          'productId': productId,
+          'quantityMilli': 1000,
+          'unitCostCents': 500,
+          'batchNumber': 'CONFLICT-LOT-01',
+          'manufactureDate': '2026-02-01',
+          'expiryDate': '2027-12-01',
+        }],
+        'paidCents': 500,
+        'method': 'cash',
+      }),
+      409,
+    );
+    final batches = (await owner.get('/api/products/$productId/batches'))['batches'] as List;
+    expect(batches.length, 1);
+    expect(batches.single['qtyMilli'], 2000);
+    final purchases = (await owner.get('/api/purchases'))['purchases'] as List;
+    expect(purchases.length, 1);
+    final stored = (await owner.get('/api/products', query: {'q': 'تشغيلة بيانات متعارضة'}))['products'] as List;
+    expect(stored.single['qtyMilli'], 2000);
+    expect((await owner.get('/api/inventory/reconciliation'))['isConsistent'], true);
+  });
+
   test('fractional stock adjustment updates ledger and balanced write-off journal', () async {
     final product = (await owner.post('/api/products', {
       'name': 'جرد دقيق',
