@@ -239,11 +239,15 @@ extension _PosRoutes on AbdulmalikErpServer {
         'SELECT 1 AS found FROM product_batches WHERE product_id = ? LIMIT 1',
         [id],
       );
+      final stockHistory = db.selectOne(
+        'SELECT 1 AS found FROM stock_moves WHERE product_id = ? LIMIT 1',
+        [id],
+      );
       final warehouseQty = db.selectOne(
         'SELECT COALESCE(SUM(qty_milli), 0) AS quantity FROM warehouse_stock WHERE product_id = ?',
         [id],
       )!['quantity'] as int;
-      if ((p['qty_milli'] as int) != 0 || warehouseQty != 0 || batchHistory != null) {
+      if ((p['qty_milli'] as int) != 0 || warehouseQty != 0 || batchHistory != null || stockHistory != null) {
         throw ApiError(409, 'لا يمكن إيقاف تتبع المخزون قبل تصفية الرصيد وسجل الدفعات؛ عالج المخزون أولاً');
       }
     }
