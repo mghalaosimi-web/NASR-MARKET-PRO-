@@ -239,6 +239,17 @@ No merge to main, deployment, production database access, data/table deletion, o
 - Source-level verification only. No Actions workflow was triggered, and no local Flutter/Dart runtime was available; test execution remains pending.
 
 #
+## Batch-aware purchase receipt continuity correction — 2026-12-10
+
+- Purchase receipts for a product that already has batch history now require a batch number; the check is repeated inside the purchase transaction to close a race with concurrent batch creation.
+- Re-receiving an existing lot in the default warehouse now merges into the existing batch only when manufacture date, expiry date, and base-unit cost match and the existing lot is active or closed with zero quantity.
+- A closed empty lot may be reopened by a matching receipt. Quarantined/damaged/expired lots and metadata conflicts are rejected atomically.
+- New lot receipts still create a new batch, and each purchase item keeps the resolved batch ID. Warehouse stock, product stock, batch quantity, and the stock ledger are updated within the same transaction.
+- Added tests for mandatory batch numbers on batch-tracked products, same-lot receipt merging, conflicting metadata rollback, and reconciliation consistency.
+- Commits: ac85572c540674182152e944ff49ebb059cccc48, 8676ede43e2084657a75ba5060d7022828ce2c8d, 10db5495ba9133922542336e3def20477feccd89.
+- Static source verification only; no Flutter/Dart test or analyzer execution is claimed. Phase 3 remains NOT ACCEPTED until executable acceptance gates pass.
+- No schema migration, production database, historical data, main branch, build, or deployment was touched.
+
 ## Non-stock product inventory boundary correction — 2026-12-10
 
 - Closed paths that could post inventory/accounting activity for products configured not to track stock.
