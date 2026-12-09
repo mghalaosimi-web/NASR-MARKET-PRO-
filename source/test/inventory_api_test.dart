@@ -574,17 +574,35 @@ void main() {
       'quantityMilli': 5000,
       'costCents': 750,
     });
-    await owner.post('/api/inventory/transfers', {
+    final transfer = await owner.post('/api/inventory/transfers', {
       'fromWarehouseId': 'default-warehouse',
       'toWarehouseId': warehouse['id'],
       'items': [{'productId': id, 'quantityMilli': 2000}],
     });
+    final transferId = transfer['transfer']['id'] as String;
 
     final sourceBatches = (await owner.get('/api/products/$id/batches'))['batches'] as List;
     expect(sourceBatches.singleWhere((b) => b['warehouseId'] == 'default-warehouse')['qtyMilli'], 3000);
     expect(sourceBatches.singleWhere((b) => b['warehouseId'] == warehouse['id'])['qtyMilli'], 2000);
     final destinationStock = await owner.get('/api/warehouses/${warehouse['id']}/stock');
     expect((destinationStock['items'] as List).single['quantityMilli'], 2000);
+
+    final ledgerRows = server.db.select(
+      "SELECT warehouse_id, batch_id, qty_change_milli FROM stock_moves WHERE ref_type = 'transfer' AND ref_id = ? ORDER BY warehouse_id",
+      [transferId],
+    );
+    expect(ledgerRows.length, 2);
+    final sourceBatchId = sourceBatches.singleWhere((b) => b['warehouseId'] == 'default-warehouse')['id'];
+    final destinationBatchId = sourceBatches.singleWhere((b) => b['warehouseId'] == warehouse['id'])['id'];
+    expect(ledgerRows.singleWhere((row) => row['warehouse_id'] == 'default-warehouse')['batch_id'], sourceBatchId);
+    expect(ledgerRows.singleWhere((row) => row['warehouse_id'] == warehouse['id'])['batch_id'], destinationBatchId);
+    expect(ledgerRows.map((row) => row['qty_change_milli']).toSet(), {-2000, 2000});
+
+    final movementApi = await owner.get('/api/products/$id/moves');
+    final transferMoves = (movementApi['moves'] as List).where((move) => move['refId'] == transferId).toList();
+    expect(transferMoves.length, 2);
+    expect(transferMoves.every((move) => move['batchId'] != null && move['batchNumber'] == 'COLD-LOT-01'), true);
+    expect(transferMoves.every((move) => move['warehouseName'] != null), true);
   });
 
   test('inventory count approval posts exact stock difference and balanced journal', () async {
