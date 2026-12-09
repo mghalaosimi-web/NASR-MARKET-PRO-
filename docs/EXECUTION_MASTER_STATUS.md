@@ -237,3 +237,10 @@ No merge to main, deployment, production database access, data/table deletion, o
 - Replaced the backup test's literal v27/v28 fixtures with `AppDb.currentSchemaVersion` and `AppDb.currentSchemaVersion + 1`. This prevents the test from becoming stale when a later additive migration increments the supported schema.
 - Commit: `4476f373f2e6c19087a1d5478ae6f35d530a4f71`.
 - Source-level verification only. No Actions workflow was triggered, and no local Flutter/Dart runtime was available; test execution remains pending.
+
+### Inventory count write-guard hardening — 2026-12-10
+
+- Added a second inventory-count existence/status check inside the same SQLite write transaction that updates count lines. The earlier pre-transaction check remains for fast error reporting; the in-transaction check closes the race where approval could complete between the initial read and the write transaction.
+- Added regression coverage: once a count is approved, a later item-update request must return HTTP 409 and leave the approved actual quantity unchanged.
+- Commits: `45adb5f51a80c5f1152000bde24892e813d05d48`, `82f97c0c511bed73308fc1a294cf5997c12da32a`.
+- Static source inspection only. Tests/analyzer have not been run on this head; no build or deployment was started.
