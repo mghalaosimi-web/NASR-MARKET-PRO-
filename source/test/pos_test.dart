@@ -215,6 +215,59 @@ void main() {
     expect(cash['session']['expectedCashCents'], 10000);
   });
 
+  test('returning goods to an inactive original batch quarantines them for review', () async {
+    final p = await product('مرتجع إلى دفعة تالفة', qty: 0, cost: 500, price: 1000);
+    final received = await owner.post('/api/products/${p['id']}/batches', {
+      'batchNumber': 'RETURN-DAMAGED-01',
+      'expiryDate': '2027-12-01',
+      'quantityMilli': 5000,
+      'costCents': 500,
+    });
+    final batchId = received['batch']['id'] as String;
+
+    final sale = await cashier.post('/api/sales', {
+      'items': [{'productId': p['id'], 'qty': 2}],
+      'payments': [{'method': 'cash', 'amountCents': 2000}],
+    });
+    final saleItemId = (sale['items'] as List).single['id'] as String;
+
+    await owner.post('/api/products/${p['id']}/batches/$batchId/dispose', {
+      'quantityMilli': 3000,
+      'reason': 'damage',
+      'note': 'إتلاف الرصيد المتبقي قبل استلام المرتجع',
+    });
+    final damaged = (await owner.get('/api/products/${p['id']}/batches'))['batches'] as List;
+    expect(damaged.single['status'], 'damaged');
+    expect(damaged.single['qtyMilli'], 0);
+
+    await cashier.post('/api/sales/${sale['sale']['id']}/return', {
+      'items': [{'saleItemId': saleItemId, 'qty': 1}],
+      'method': 'cash',
+    });
+    final returned = (await owner.get('/api/products/${p['id']}/batches'))['batches'] as List;
+    expect(returned.single['qtyMilli'], 1000);
+    expect(returned.single['status'], 'quarantined');
+
+    await expectApiError(
+      cashier.post('/api/sales', {
+        'items': [{'productId': p['id'], 'qty': 1}],
+        'payments': [{'method': 'cash', 'amountCents': 1000}],
+      }),
+      409,
+    );
+
+    await owner.post('/api/products/${p['id']}/batches/$batchId/dispose', {
+      'quantityMilli': 1000,
+      'reason': 'damage',
+      'note': 'إتلاف المرتجع بعد فحصه',
+    });
+    final afterDisposal = (await owner.get('/api/products/${p['id']}/batches'))['batches'] as List;
+    expect(afterDisposal.single['qtyMilli'], 0);
+    expect(afterDisposal.single['status'], 'damaged');
+    final reconciliation = await owner.get('/api/inventory/reconciliation');
+    expect(reconciliation['isConsistent'], true);
+  });
+
   test('cash sales, expenses and closing the day reconcile the drawer', () async {
     final cashSaleProduct = await product('عملية بيع نقدية للاختبار', qty: 10, price: 5000);
     await cashier.post('/api/sales', {
