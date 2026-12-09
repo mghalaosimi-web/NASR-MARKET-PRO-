@@ -94,14 +94,13 @@ The following are direct declarations from `source/pubspec.yaml`; versions are p
 
 | Package | Declared constraint | Observed responsibility / impact |
 |---|---|---|
-| `sdk` | ^3.13.4 | Direct dependency; confirm actual import/use before removal |
 | `archive` | ^4.3.0 | Direct dependency; confirm actual import/use before removal |
 | `barcode_widget` | ^2.0.4 | Direct dependency; confirm actual import/use before removal |
 | `crypto` | ^3.0.7 | Direct dependency; confirm actual import/use before removal |
 | `cryptography` | ^2.9.0 | Direct dependency; confirm actual import/use before removal |
 | `file_selector` | ^1.1.0 | Direct dependency; confirm actual import/use before removal |
-| `flutter` | sdk: flutter | Direct dependency; confirm actual import/use before removal |
-| `flutter_localizations` | sdk: flutter | Direct dependency; confirm actual import/use before removal |
+| `flutter` | SDK/local | Direct dependency; confirm actual import/use before removal |
+| `flutter_localizations` | SDK/local | Direct dependency; confirm actual import/use before removal |
 | `flutter_riverpod` | ^3.4.3 | Direct dependency; confirm actual import/use before removal |
 | `http` | ^1.6.0 | Direct dependency; confirm actual import/use before removal |
 | `image` | ^4.10.1 | Direct dependency; confirm actual import/use before removal |
@@ -122,21 +121,18 @@ The following are direct declarations from `source/pubspec.yaml`; versions are p
 | `uuid` | ^4.6.0 | Direct dependency; confirm actual import/use before removal |
 | `web_socket_channel` | ^3.0.3 | Direct dependency; confirm actual import/use before removal |
 | `xml` | ^7.0.1 | Direct dependency; confirm actual import/use before removal |
-| `flutter_test` | sdk: flutter | Direct dependency; confirm actual import/use before removal |
-| `flutter_lints` | ^6.0.0 | Direct dependency; confirm actual import/use before removal |
-| `flutter_launcher_icons` | ^0.14.4 | Direct dependency; confirm actual import/use before removal |
-| `integration_test` | sdk: flutter | Direct dependency; confirm actual import/use before removal |
-| `file_selector_platform_interface` | ^2.7.0 | Direct dependency; confirm actual import/use before removal |
-| `assets` | - assets/fonts/Cairo-Regular.ttf | Direct dependency; confirm actual import/use before removal |
-| `fonts` | - family: Cairo | Direct dependency; confirm actual import/use before removal |
-| `image_path` | assets/icon/app_icon.png | Direct dependency; confirm actual import/use before removal |
-| `android` | true | Direct dependency; confirm actual import/use before removal |
-| `adaptive_icon_background` | "#1B4FD8" | Direct dependency; confirm actual import/use before removal |
-| `adaptive_icon_foreground` | assets/icon/app_icon_foreground.png | Direct dependency; confirm actual import/use before removal |
-| `min_sdk_android` | 24 | Direct dependency; confirm actual import/use before removal |
-| `windows` | generate: true | Direct dependency; confirm actual import/use before removal |
 
-Flutter SDK dependencies: `flutter`, `flutter_localizations`, `flutter_test` and `integration_test`. Dev dependencies include `flutter_lints`, `flutter_launcher_icons` and `file_selector_platform_interface`. The exact resolved graph, transitive packages and advisories were not independently scanned in this remote audit; no dependency was upgraded or removed.
+Dev dependencies:
+
+| Package | Declared constraint |
+|---|---|
+| `flutter_test` | SDK/local |
+| `flutter_lints` | ^6.0.0 |
+| `flutter_launcher_icons` | ^0.14.4 |
+| `integration_test` | SDK/local |
+| `file_selector_platform_interface` | ^2.7.0 |
+
+The exact resolved graph, transitive packages and advisories were not independently scanned in this remote audit; no dependency was upgraded or removed.
 
 ### Source dependency/impact graph
 
