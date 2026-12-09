@@ -238,7 +238,18 @@ No merge to main, deployment, production database access, data/table deletion, o
 - Commit: `4476f373f2e6c19087a1d5478ae6f35d530a4f71`.
 - Source-level verification only. No Actions workflow was triggered, and no local Flutter/Dart runtime was available; test execution remains pending.
 
-### Inventory count write-guard hardening — 2026-12-10
+#
+## Batch transfer ledger traceability correction — 2026-12-10
+
+- Corrected batch-tracked warehouse transfers to write one outbound stock-ledger row linked to the source batch and one inbound row linked to the destination batch for every allocated lot.
+- Non-batch transfers retain the existing two aggregate ledger rows. Batch-tracked transfers no longer also write duplicate aggregate rows.
+- Extended the product movement API with warehouse and batch identifiers/names so the movement history exposes the lot-level traceability already stored in the ledger.
+- Added regression assertions for source/destination batch linkage, signed milli-quantity deltas, and the movement API response.
+- No schema migration was required: stock_moves.batch_id and warehouse_id already exist.
+- Source and test edits are committed on the working branch. Runtime tests/analyzer remain pending because no Flutter/Dart runner is available in this session. Phase 3 remains NOT ACCEPTED until runtime and end-to-end gates pass.
+- No production database, historical data, old migration, main branch, build, or deployment was touched.
+
+## Inventory count write-guard hardening — 2026-12-10
 
 - Added a second inventory-count existence/status check inside the same SQLite write transaction that updates count lines. The earlier pre-transaction check remains for fast error reporting; the in-transaction check closes the race where approval could complete between the initial read and the write transaction.
 - Added regression coverage: once a count is approved, a later item-update request must return HTTP 409 and leave the approved actual quantity unchanged.
