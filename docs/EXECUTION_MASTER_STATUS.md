@@ -243,10 +243,12 @@ No merge to main, deployment, production database access, data/table deletion, o
 
 - Corrected batch-tracked warehouse transfers to write one outbound stock-ledger row linked to the source batch and one inbound row linked to the destination batch for every allocated lot.
 - Non-batch transfers retain the existing two aggregate ledger rows. Batch-tracked transfers no longer also write duplicate aggregate rows.
-- Extended the product movement API with warehouse and batch identifiers/names so the movement history exposes the lot-level traceability already stored in the ledger.
-- Added regression assertions for source/destination batch linkage, signed milli-quantity deltas, and the movement API response.
+- Extended the product movement API with warehouse and batch identifiers/names so the movement history exposes lot-level traceability.
+- Added regression coverage for single-lot and multi-lot FEFO transfers, source/destination batch linkage, exact signed milli-quantity deltas, API movement details, idempotent replay without duplicate ledger rows, and reconciliation consistency.
+- Added a metadata guard: an existing destination lot must match manufacture date, expiry date, and unit cost before a transfer can merge stock into it. A mismatch rejects the transfer atomically.
 - No schema migration was required: stock_moves.batch_id and warehouse_id already exist.
-- Source and test edits are committed on the working branch. Runtime tests/analyzer remain pending because no Flutter/Dart runner is available in this session. Phase 3 remains NOT ACCEPTED until runtime and end-to-end gates pass.
+- Commits: ac818ab75bc789cd790e10e784502f8cfe05f6d1, 36ede5cc6fd9bd00949bfac5d4d0a69d8f5424c2, a996b9e045dd15e21d40dad7d368314f4970b10a, 77f049b17c67144120317e0b4004386b83313d47, a527f6bc1010e5866dd4a8f3634927e9237d60c6, 0d5b603018cb466013e61216ca87f0f22057de80.
+- Source-level verification only. Runtime tests/analyzer remain pending because no Flutter/Dart runner is available in this session. Phase 3 remains NOT ACCEPTED until runtime and end-to-end gates pass.
 - No production database, historical data, old migration, main branch, build, or deployment was touched.
 
 ## Inventory count write-guard hardening — 2026-12-10
