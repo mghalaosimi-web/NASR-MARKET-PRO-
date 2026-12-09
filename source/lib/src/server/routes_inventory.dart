@@ -813,6 +813,9 @@ extension _InventoryRoutes on AbdulmalikErpServer {
     final product = db.selectOne('SELECT * FROM products WHERE id = ?', [productId]);
     if (product == null) throw ApiError(404, 'الصنف غير موجود');
     if (product['serialized'] == 1) throw ApiError(400, 'الأجهزة ذات IMEI لا تستقبل كدفعات');
+    if (product['track_stock'] != 1) {
+      throw ApiError(409, 'لا يمكن استلام دفعات لصنف لا يتتبع المخزون');
+    }
     final batchNumber = _requiredText(body, 'batchNumber', 'رقم التشغيلة');
     final qtyMilli = body['quantityMilli'];
     if (qtyMilli is! int || qtyMilli <= 0 || qtyMilli > 1000000000000) {
@@ -1039,6 +1042,10 @@ extension _InventoryRoutes on AbdulmalikErpServer {
   List<Map<String, Object?>> _consumeProductBatches(String productId, int baseQtyMilli) {
     final count = db.selectOne('SELECT COUNT(*) AS n FROM product_batches WHERE product_id = ?', [productId])!['n'] as int;
     if (count == 0) return const [];
+    final product = db.selectOne('SELECT track_stock FROM products WHERE id = ?', [productId]);
+    if (product == null || product['track_stock'] != 1) {
+      throw ApiError(409, 'الصنف المرتبط بدفعات لا يتتبع المخزون؛ أوقف البيع وراجع إعداد الصنف');
+    }
     final today = DateTime.now().toIso8601String().substring(0, 10);
     // POS has no warehouse selector yet, so sales are fulfilled only from
     // the main warehouse, matching the legacy non-batch stock movement path.
