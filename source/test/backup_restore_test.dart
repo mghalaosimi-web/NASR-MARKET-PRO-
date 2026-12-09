@@ -23,7 +23,7 @@ void main() {
     db.execute('CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)');
     db.execute("INSERT INTO shop(id, name) VALUES ('shop-1', 'Test shop')");
     db.execute("INSERT INTO settings(key, value) VALUES ('marker', '$marker')");
-    db.userVersion = 27;
+    db.userVersion = AppDb.currentSchemaVersion;
     db.close();
     return File(path);
   }
@@ -62,7 +62,7 @@ void main() {
   test('rejects a backup created by a newer unsupported schema version', () {
     final source = makeDatabase('${dir.path}/future.db', 'future-schema');
     final db = sqlite3.open(source.path);
-    db.userVersion = 28;
+    db.userVersion = AppDb.currentSchemaVersion + 1;
     db.close();
     final zip = makeArchive('${dir.path}/future.zip', source);
     expect(backupArchiveIsValid(zip.path), isFalse);
