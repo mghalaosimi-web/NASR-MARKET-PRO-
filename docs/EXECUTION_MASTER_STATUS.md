@@ -254,12 +254,12 @@ No merge to main, deployment, production database access, data/table deletion, o
 
 - Closed paths that could post inventory/accounting activity for products configured not to track stock.
 - Product creation rejects a non-zero opening quantity when stock tracking is disabled, preventing an opening inventory journal without a corresponding stock movement.
-- Product updates cannot disable stock tracking while product quantity, warehouse quantity, batch history, or any stock-movement history exists.
-- Batch receipt and FEFO batch consumption require stock tracking. Stock adjustments, purchase invoices, warehouse transfers, and batch disposal reject non-stock products rather than silently skipping stock updates while continuing the accounting transaction.
+- Product updates cannot disable stock tracking while product quantity, warehouse quantity, batch history, or any stock-movement history exists. The guard and product update now execute inside one write transaction to prevent a concurrent receipt/sale from crossing the check.
+- Batch receipt, FEFO batch consumption, sale product eligibility, and purchase product eligibility are revalidated inside their write transactions. Stock adjustments, purchase invoices, warehouse transfers, and batch disposal reject non-stock products rather than silently skipping stock updates while continuing the accounting transaction.
 - Non-stock sales now snapshot zero inventory cost and do not post cost-of-goods-sold / inventory journal lines; returns of non-stock sales likewise do not reverse inventory cost.
-- Added regression coverage for non-stock opening quantity, batch receipt, stock adjustment, purchase, disabling tracking with batch history, and sale/return journal totals.
-- Commits: 6a0e93548ac371749362f7f3ee987aca8d98f6f6, dfa307a590a3b81659b9005626ad5b608f93c3d7, 0e5f1264de5edd5a6c11d17d04f63fa28cdc405d, 1b03fde1de91373250ac31fad0806c0bf45d0486, e4366d5ff75e06ca71597513634ca9209288f7d4, f9e0a1c5ad9ee3d1b8c7703440b3ea64fd8027fd, 857419c13ecb296683d6915cfeab1e51fdfcb128, 33af859c18673dc9704d269dd6cedaee22932605, ed2b2504f41636790ea1fa2d81eee45ae28c5f3e.
-- Static source verification only; no runtime tests/analyzer were run. Phase 3 remains NOT ACCEPTED pending executable verification and full reconciliation drills.
+- Added regression coverage for non-stock opening quantity, batch receipt, stock adjustment, purchase, disabling tracking with batch history and with zero balance but ledger history, and sale/return journal totals.
+- Commits: 6a0e93548ac371749362f7f3ee987aca8d98f6f6, dfa307a590a3b81659b9005626ad5b608f93c3d7, 0e5f1264de5edd5a6c11d17d04f63fa28cdc405d, 1b03fde1de91373250ac31fad0806c0bf45d0486, e4366d5ff75e06ca71597513634ca9209288f7d4, f9e0a1c5ad9ee3d1b8c7703440b3ea64fd8027fd, 857419c13ecb296683d6915cfeab1e51fdfcb128, 33af859c18673dc9704d269dd6cedaee22932605, ed2b2504f41636790ea1fa2d81eee45ae28c5f3e, 2d46d86dfe149bd3fb3490644b19d80affb9b00f, a47938cd7b298a6d25cb55c6fd4d15d6086fc7eb, e94a782326913a90cb9e0c6e388a87d1ccca95e0, 2b221da3d44aa7a2060c105c75d46a951e4b9d96, b10dc53e1ba18e2d0cb551de6340a5229ebd30c6.
+- Static source verification only; no Flutter/Dart tests or analyzer were run. Phase 3 remains NOT ACCEPTED pending executable verification and full reconciliation drills.
 - No migration, production database, historical records, main branch, build, or deployment was touched.
 
 
