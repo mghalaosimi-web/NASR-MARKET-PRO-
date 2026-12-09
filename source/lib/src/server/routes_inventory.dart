@@ -1106,18 +1106,19 @@ extension _InventoryRoutes on AbdulmalikErpServer {
       final canReturn = soldFromBatch - alreadyReturned;
       if (canReturn <= 0) continue;
       final take = canReturn < remaining ? canReturn : remaining;
-      final batch = db.selectOne('SELECT status FROM product_batches WHERE id = ?', [batchId]);
+      final batch = db.selectOne('SELECT status, warehouse_id FROM product_batches WHERE id = ?', [batchId]);
       if (batch == null) throw ApiError(409, 'دفعة البيع الأصلية غير موجودة؛ لا يمكن إتمام المرتجع بأمان');
-      final batchDetails = db.selectOne('SELECT warehouse_id FROM product_batches WHERE id = ?', [batchId]);
-      if (batchDetails == null) throw ApiError(409, 'دفعة البيع الأصلية غير موجودة؛ لا يمكن إتمام المرتجع بأمان');
+      // Returned goods from a non-active lot must never become saleable automatically.
+      // Quarantine also makes the returned quantity available for explicit inspection/disposal.
+      final restoredStatus = batch['status'] == 'active' ? 'active' : 'quarantined';
       db.execute(
-        'UPDATE product_batches SET qty_milli = qty_milli + ?, updated_at = ? WHERE id = ?',
-        [take, now, batchId],
+        'UPDATE product_batches SET qty_milli = qty_milli + ?, status = ?, updated_at = ? WHERE id = ?',
+        [take, restoredStatus, now, batchId],
       );
       db.execute(
         'INSERT INTO warehouse_stock(warehouse_id, product_id, qty_milli, updated_at) VALUES(?, ?, ?, ?) '
         'ON CONFLICT(warehouse_id, product_id) DO UPDATE SET qty_milli = qty_milli + excluded.qty_milli, updated_at = excluded.updated_at',
-        [batchDetails['warehouse_id'], saleItem['product_id'], take, now],
+        [batch['warehouse_id'], saleItem['product_id'], take, now],
       );
       final index = updated.indexWhere((row) => row['batchId'] == batchId);
       if (index >= 0) {
