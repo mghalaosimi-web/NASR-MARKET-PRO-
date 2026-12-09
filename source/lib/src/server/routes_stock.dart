@@ -459,6 +459,14 @@ extension _StockRoutes on AbdulmalikErpServer {
       final batchNumberRaw = it['batchNumber'];
       if (batchNumberRaw != null && batchNumberRaw is! String) throw ApiError(400, 'رقم التشغيلة غير صحيح');
       final batchNumber = (batchNumberRaw as String?)?.trim();
+      if (batchNumber != null && batchNumber.isEmpty) throw ApiError(400, 'رقم التشغيلة لا يمكن أن يكون فارغاً');
+      final existingBatchCount = db.selectOne(
+        'SELECT COUNT(*) AS n FROM product_batches WHERE product_id = ?',
+        [p['id']],
+      )!['n'] as int;
+      if (existingBatchCount > 0 && batchNumber == null) {
+        throw ApiError(409, 'الصنف يتتبع التشغيلات؛ يجب تحديد رقم التشغيلة في كل فاتورة شراء');
+      }
       String? batchDate(Object? raw, String label) {
         if (raw == null || raw == '') return null;
         if (raw is! String || raw.length != 10 || raw[4] != '-' || raw[7] != '-') {
@@ -516,13 +524,33 @@ extension _StockRoutes on AbdulmalikErpServer {
       for (final line in plan) {
         final p = line.product;
         final purchaseItemId = _uuid.v4();
-        final batchId = line.batchNumber == null ? null : _uuid.v4();
-        if (batchId != null) {
-          db.execute(
-            'INSERT INTO product_batches(id, product_id, warehouse_id, batch_number, manufacture_date, expiry_date, received_qty_milli, qty_milli, cost_cents, status, source_type, source_id, created_by, created_at, updated_at) '
-            "VALUES(?, ?, 'default-warehouse', ?, ?, ?, ?, ?, ?, 'active', 'purchase', ?, ?, ?, ?)",
-            [batchId, p['id'], line.batchNumber, line.manufactureDate, line.expiryDate, line.baseQtyMilli, line.baseQtyMilli, line.baseCost, id, u.id, now, now],
+        String? batchId;
+        if (line.batchNumber != null) {
+          final existingBatch = db.selectOne(
+            'SELECT * FROM product_batches WHERE product_id = ? AND warehouse_id = ? AND batch_number = ?',
+            [p['id'], 'default-warehouse', line.batchNumber],
           );
+          if (existingBatch == null) {
+            batchId = _uuid.v4();
+            db.execute(
+              'INSERT INTO product_batches(id, product_id, warehouse_id, batch_number, manufacture_date, expiry_date, received_qty_milli, qty_milli, cost_cents, status, source_type, source_id, created_by, created_at, updated_at) '
+              "VALUES(?, ?, 'default-warehouse', ?, ?, ?, ?, ?, ?, 'active', 'purchase', ?, ?, ?, ?)",
+              [batchId, p['id'], line.batchNumber, line.manufactureDate, line.expiryDate, line.baseQtyMilli, line.baseQtyMilli, line.baseCost, id, u.id, now, now],
+            );
+          } else {
+            final canReopenClosed = existingBatch['status'] == 'closed' && existingBatch['qty_milli'] == 0;
+            if ((existingBatch['status'] != 'active' && !canReopenClosed) ||
+                existingBatch['manufacture_date'] != line.manufactureDate ||
+                existingBatch['expiry_date'] != line.expiryDate ||
+                existingBatch['cost_cents'] != line.baseCost) {
+              throw ApiError(409, 'بيانات التشغيلة الموجودة لا تطابق فاتورة الشراء أو أن حالتها لا تسمح بالاستلام');
+            }
+            batchId = existingBatch['id'] as String;
+            db.execute(
+              "UPDATE product_batches SET qty_milli = qty_milli + ?, received_qty_milli = received_qty_milli + ?, status = 'active', updated_at = ? WHERE id = ?",
+              [line.baseQtyMilli, line.baseQtyMilli, now, batchId],
+            );
+          }
           db.execute(
             'INSERT INTO warehouse_stock(warehouse_id, product_id, qty_milli, updated_at) VALUES(?, ?, ?, ?) '
             'ON CONFLICT(warehouse_id, product_id) DO UPDATE SET qty_milli = warehouse_stock.qty_milli + excluded.qty_milli, updated_at = excluded.updated_at',
