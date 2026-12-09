@@ -851,6 +851,16 @@ extension _InventoryRoutes on AbdulmalikErpServer {
           final replay = _idempotencyReplay('batch_receive', key, idempotencyBody);
           if (replay != null) { replayed = true; return replay; }
         }
+        final currentProduct = db.selectOne(
+          'SELECT active, serialized, track_stock FROM products WHERE id = ?',
+          [productId],
+        );
+        if (currentProduct == null || currentProduct['active'] != 1) {
+          throw ApiError(409, 'الصنف لم يعد متاحاً لاستلام دفعات');
+        }
+        if (currentProduct['serialized'] == 1 || currentProduct['track_stock'] != 1) {
+          throw ApiError(409, 'تغير إعداد الصنف؛ لا يمكن استلام دفعة له');
+        }
         db.execute(
           'INSERT INTO product_batches(id, product_id, warehouse_id, batch_number, manufacture_date, expiry_date, received_qty_milli, qty_milli, cost_cents, status, source_type, created_by, created_at, updated_at) '
           "VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', 'manual_receipt', ?, ?, ?)",
