@@ -239,6 +239,17 @@ No merge to main, deployment, production database access, data/table deletion, o
 - Source-level verification only. No Actions workflow was triggered, and no local Flutter/Dart runtime was available; test execution remains pending.
 
 #
+## Non-stock product inventory boundary correction — 2026-12-10
+
+- Closed paths that could post inventory/accounting activity for products configured not to track stock.
+- Product creation now rejects a non-zero opening quantity when stock tracking is disabled, preventing a journaled opening inventory value with no stock movement.
+- Product updates cannot disable stock tracking while product quantity, warehouse quantity, or any batch history exists.
+- Batch receipt and FEFO batch consumption require stock tracking. Stock adjustments and purchase invoices reject non-stock products rather than silently skipping stock updates while continuing the accounting transaction.
+- Added regression coverage for non-stock opening quantity, batch receipt, stock adjustment, purchase, and disabling tracking on a product with batch history.
+- Commits: 6a0e93548ac371749362f7f3ee987aca8d98f6f6, dfa307a590a3b81659b9005626ad5b608f93c3d7, 0e5f1264de5edd5a6c11d17d04f63fa28cdc405d, 1b03fde1de91373250ac31fad0806c0bf45d0486, e4366d5ff75e06ca71597513634ca9209288f7d4.
+- Static source verification only; no runtime tests/analyzer were run. Phase 3 remains NOT ACCEPTED pending executable verification and full reconciliation drills.
+- No migration, production database, historical records, main branch, build, or deployment was touched.
+
 ## Inventory return quarantine correction — 2026-12-10
 
 - Fixed batch-aware sales returns: when the original sale batch is no longer active, returned stock is now restored into that batch with status quarantined instead of leaving positive quantity attached to a closed/damaged/expired status.
