@@ -381,7 +381,11 @@ extension _PosRoutes on AbdulmalikErpServer {
 
   Object? _productMoves(Request req, AuthUser u) {
     final rows = db.select(
-      'SELECT m.*, u.name AS user_name FROM stock_moves m LEFT JOIN users u ON u.id = m.user_id WHERE m.product_id = ? ORDER BY m.id DESC LIMIT 200',
+      'SELECT m.*, u.name AS user_name, w.name AS warehouse_name, b.batch_number AS batch_number '
+      'FROM stock_moves m LEFT JOIN users u ON u.id = m.user_id '
+      'LEFT JOIN warehouses w ON w.id = m.warehouse_id '
+      'LEFT JOIN product_batches b ON b.id = m.batch_id '
+      'WHERE m.product_id = ? ORDER BY m.id DESC LIMIT 200',
       [req.params['id']],
     );
     return {
@@ -392,6 +396,10 @@ extension _PosRoutes on AbdulmalikErpServer {
                 'changeMilli': m['qty_change_milli'] ?? ((m['qty_change'] as int) * 1000),
                 'afterMilli': m['qty_after_milli'] ?? ((m['qty_after'] as int) * 1000),
                 'reason': m['reason'],
+                'warehouseId': m['warehouse_id'],
+                'warehouseName': m['warehouse_name'],
+                'batchId': m['batch_id'],
+                'batchNumber': m['batch_number'],
                 'refType': m['ref_type'],
                 'refId': m['ref_id'],
                 'note': m['note'],
