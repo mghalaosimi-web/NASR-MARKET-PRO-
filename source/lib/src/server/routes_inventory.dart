@@ -574,6 +574,7 @@ extension _InventoryRoutes on AbdulmalikErpServer {
             } else {
               final canReopenClosed = destination['status'] == 'closed' && destination['qty_milli'] == 0;
               if ((destination['status'] != 'active' && !canReopenClosed) ||
+                  destination['manufacture_date'] != source['manufacture_date'] ||
                   destination['expiry_date'] != source['expiry_date'] ||
                   destination['cost_cents'] != source['cost_cents']) {
                 throw ApiError(409, 'دفعة الوجهة موقوفة أو بياناتها لا تطابق بيانات دفعة المصدر');
