@@ -139,3 +139,28 @@ The phase-3 branch now includes an owner-facing physical stock-count workflow, a
 Latest focused runtime evidence: 55 tests passed across inventory API, stock, schema, migrations, and POS suites (29 inventory API tests). Fresh isolated SQLite: schema v27, integrity check ok, zero foreign-key violations, 47 tables. Focused analysis of the touched implementation and tests has no errors. Repository-wide analysis remains non-clean: 37 errors / 102 diagnostics in retired receipt/ticket, license/messages, and cloud-test areas. Phase 3 remains pending final acceptance; phase 4 remains blocked.
 
 See docs/PHASE3_CONTINUATION_2026-12-09.md for commands, scope, and detailed evidence.
+
+
+## Scheduled run checkpoint — 2026-12-09 07:47 Asia/Aden
+
+### Repository state re-verified
+- Default branch: `main` at `5e0661dc3f3a3cde748b8944f51977a7a3aa438f`.
+- Working branch: `work/phase-3-inventory-implementation-2026-12-09` at `7cdf895a029589f3c00535a905d5ec9e75fe49e4`.
+- Working branch is 52 commits ahead of main and 0 behind; no merge or deployment was performed.
+- The working branch contains the Phase 3 implementation and evidence documents, including migration v27 and the 55-test focused continuation report.
+
+### Gate decision before phases 6–7
+- Phase 1: NOT ACCEPTED. Existing status says ownership/write-site inventory, dependency-cycle verification and exhaustive contracts were not proven.
+- Phase 2: NOT ACCEPTED. Existing status says isolated fresh/historical migration, integrity, restore and reconciliation drills were not executed.
+- Phase 3: NOT ACCEPTED. Batch-aware counting is implemented on the working branch, but the latest evidence still reports 37 repository-wide analyzer errors / 102 diagnostics and outstanding end-to-end reconciliation review. The 55 passing focused tests are meaningful but do not override the explicit phase rejection.
+- Phase 4: BLOCKED by the Phase 3 acceptance gate.
+- Phases 5–7: NOT STARTED / NOT ELIGIBLE. No evidence-based acceptance record for phases 4 or 5 exists in the current execution status, so phase 6 and phase 7 cannot safely begin.
+
+### Work performed in this checkpoint
+- Re-read the repository metadata, branch list, current main commit, working branch tree, phase status, Phase 3 continuation, runtime validation and batch-count design evidence.
+- Compared `main...work/phase-3-inventory-implementation-2026-12-09`: 52 commits ahead, 0 behind. The comparison shows Phase 3 changes in inventory API, migration/schema, UI and tests.
+- No application source was modified in this checkpoint. No tests or analyzer were run in this checkpoint because the available GitHub repository connector provides repository reads/writes but no disposable shell checkout or Flutter/Dart runtime for this run.
+- No new test result is claimed. Prior 55-test results are cited only as recorded in `docs/PHASE3_CONTINUATION_2026-12-09.md`, not as freshly rerun here.
+
+### Decision
+**STOP at the Phase 3 gate. Do not implement phases 6 or 7.** Starting them would bypass explicit failed prerequisites and would make their results unauditable. Resume by closing the remaining Phase 3 acceptance items, then define and accept phases 4 and 5 before phase 6. No migration, production DB, historical data, main branch, or deployment was changed in this checkpoint.
