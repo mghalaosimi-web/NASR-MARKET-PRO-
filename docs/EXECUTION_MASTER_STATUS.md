@@ -469,3 +469,30 @@ These are fresh exact-checkout results, not inherited historical counts. Passing
 **STOP — phases 7–9 remain NOT STARTED; the project is not closed.** Resume by resolving current-head Phase 3 analyzer/test failures, completing exact-head inventory and backup/restore reconciliation drills, obtaining evidence-based acceptance for phases 1–3, and then proceeding through phases 4–6 in order. Phase 7 may begin only after phase 6 is accepted.
 
 This checkpoint records evidence only. No application source, tests, migration, production data, or historical records were modified.
+
+
+## Continuation checkpoint — test-fixture repairs and branch CI activation — 2026-12-10
+
+### Changes committed on the requested branch
+- `source/test/backup_restore_test.dart`: imported `AppDb` directly from `src/server/db.dart`, resolving the known test compile error caused by relying on the API server library to re-export that class.
+- `source/test/inventory_api_test.dart`: the cross-table barcode regression fixture now creates an explicit base unit before attempting to update a package unit. Previously the first unit was implicitly the immutable base unit, so the test reached the intentional HTTP 400 guard before exercising the intended duplicate-barcode HTTP 409 path. The production immutability guard was not weakened.
+- `source/test/pos_test.dart`: the non-stock sale cost assertion now reads sale detail through the owner API. Cost snapshots are intentionally omitted from the cashier response; the test now validates the stored zero cost without requiring the server to disclose purchase cost to a reception user.
+- `.github/workflows/windows-release.yml`: added the requested working branch to push validation and included the execution status document in the path filter. The workflow's validate job runs dependency resolution, repository-wide analysis, the default test suite and visual previews. The Windows installer job remains gated to main push or explicit workflow dispatch with its boolean input enabled.
+
+### Commits
+- Backup test import: `9cb5af04bb0a3cc9766bad1c099aae9cd7f78e18`.
+- Barcode test fixture: `736148a38ee678e77ea01ba92caf6e58617236b7`.
+- POS owner-only cost assertion: `9ed50f303061b505292cc10f64ff80643f13b0b3`.
+- CI branch activation: `dce15c8f6e8681527a4864252b6552cb16551322`, followed by path-filter refinement `5c5e4b8b332460a35347d63f45d7f7f6a9bce84a`.
+
+### Actual CI evidence
+- Workflow run `48560646427` on `dce15c8f6e8681527a4864252b6552cb16551322` completed **FAILURE** at `flutter analyze --no-fatal-infos`. The analyzer reported 102 issues, including unresolved references in legacy receipt/ticket code, the license screen, cloud tests and visual tests. Because analysis failed, the all-tests and visual-preview steps were skipped.
+- Runs `48560754965`, `48560766051`, and `48560817423` were observed queued/in progress for subsequent branch commits when this checkpoint was recorded. They are not passes and their eventual conclusions must be checked before accepting any test repair.
+- The CI run above predates the barcode and POS fixture corrections. No claim is made that those corrected tests pass until a run on the corresponding commit completes.
+
+### Gate decision
+- Phase 1: NOT ACCEPTED.
+- Phase 2: NOT ACCEPTED.
+- Phase 3: NOT ACCEPTED. The analyzer gate has a fresh failure, and current-head test execution remains pending. Inventory reconciliation, migration matrix and restore acceptance remain outstanding.
+- Phases 4–9 remain blocked/not eligible under the dependency order. No Phase 7–9 implementation or acceptance is claimed.
+- No production database, historical migration, `main`, release build or deployment was changed.
