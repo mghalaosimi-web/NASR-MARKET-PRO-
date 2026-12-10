@@ -136,10 +136,10 @@ extension _StockRoutes on AbdulmalikErpServer {
       _recordOutbox('supplier.payment', paymentId, {'supplierId': id, 'amountCents': amount, 'method': method.name});
       final response = <String, Object?>{'supplier': _supplierJson(s)};
       if (key != null) _rememberIdempotency('supplier_payment:$id', key, body, response);
+      if (!paymentReplayed) _audit(u.id, 'supplier.payment', 'supplier', id, '${s['name']}: ${_money(amount)}');
       return response;
     });
     if (!paymentReplayed) {
-      _audit(u.id, 'supplier.payment', 'supplier', id, '${s['name']}: ${_money(amount)}');
       _broadcast('suppliers');
       _broadcast('cash');
     }
@@ -202,10 +202,10 @@ extension _StockRoutes on AbdulmalikErpServer {
         'supplierBalanceCents': _supplierBalance(supplierId),
       };
       if (key != null) _rememberIdempotency('supplier_refund', key, idempotencyBody, response);
+      if (!refundReplayed) _audit(u.id, 'supplier.refund', 'supplier', supplierId, '${_money(amount)}');
       return response;
     });
     if (!refundReplayed) {
-      _audit(u.id, 'supplier.refund', 'supplier', supplierId, '${_money(amount)}');
       _broadcast('suppliers');
       _broadcast('cash');
     }
@@ -385,10 +385,10 @@ extension _StockRoutes on AbdulmalikErpServer {
       });
       final result = <String, Object?>{'return': {'id': returnId, 'number': number, 'totalCents': total}};
       if (key != null) _rememberIdempotency('purchase_return', key, idempotencyBody, result);
+      if (!replayed) _audit(u.id, 'purchase.return', 'purchase', purchaseId, 'مرتجع شراء');
       return result;
     });
     if (!replayed) {
-      _audit(u.id, 'purchase.return', 'purchase', purchaseId, 'مرتجع شراء');
       _broadcast('products');
       _broadcast('stock');
       _broadcast('suppliers');
@@ -664,13 +664,13 @@ extension _StockRoutes on AbdulmalikErpServer {
           },
         ],
       });
+      _audit(u.id, 'purchase.create', 'purchase', id, '#$number ${_money(total)}');
       return number;
     });
     if (reusedPurchaseId != null) {
       final row = db.selectOne('$_purchaseSelect WHERE p.id = ?', [reusedPurchaseId])!;
       return {'purchase': _purchaseSummary(row), 'number': number};
     }
-    _audit(u.id, 'purchase.create', 'purchase', id, '#$number ${_money(total)}');
     _broadcast('products');
     _broadcast('units');
     _broadcast('suppliers');
