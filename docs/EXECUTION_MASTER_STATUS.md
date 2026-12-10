@@ -502,3 +502,38 @@ This checkpoint records evidence only. No application source, tests, migration, 
 - Updated the validation workflow so the full test suite and visual-preview suite execute with `if: always()` after analysis, rather than being skipped solely because the analyzer step failed. This preserves analyzer failure as a failing gate while exposing independent test failures in the same run.
 - Commit: `d466f0c0e043735e2e0ceb6e852949788df78e63`.
 - This workflow-only change does not represent a test pass. A subsequent run on the latest branch head is required to observe the new step behavior.
+
+
+## Continuation checkpoint — prerequisite test repair and CI green — 2026-12-10
+
+### Source and test repairs
+- Removed retired phone-repair receipt paths from `print_service.dart` and `receipt_pdf.dart`, retaining supermarket sale receipts, barcode labels and the device receipt-printer selection function.
+- Replaced the unsupported paid-activation screen with an accurate open-edition status page backed by the existing `GET /api/license` endpoint. No paid activation API or commercial licensing system was added.
+- Removed the settings guide link that depended on an undefined tracking-site URL.
+- Removed the unused server import of the legacy secret-box module; this does **not** constitute secret-management or encryption hardening.
+- Replaced obsolete phone-repair visual tests with supermarket sale receipt visuals and removed obsolete cloud tests that referenced removed ticket synchronization APIs. Added a current test proving cloud sync is opt-in and local setup creates no cloud credentials.
+- Rewrote license and report tests against the current supermarket API, preserving owner-only report access and checking sale/return/expense/stock arithmetic.
+- Restored the receipt-printer selection helper after the first cleanup pass exposed that it had been removed with the retired ticket-printing functions.
+
+### Final validation evidence for source commit
+- Source commit: `f0766b8c931b9e061575cfc7ecf754add0edec65`.
+- GitHub Actions run: `48562158763` — **completed successfully**.
+- `flutter analyze --no-fatal-infos`: **exit success**. The analyzer reported 65 remaining info-level diagnostics; no warning/error diagnostics were emitted in this run.
+- `flutter test`: **122 tests passed**.
+- `flutter test test_visual --update-goldens`: **13 tests passed**, including desktop/phone dashboard, POS, products, cash, reports and shell previews, sale receipt PDF and app icon checks.
+- Visual preview artifact uploaded successfully: artifact ID `16412418298`, available from workflow run `48562158763`.
+- The backup/restore suite ran as part of the 122 tests, including successful temporary-database restore, SQLite integrity preflight, corrupt/newer-schema rejection, path-traversal rejection and rollback on an asset-swap failure. This is automated temporary-data evidence, **not** a production restore drill.
+
+### Gate status after this run
+- Phase 1: NOT ACCEPTED — complete system inventory and independent review of all mutation surfaces remain outstanding.
+- Phase 2: NOT ACCEPTED — complete historical migration matrix and production-equivalent schema-upgrade evidence remain outstanding.
+- Phase 3: automated analysis/tests are green on the recorded commit, but the phase remains NOT ACCEPTED until full business reconciliation, all migration/restore acceptance evidence and remaining operational checks are independently reviewed.
+- Phases 4–6: NOT ACCEPTED / blocked by the dependency gate.
+- Phases 7–9: NOT IMPLEMENTED / NOT ACCEPTED. No branch-scope authorization matrix, security/key-management hardening, commercial licensing, production restore drill, performance benchmark, Windows/Android release build or release sign-off is claimed.
+- The open-edition backend still reports `plan: open`; commercial licensing is not implemented. The old XOR/HMAC secret-box code has not been replaced with a managed-key authenticated-encryption design.
+- No production database was accessed or changed. No deployment, release, PR merge or `main` update occurred.
+
+### Repository state at this checkpoint
+- Requested branch: `fix/supermarket-demo-catalog-and-branch-names`.
+- `main` observed at `5e0661dc3f3a3cde748b8944f51977a7a3aa438f` during the comparison; no write was made to `main`.
+- Latest source commit validated by CI: `f0766b8c931b9e061575cfc7ecf754add0edec65`.
