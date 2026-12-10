@@ -1093,11 +1093,11 @@ extension _PosRoutes on AbdulmalikErpServer {
         'replayed': false,
       };
       if (idempotencyKey != null) _rememberIdempotency('sale_return', idempotencyKey, idempotencyBody, response);
+      _audit(u.id, 'sale.return', 'sale', id, '#$returnNo ${_money(value)}');
       return response;
     });
 
     if (result['replayed'] != true) {
-      _audit(u.id, 'sale.return', 'sale', id, '#${result['returnNumber']} ${_money(result['returnValueCents'] as int)}');
       _broadcast('products');
       _broadcast('sales');
       _broadcast('cash');
