@@ -97,7 +97,7 @@ void main() {
       'lib/src/server/routes_stock.dart',
     ];
     final routePattern = RegExp(
-      r"\\b(?:r|router)\\.(get|post|put|patch|delete)\\s*\\(\\s*(?:'([^']+)'|\\"([^\\"]+)\\")\\s*,\\s*([A-Za-z_]\\w*)",
+      r'''\\b(?:r|router)\\.(get|post|put|patch|delete)\\s*\\(\\s*(?:'([^']+)'|"([^"]+)")\\s*,\\s*([A-Za-z_]\\w*)''',
       multiLine: true,
     );
     const publicRoutes = {
