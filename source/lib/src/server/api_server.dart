@@ -23,7 +23,6 @@ import '../core/payment_method.dart';
 import 'db.dart';
 import 'discovery.dart';
 import 'passwords.dart';
-import 'secret_box.dart';
 
 part 'firebase_sync.dart';
 part 'shared_validators.dart';

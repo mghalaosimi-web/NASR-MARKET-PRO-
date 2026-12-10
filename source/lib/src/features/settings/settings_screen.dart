@@ -217,18 +217,6 @@ class SettingsScreen extends ConsumerWidget {
               onTap: () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => const LogsScreen())),
             ),
           ),
-          if (trackingSiteUrl.isNotEmpty) ...[
-            const SectionTitle('المساعدة'),
-            Card(
-              child: ListTile(
-                leading: const Icon(Icons.menu_book_rounded),
-                title: const Text('دليل الاستخدام'),
-                subtitle: const Text('شرح جميع وظائف البرنامج خطوة بخطوة'),
-                trailing: const Icon(Icons.open_in_new_rounded),
-                onTap: () => launchUrl(Uri.parse('$trackingSiteUrl/guide'), mode: LaunchMode.externalApplication),
-              ),
-            ),
-          ],
           const SizedBox(height: 24),
           Center(
             child: Text('$appName $appVersion',
