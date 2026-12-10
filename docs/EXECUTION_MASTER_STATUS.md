@@ -496,3 +496,9 @@ This checkpoint records evidence only. No application source, tests, migration, 
 - Phase 3: NOT ACCEPTED. The analyzer gate has a fresh failure, and current-head test execution remains pending. Inventory reconciliation, migration matrix and restore acceptance remain outstanding.
 - Phases 4–9 remain blocked/not eligible under the dependency order. No Phase 7–9 implementation or acceptance is claimed.
 - No production database, historical migration, `main`, release build or deployment was changed.
+
+
+### CI diagnostic improvement — 2026-12-10
+- Updated the validation workflow so the full test suite and visual-preview suite execute with `if: always()` after analysis, rather than being skipped solely because the analyzer step failed. This preserves analyzer failure as a failing gate while exposing independent test failures in the same run.
+- Commit: `d466f0c0e043735e2e0ceb6e852949788df78e63`.
+- This workflow-only change does not represent a test pass. A subsequent run on the latest branch head is required to observe the new step behavior.
