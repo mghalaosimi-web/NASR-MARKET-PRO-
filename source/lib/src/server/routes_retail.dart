@@ -3,8 +3,8 @@ part of 'api_server.dart';
 /// Endpoints مشتركة لواجهة السوبرماركت، مستقلة عن نظام تذاكر الصيانة.
 extension _RetailRoutes on AbdulmalikErpServer {
   void _registerRetailRoutes(Router r) {
-    r.get('/api/staff', _authed(_listRetailStaff));
-    r.get('/api/dashboard', _authed(_retailDashboard));
+    r.get('/api/staff', _authed(_listRetailStaff, only: _cashStaff));
+    r.get('/api/dashboard', _authed(_retailDashboard, only: _cashStaff));
   }
 
   Object? _listRetailStaff(Request req, AuthUser u) {
