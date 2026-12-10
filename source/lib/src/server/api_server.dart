@@ -322,8 +322,8 @@ class AbdulmalikErpServer {
         'VALUES(?, ?, ?, ?, ?, \'owner\', 1, ?, ?)',
         [userId, branchId, ownerName, username, passwordHash, now, now],
       );
+      _audit(userId, 'shop.setup', 'shop', shopId, shopName);
     });
-    _audit(userId, 'shop.setup', 'shop', shopId, shopName);
     final user = db.selectOne('SELECT * FROM users WHERE id = ?', [userId])!;
     return {'token': _createSession(userId, body['deviceName']), 'user': _publicUser(user)};
   }
@@ -368,8 +368,8 @@ class AbdulmalikErpServer {
       db.execute('UPDATE users SET password_hash = ?, updated_at = ? WHERE id = ?', [hashPassword(password), nowIso(), u.id]);
       // نخرج من كل الأجهزة الأخرى ونسيب الجهاز الحالي بس
       db.execute('DELETE FROM sessions WHERE user_id = ? AND token_hash <> ?', [u.id, u.tokenHash]);
+      _audit(u.id, 'user.password', 'user', u.id, null);
     });
-    _audit(u.id, 'user.password', 'user', u.id, null);
     return {'ok': true};
   }
 
