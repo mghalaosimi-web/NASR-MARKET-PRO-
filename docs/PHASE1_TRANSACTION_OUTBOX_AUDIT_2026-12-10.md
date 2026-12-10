@@ -114,3 +114,25 @@ Remaining gaps:
 - The complete API DTO/error-code/role-resource-branch contract inventory is still outstanding.
 
 **Acceptance decision unchanged:** Phase 1 remains NOT ACCEPTED. These test results establish selected transaction rollback behavior only; they do not establish full-system audit coverage, outbox delivery, complete authorization, or phases 7–9 readiness. No production database, `main`, deployment or release was touched.
+
+
+## 8. Additional inventory and chart-of-accounts audit fixes — 2026-12-10
+
+The remaining single-row inventory/account-master mutations identified in the preceding checkpoint were also tightened:
+- Warehouse creation now inserts its audit row inside the same SQLite transaction.
+- Product-unit creation and non-empty product-unit updates now write audit inside their existing transaction. A no-op unit update has no business-row mutation and retains its audit-only behavior.
+- Chart-of-accounts creation now wraps account insert and audit insert in one SQLite transaction while preserving the existing duplicate-code conflict response.
+
+Added fault-injection tests that abort the audit insert and verify no warehouse, product-unit or account row remains.
+
+Latest verification:
+- Run [48590722778](https://github.com/mghalaosimi-web/NASR-MARKET-PRO-/actions/runs/48590722778), source commit `85dba510ab93be4adb8d788fa31aeec684bbae33`: **143 functional tests passed**, **13 visual tests passed**, analyzer succeeded with 65 info-level diagnostics. Artifact: [16426593863](https://github.com/mghalaosimi-web/NASR-MARKET-PRO-/actions/runs/48590722778/artifacts/16426593863).
+
+Remaining known audit/consistency gaps:
+- POS product creation/price change/adjustment/import, customer payment, cash movement and cash close still require endpoint-level transaction/audit review and fault-injection tests.
+- Shop logo/file mutation still requires review.
+- Organization/Firebase operations span two systems and need explicit remote idempotency/compensation semantics; SQLite transaction atomicity alone cannot make them distributed-atomic.
+- The outbox still has no dispatcher/claim/ack/retry worker.
+- Exhaustive API DTO/error-code and role/resource/branch authorization contracts remain incomplete.
+
+**Phase 1 remains NOT ACCEPTED.** The newly passing tests close only the named inventory/account-master call sites. They do not close the remaining POS, file, organization, outbox, DTO or authorization gaps.
