@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:abdulmalik_erp/src/server/db.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:sqlite3/sqlite3.dart' as sqlite3;
 
 void main() {
   test('current database reopens without altering stored phone records', () async {
@@ -140,6 +141,51 @@ void main() {
 
     db.close();
     await dir.delete(recursive: true);
+  });
+
+
+  test('refuses a database from a newer application schema without changing it', () async {
+    final dir = await Directory.systemTemp.createTemp('nasr_future_schema');
+    final path = '${dir.path}/future.db';
+    final db = AppDb.open(path);
+    db.execute('CREATE TABLE compatibility_sentinel (value TEXT NOT NULL)');
+    db.execute("INSERT INTO compatibility_sentinel(value) VALUES ('preserve')");
+    final futureVersion = AppDb.currentSchemaVersion + 1;
+    db.raw.userVersion = futureVersion;
+    db.close();
+
+    expect(() => AppDb.open(path), throwsA(isA<StateError>()));
+
+    final verify = sqlite3.sqlite3.open(path);
+    try {
+      expect(verify.userVersion, futureVersion);
+      expect(
+        verify.select('SELECT value FROM compatibility_sentinel').single['value'],
+        'preserve',
+      );
+    } finally {
+      verify.close();
+      await dir.delete(recursive: true);
+    }
+  });
+
+  test('full integrity check includes foreign-key violations', () async {
+    final dir = await Directory.systemTemp.createTemp('nasr_foreign_key_integrity');
+    final db = AppDb.open('${dir.path}/shop.db');
+    try {
+      expect(db.integrity(), 'ok');
+      db.raw.execute('PRAGMA foreign_keys = OFF');
+      final now = DateTime.utc(2026, 12, 10).toIso8601String();
+      db.execute(
+        'INSERT INTO users(id, branch_id, name, username, password_hash, role, created_at, updated_at) '
+        'VALUES(?, ?, ?, ?, ?, ?, ?, ?)',
+        ['orphan-user', 'missing-branch', 'Orphan', 'orphan-user', 'test-hash', 'owner', now, now],
+      );
+      expect(db.integrity(), contains('foreign_key_check:'));
+    } finally {
+      db.close();
+      await dir.delete(recursive: true);
+    }
   });
 
 
