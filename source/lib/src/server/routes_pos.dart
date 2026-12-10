@@ -221,8 +221,8 @@ extension _PosRoutes on AbdulmalikErpServer {
         }
         _recordOutbox('inventory.opening_stock', id, {'productId': id, 'quantityMilli': qty * 1000, 'costCents': body['costCents'] ?? 0});
       }
+      _audit(u.id, 'product.create', 'product', id, body['name'] as String?);
     });
-    _audit(u.id, 'product.create', 'product', id, body['name'] as String?);
     _broadcast('products');
     return {'product': _productJson(db.selectOne('SELECT * FROM products WHERE id = ?', [id])!)};
   }
@@ -271,10 +271,10 @@ extension _PosRoutes on AbdulmalikErpServer {
           }
         }
         db.execute('UPDATE products SET ${sets.keys.map((k) => '$k = ?').join(', ')}, updated_at = ? WHERE id = ?', [...sets.values, nowIso(), id]);
+        if (sets.containsKey('price_cents') && sets['price_cents'] != p['price_cents']) {
+          _audit(u.id, 'product.price', 'product', id, '${p['name']}: من ${_money(p['price_cents'] as int)} لـ ${_money(sets['price_cents'] as int)}');
+        }
       });
-      if (sets.containsKey('price_cents') && sets['price_cents'] != p['price_cents']) {
-        _audit(u.id, 'product.price', 'product', id, '${p['name']}: من ${_money(p['price_cents'] as int)} لـ ${_money(sets['price_cents'] as int)}');
-      }
       _broadcast('products');
     }
     return {'product': _productJson(db.selectOne('SELECT * FROM products WHERE id = ?', [id])!)};
@@ -396,10 +396,10 @@ extension _PosRoutes on AbdulmalikErpServer {
       final updated = db.selectOne('SELECT * FROM products WHERE id = ?', [id])!;
       final response = <String, Object?>{'product': _productJson(updated)};
       if (key != null) _rememberIdempotency('stock_adjust:$id', key, body, response);
+      _audit(u.id, 'product.adjust', 'product', id, '${product['name']}: ${changeMilli > 0 ? '+' : ''}${changeMilli} milli ($reason)');
       return (replayed: false, response: response, changeMilli: changeMilli, productName: product['name'] as String, product: _productJson(updated));
     });
     if (!result.replayed && result.changeMilli != 0) {
-      _audit(u.id, 'product.adjust', 'product', id, '${result.productName}: ${result.changeMilli > 0 ? '+' : ''}${result.changeMilli} milli ($reason)');
       _broadcast('products');
     }
     return result.response;
@@ -485,8 +485,8 @@ extension _PosRoutes on AbdulmalikErpServer {
           updated++;
         }
       }
+      _audit(u.id, 'product.import', 'product', null, 'جديد $created، تحديث $updated');
     });
-    _audit(u.id, 'product.import', 'product', null, 'جديد $created، تحديث $updated');
     _broadcast('products');
     return {'created': created, 'updated': updated, 'errors': errors.take(50).toList()};
   }
@@ -559,10 +559,10 @@ extension _PosRoutes on AbdulmalikErpServer {
       _recordOutbox('customer.payment', pid, {'customerId': id, 'amountCents': amount, 'method': method.name});
       final response = <String, Object?>{'balanceCents': _customerBalance(id)};
       if (key != null) _rememberIdempotency('customer_payment:$id', key, body, response);
+      if (!replayed) _audit(u.id, 'customer.payment', 'customer', id, '${_money(amount)}');
       return response;
     });
     if (!replayed) {
-      _audit(u.id, 'customer.payment', 'customer', id, '${_money(amount)}');
       _broadcast('customers');
       _broadcast('cash');
     }
@@ -1283,10 +1283,10 @@ extension _PosRoutes on AbdulmalikErpServer {
       final sessionId = _openSessionId(u.id);
       final result = <String, Object?>{'session': _sessionSummary(sessionId)};
       if (key != null) _rememberIdempotency('cash_move', key, body, result);
+      if (!replayed) _audit(u.id, 'cash.$type', 'cash', null, '${_money(amount)} ${note ?? body['category'] ?? ''}');
       return result;
     });
     if (!replayed) {
-      _audit(u.id, 'cash.$type', 'cash', null, '${_money(amount)} ${note ?? body['category'] ?? ''}');
       _broadcast('cash');
     }
     return response;
@@ -1364,14 +1364,11 @@ extension _PosRoutes on AbdulmalikErpServer {
       );
       final response = <String, Object?>{'closed': _sessionSummary(id)};
       if (key != null) _rememberIdempotency('cash_close', key, body, response);
+      _audit(u.id, 'cash.close', 'cash', id,
+          'متوقع ${_money(expected)} • اتعد ${_money(counted)}${difference != 0 ? ' • فرق ${_money(difference)}' : ''}');
       return response;
     });
     if (!replayed) {
-      final closed = result['closed'] as Map;
-      final expected = closed['expectedCashCents'] as int;
-      final difference = counted - expected;
-      _audit(u.id, 'cash.close', 'cash', closed['id'] as String,
-          'متوقع ${_money(expected)} • اتعد ${_money(counted)}${difference != 0 ? ' • فرق ${_money(difference)}' : ''}');
       _broadcast('cash');
     }
     return result;
