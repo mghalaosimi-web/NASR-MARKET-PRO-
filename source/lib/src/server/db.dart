@@ -85,20 +85,23 @@ class AppDb {
         [key, value],
       );
 
-  /// Full SQLite structural and foreign-key validation ('ok' only when both pass).
-  String integrity() {
+  /// Database health check. Startup uses quick_check; restore drills request full checks.
+  String integrity({bool full = false}) {
     try {
       final issues = <String>[];
-      final rows = raw.select('PRAGMA integrity_check;');
+      final pragma = full ? 'integrity_check' : 'quick_check';
+      final rows = raw.select('PRAGMA $pragma;');
       final messages = rows.map((r) => '${r.values.first}').toList();
       if (messages.length != 1 || messages.first != 'ok') {
-        issues.addAll(messages.take(5).map((message) => 'integrity_check: $message'));
+        issues.addAll(messages.take(5).map((message) => '$pragma: $message'));
       }
-      final foreignKeys = raw.select('PRAGMA foreign_key_check;');
-      if (foreignKeys.isNotEmpty) {
-        issues.add(
-          'foreign_key_check: ${foreignKeys.take(5).map((row) => row.values.join('/')).join(', ')}',
-        );
+      if (full) {
+        final foreignKeys = raw.select('PRAGMA foreign_key_check;');
+        if (foreignKeys.isNotEmpty) {
+          issues.add(
+            'foreign_key_check: ${foreignKeys.take(5).map((row) => row.values.join('/')).join(', ')}',
+          );
+        }
       }
       return issues.isEmpty ? 'ok' : issues.join(' | ');
     } catch (e) {
