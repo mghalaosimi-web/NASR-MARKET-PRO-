@@ -4,7 +4,6 @@ import 'dart:typed_data';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'branding.dart';
-import 'format.dart';
 import 'realtime.dart';
 import 'session.dart';
 

@@ -9,55 +9,10 @@ import '../../core/app_config.dart';
 import '../../core/pos_models.dart';
 import '../../core/session.dart';
 import '../../core/shop.dart';
-import '../../core/ticket_models.dart';
 import '../../widgets/common.dart';
 import 'receipt_pdf.dart';
 
 enum PrintKind { receipt, sticker }
-
-/// يطبع الإيصال أو الملصق. إذا كانت هناك طابعة مخصصة محفوظة لهذا الجهاز، فستتم الطباعة عليها مباشرة،
-/// وإلا فستُفتح شاشة الطباعة الخاصة بالنظام.
-Future<void> printTicket(BuildContext context, WidgetRef ref, String ticketId, PrintKind kind) async {
-  try {
-    final api = ref.read(sessionProvider).value!.api!;
-    final detail = TicketDetail(await api.get('/api/tickets/$ticketId'));
-    final shop = await ref.read(shopProvider.future);
-    final bytes = kind == PrintKind.receipt ? await buildReceiptPdf(detail, shop) : await buildStickerPdf(detail, shop);
-    final name = '${kind == PrintKind.receipt ? 'إيصال' : 'ملصق'}-${detail.ticket.number}';
-    final format = paperFormat(shop.receiptPaper);
-
-    final config = ref.read(appConfigProvider);
-    final url = config.receiptPrinterUrl;
-    if (url != null) {
-      final ok = await Printing.directPrintPdf(
-        printer: Printer(url: url, name: config.receiptPrinterName),
-        onLayout: (_) async => bytes,
-        name: name,
-        format: format,
-      );
-      if (context.mounted) {
-        showMessage(context, ok ? 'أُرسل إلى الطابعة ${config.receiptPrinterName ?? ''}' : 'تعذّرت الطباعة؛ يُرجى التحقق من تشغيل الطابعة.', error: !ok);
-      }
-      return;
-    }
-    await Printing.layoutPdf(onLayout: (_) async => bytes, name: name, format: format);
-  } catch (e) {
-    if (context.mounted) showMessage(context, 'تعذّرت الطباعة: ${errorText(e)}', error: true);
-  }
-}
-
-/// حفظ الإيصال أو مشاركته كملف PDF (مثلاً لإرساله إلى العميل عبر واتساب).
-Future<void> shareReceipt(BuildContext context, WidgetRef ref, String ticketId) async {
-  try {
-    final api = ref.read(sessionProvider).value!.api!;
-    final detail = TicketDetail(await api.get('/api/tickets/$ticketId'));
-    final shop = await ref.read(shopProvider.future);
-    final Uint8List bytes = await buildReceiptPdf(detail, shop, paper: 'a5');
-    await Printing.sharePdf(bytes: bytes, filename: 'إيصال-${detail.ticket.number}.pdf');
-  } catch (e) {
-    if (context.mounted) showMessage(context, errorText(e), error: true);
-  }
-}
 
 /// طباعة فاتورة بيع على طابعة الوصولات.
 Future<void> printSale(BuildContext context, WidgetRef ref, String saleId) async {
@@ -97,24 +52,4 @@ Future<void> _printBytes(BuildContext context, WidgetRef ref, Uint8List bytes, S
     return;
   }
   await Printing.layoutPdf(onLayout: (_) async => bytes, name: name, format: format);
-}
-
-/// اختيار طابعة الوصولات الافتراضية للجهاز ده.
-Future<void> pickReceiptPrinter(BuildContext context, WidgetRef ref) async {
-  final config = ref.read(appConfigProvider);
-  final printer = await Printing.pickPrinter(context: context, title: 'اختر طابعة الإيصالات');
-  if (printer == null) return;
-  await config.setReceiptPrinter(printer.url, printer.name);
-  if (context.mounted) showMessage(context, 'ستتم طباعة الإيصالات على ${printer.name}');
-}
-
-Future<void> printUsedPurchase(BuildContext context, WidgetRef ref, PhoneUnit unit) async {
-  try {
-    final shop = await ref.read(shopProvider.future);
-    final bytes = await buildUsedPurchasePdf(unit, shop);
-    if (!context.mounted) return;
-    await _printBytes(context, ref, bytes, 'إيصال-شراء-${unit.imei}', paperFormat(shop.receiptPaper));
-  } catch (e) {
-    if (context.mounted) showMessage(context, 'تعذّرت الطباعة: ${errorText(e)}', error: true);
-  }
 }
