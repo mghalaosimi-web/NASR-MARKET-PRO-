@@ -394,7 +394,7 @@ No merge to main, deployment, production database access, data/table deletion, o
 ### Requested branch and baseline
 - Repository: `mghalaosimi-web/NASR-MARKET-PRO-`.
 - Requested branch: `fix/supermarket-demo-catalog-and-branch-names`.
-- Fresh GitHub comparison: `main...${branch}` reports **118 commits ahead, 0 behind**; main baseline remains `5e0661dc3f3a3cde748b8944f51977a7a3aa438f`.
+- Fresh GitHub comparison: `main...fix/supermarket-demo-catalog-and-branch-names` reports **118 commits ahead, 0 behind**; main baseline remains `5e0661dc3f3a3cde748b8944f51977a7a3aa438f`.
 - The compare response confirms the execution-status and Phase 3 evidence documents plus inventory, POS, stock, schema and regression-test source paths are present on this branch. This is remote source metadata, not a local checkout or proof of executable behavior.
 
 ### Mandatory Phase 3 acceptance gate
