@@ -184,3 +184,12 @@ GitHub Actions run `48573336394`, source commit `3948b1b72042009813129e464688cab
 - Full tests: **128 passed**; visual preview suite: **13 passed**.
 
 This is an authentication-boundary check, not a complete role/permission matrix. The route-by-route owner/reception/technician permissions, branch scoping, resource ownership and privilege-escalation negative tests remain assigned to Phase 7.
+
+
+## 11. Transaction, audit and outbox follow-up
+
+See [Phase 1 Transaction, Audit and Outbox Lifecycle Audit](PHASE1_TRANSACTION_OUTBOX_AUDIT_2026-12-10.md). It maps the principal transaction scopes and records two material gaps:
+- Audit-log writes are frequently issued after the business transaction, so they are not atomic with the committed operation as the architecture contract requires.
+- The local outbox has enqueue and owner read surfaces, but no dispatcher/ack/retry worker was found. Firebase organization sync pushes summary/stock snapshots separately and does not consume the outbox.
+
+These gaps keep Phase 1 NOT ACCEPTED. No delivery or audit atomicity is claimed.
