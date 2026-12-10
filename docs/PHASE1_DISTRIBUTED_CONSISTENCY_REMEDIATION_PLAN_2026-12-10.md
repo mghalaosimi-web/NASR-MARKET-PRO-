@@ -111,3 +111,17 @@ Do not mark an event delivered merely because it was read or sent over a socket.
 6. Run full CI and inspect all logs; retain exact commit/run evidence.
 
 **Decision:** Phase 1 remains **NOT ACCEPTED**. This plan is not implementation evidence and does not authorize Phase 2–9 work, merge, deployment, release, or production database access. Main remains untouched.
+
+
+## 5. Additional adapter and Firestore-rules inspection — 2026-12-10
+
+The follow-up inspection narrows the implementation constraints:
+
+- `source/lib/src/core/firebase_config.dart` currently has empty `firebaseProjectId`, `firebaseApiKey`, and `trackingSiteUrl`. Cloud sync is intentionally disabled in the checked-in configuration; the active cloud organization flow is therefore not integration-testable against a configured project from this repository state.
+- The only current cloud test, `cloud_sync_disabled_test.dart`, verifies that local setup does not create cloud credentials. It does not exercise organization create/join/leave or transfer operations. The former `test_cloud/org_test.dart` is absent from the current tree.
+- `FirebaseSync` currently exposes REST `getDoc`, `setDoc`, `deleteDoc`, and `listDocs`. The inspected adapter has no transaction, batch-write, update-mask, precondition/ETag, or compare-and-set method. A normal PATCH call is not evidence of a conditional state transition.
+- Firestore rules currently permit a member to update their own member document without restricting changed fields. The transfer update rule checks the old destination and new status/items, but does not explicitly freeze all immutable transfer fields (such as `fromUid`, `toUid`, organization identity, operation ID, and item metadata). These are rule-hardening requirements, not proof that an exploit has occurred.
+- The rules file defines org access, but because the project config is blank and no configured Firebase integration suite was run, deployed-rule parity and runtime enforcement remain unverified.
+
+### Updated hard gate
+Do not enable or test live organization mutations until a dedicated non-production Firebase project is configured with reviewed rules and isolated test identities. Before implementation, add emulator or disposable-project tests for every allowed/denied rule transition, and extend the adapter with an explicitly conditional operation mechanism (or a trusted backend). Never substitute client-side get-then-set for compare-and-set.
