@@ -102,3 +102,47 @@ The exact-head CI result and emitted fingerprints must be captured before treati
 - Do not connect to production or mutate production data.
 
 **Phase 2 decision: NOT ACCEPTED yet.** The fail-closed schema guard and full integrity/FK verification path are implemented with regression coverage pending exact-HEAD CI. The migration register and backup/restore test inventory are documented. Authentic historical fixtures, per-migration fingerprints in the report, restore rehearsal and financial reconciliation remain open.
+
+
+## 7. Verified SHA-256 fingerprints and CI execution
+
+The fingerprint test passed on GitHub Actions run `48573139716`, source commit `4777febabc1cc8df27caa7ddd75ff2ce5d1b4ee1`. The test parsed 27 migration scripts, verified contiguous versions 1–27 against `AppDb.currentSchemaVersion`, and emitted the following SHA-256 values over the exact SQL string body (UTF-8, including source whitespace):
+
+| Version | SHA-256 |
+|---:|---|
+| v1 | `5da052cdc8452a941af5cc22082e8f7357ab0b455e7a2ff0fa34346fcebdf283` |
+| v2 | `07077c46477e022648c882a6d24a1137fbf444caded0dc363f8b2644b4b3b9cb` |
+| v3 | `9bbb9abd8053f812149a2cbff0406ba9bdabd475b185d8bd702ce3c211f81fea` |
+| v4 | `a50654b174a37559ce99d154faca05e37b135d22df6ee771644408a4c799f01a` |
+| v5 | `5931d8e8e312c1152776bbf9c3138726f536a556b3700e7db13714004311f433` |
+| v6 | `0540840661913b5bbd25447f2917a3ebf2aa94574c13c9d804457fa528479e47` |
+| v7 | `f72faa5f5a4c84c8614af76238ec7ed242adece1635b4427ffb6e796062742bf` |
+| v8 | `1ac6bc9466d3e5e9e4ac898a956132ca03a0193481f36ce173538838880ff561` |
+| v9 | `3b409835c9e56de6aa70698418b377d9015eab5532c890d9173001358fd86b7f` |
+| v10 | `56497a8e151ac9bc05d83123582542f009106d8cd9c4144ac82a8e4ec9c847ce` |
+| v11 | `f27ab61e3bfebaed5d853c2640aef95c3a441ebe162bb08b716e867a85e8dffc` |
+| v12 | `88938f635a2d8e273188ab8c0ec08e5b5c96f3ba54a6540b344751f8c423f334` |
+| v13 | `0b9de3988af87df78925d4a25aa1baade402f19001c56d1aede50f85bd463a48` |
+| v14 | `1a42011a031b23072817319dd835ffc6170d01054ce1da22890ca7a91aa546ba` |
+| v15 | `8d2746e4fc163ef4d333ab5cb1144d79bafc87f20aca40708ed8d5a7e60fc3db` |
+| v16 | `6088feea2d0a413426d91d78e85b52e13fa093e7f571768437dab06e05a8bddc` |
+| v17 | `602e464d6c0834d59041ede8003628cb8ac1f14c5b4ecb3ed7179273b65c4670` |
+| v18 | `85c754f9e8fe48e20de5937dc6f8ba9493094403956273fa653f034cdcf8b2b9` |
+| v19 | `1ed3e8a68dbcdc633330ecd54d4df479de52abd2353d6c03cf10d1dee39dd221` |
+| v20 | `ec4ff62239fa3442b08cab9f611956233df35d1ad5642414e8ac63f181537c90` |
+| v21 | `acffe2879bf2c486e064f2e5fb35b76a2bdc6a908ac252cf2dc31985052049f9` |
+| v22 | `b1296cd00076dbeba075f04df63c2b60037a6f7f17df78ba36cee9b0ed819253` |
+| v23 | `6e940633cc0d4cbe1089d0d4ad5cf0d67733708b4ad8a9c8869dae9693987f4b` |
+| v24 | `ea7601a1aa92199cfeb8c17b720792cdad679f91d2272a38421933e0b950bacb` |
+| v25 | `7d9c360aa35e3745f9284c76ada2e4b3a15d61dd0e18640d283646c5b764dfbd` |
+| v26 | `f9bf18f7d38e94c3d31817b941bd44b6748ac97ada7685aec830f80e7d3c28bb` |
+| v27 | `c5dc301dbba04af331b7c5c779e600542afe95463a40e46090750109d6cd91da` |
+
+Run evidence:
+- `flutter analyze --no-fatal-infos`: command succeeded; 65 info-level diagnostics were reported.
+- Full `flutter test`: **127 passed**.
+- Visual preview suite: **13 passed**.
+- Visual artifact: [run 48573139716](https://github.com/mghalaosimi-web/NASR-MARKET-PRO-/actions/runs/48573139716/artifacts/16419290589).
+- The rewritten v19 and v25 tests now create disposable databases by replaying the exact historical migration scripts only through their target versions, seed representative legacy records, then run the actual forward migration chain to v27. This replaces the previous current-schema/drop-table simulation. These remain source-replayed fixtures, not customer-supplied archived production database files.
+
+The database guard, full integrity/FK test and migration fingerprint test are now execution-backed on the recorded source commit. A later run is required for the latest changes to the backup archive foreign-key preflight and full-schema restore/asset test.
