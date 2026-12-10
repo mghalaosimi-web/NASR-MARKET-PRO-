@@ -337,3 +337,13 @@ No merge to main, deployment, production database access, data/table deletion, o
 - Remote source re-read confirms the transaction checks and regression cases are present. This is static source verification only; Flutter/Dart tests and analyzer were not run.
 - Phase 3 remains NOT ACCEPTED. Phase 4 remains BLOCKED until runtime tests, repository-wide analysis, and reconciliation acceptance gates pass.
 - No migration, production database, historical data, main branch, build, or deployment was changed.
+
+
+## Sales-return batch restoration reference correction — 2026-12-10
+
+- Corrected two references in `_restoreProductBatches` that used the undefined identifier `batchDetails`; both now read the warehouse ID from the already-fetched `batch` row.
+- The correction preserves the existing return-allocation behavior and does not change the quarantine policy for returns to inactive batches.
+- Commit: `af8c65359c1404c494e93aabd5b6e19a8cbac700`.
+- Static source verification confirms the unresolved identifier no longer appears in `routes_inventory.dart` and the two warehouse references use the fetched batch row. No Dart analyzer or runtime test was run in this session.
+- Phase 3 remains NOT ACCEPTED pending executable tests, analyzer, and reconciliation gates. Phase 4 remains BLOCKED.
+- No migration, production database, historical data, main branch, build, or deployment was changed.
