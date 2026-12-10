@@ -426,6 +426,7 @@ extension _StockRoutes on AbdulmalikErpServer {
       int cost,
       int baseCost,
       String? productUnitId,
+      int? productUnitFactorMilli,
       String? batchNumber,
       String? manufactureDate,
       String? expiryDate,
@@ -492,6 +493,7 @@ extension _StockRoutes on AbdulmalikErpServer {
         cost: cost,
         baseCost: baseCost,
         productUnitId: productUnitId,
+        productUnitFactorMilli: productUnit?['factor_milli'] as int?,
         batchNumber: batchNumber,
         manufactureDate: manufactureDate,
         expiryDate: expiryDate,
@@ -540,6 +542,15 @@ extension _StockRoutes on AbdulmalikErpServer {
         }
         if (currentProduct['track_stock'] != 1) {
           throw ApiError(409, 'تغير إعداد تتبع المخزون للصنف؛ أعد إنشاء فاتورة الشراء');
+        }
+        if (line.productUnitId != null) {
+          final currentUnit = db.selectOne(
+            'SELECT factor_milli FROM product_units WHERE id = ? AND product_id = ? AND active = 1',
+            [line.productUnitId, p['id']],
+          );
+          if (currentUnit == null || currentUnit['factor_milli'] != line.productUnitFactorMilli) {
+            throw ApiError(409, 'تغيرت وحدة الشراء أو أُوقفت؛ أعد إنشاء فاتورة الشراء');
+          }
         }
         final purchaseItemId = _uuid.v4();
         if (line.batchNumber == null) {
