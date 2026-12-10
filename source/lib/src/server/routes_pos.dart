@@ -29,9 +29,9 @@ const defaultExpenseCategories = ['إيجار', 'كهرباء', 'رواتب', '�
 
 extension _PosRoutes on AbdulmalikErpServer {
   void _registerPosRoutes(Router r) {
-    r.get('/api/products', _authed(_listProducts));
-    r.get('/api/products/lookup', _authed(_lookupProduct));
-    r.get('/api/products/categories', _authed(_productCategories));
+    r.get('/api/products', _authed(_listProducts, only: _cashStaff));
+    r.get('/api/products/lookup', _authed(_lookupProduct, only: _cashStaff));
+    r.get('/api/products/categories', _authed(_productCategories, only: _cashStaff));
     r.post('/api/products', _authed(_createProduct, only: _cashStaff));
     r.post('/api/products/barcode', _authed((req, u) => {'barcode': _newBarcode()}, only: _cashStaff));
     r.post('/api/products/import', _authed(_importProducts, only: {'owner'}));
