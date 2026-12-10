@@ -237,6 +237,26 @@ void main() {
     expect(server.db.selectOne("SELECT COUNT(*) AS c FROM audit_log WHERE action = 'wallet.cash_in'")!['c'], 0);
   });
 
+  test('user role change and session revocation roll back with audit failure', () async {
+    final user = server.db.selectOne("SELECT id FROM users WHERE username = 'sara'")!;
+    final userId = user['id'] as String;
+    final sessionsBefore = server.db.selectOne('SELECT COUNT(*) AS c FROM sessions WHERE user_id = ?', [userId])!['c'];
+    server.db.execute('''
+      CREATE TRIGGER reject_user_update_audit
+      BEFORE INSERT ON audit_log
+      WHEN NEW.action = 'user.update'
+      BEGIN
+        SELECT RAISE(ABORT, 'forced audit failure');
+      END;
+    ''');
+
+    await expectApiError(owner.patch('/api/users/$userId', {'role': 'owner'}), 500);
+
+    expect(server.db.selectOne('SELECT role FROM users WHERE id = ?', [userId])!['role'], 'reception');
+    expect(server.db.selectOne('SELECT COUNT(*) AS c FROM sessions WHERE user_id = ?', [userId])!['c'], sessionsBefore);
+    expect(server.db.selectOne("SELECT COUNT(*) AS c FROM audit_log WHERE action = 'user.update'")!['c'], 0);
+  });
+
   test('cash sale lowers stock and lands in the drawer', () async {
     final p = await product('شاحن سامسونج', price: 25000);
     final s = await cashier.post('/api/sales', {
