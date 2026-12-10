@@ -7,7 +7,7 @@ import 'package:sqlite3/sqlite3.dart' as sqlite3;
 List<String> _migrationScripts() {
   final source = File('lib/src/server/db.dart').readAsStringSync();
   final pattern = RegExp(
-    r"//\\s*v(\\d+):\\s*([^\\r\\n]+)\\s*\\r?\\n\\s*'''([\\s\\S]*?)'''",
+    r"//\s*v(\d+):\s*([^\r\n]+)\s*\r?\n\s*'''([\s\S]*?)'''",
     multiLine: true,
   );
   final matches = pattern.allMatches(source).toList();
