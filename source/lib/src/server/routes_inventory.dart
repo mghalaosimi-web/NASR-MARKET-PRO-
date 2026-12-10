@@ -721,19 +721,26 @@ extension _InventoryRoutes on AbdulmalikErpServer {
       throw ApiError(400, 'معامل التحويل يجب أن يكون عدداً صحيحاً موجباً ضمن الحد المسموح');
     }
     final barcode = _optionalText(body, 'barcode');
-    if (barcode != null && db.selectOne('SELECT id FROM products WHERE barcode = ?', [barcode]) != null) {
-      throw ApiError(409, 'الباركود مستخدم بالفعل كرمز رئيسي لصنف آخر');
-    }
     final price = body['priceCents'] == null ? null : _cents(body['priceCents'], 'سعر الوحدة');
     final id = _uuid.v4();
     final now = nowIso();
     try {
-      db.execute(
-        'INSERT INTO product_units(id, product_id, name, dimension, factor_milli, barcode, price_cents, is_base, active, created_at, updated_at) '
-        'VALUES(?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)',
-        [id, productId, name, dimension, factorMilli, barcode, price, isBase ? 1 : 0, now, now],
-      );
-    } catch (_) {
+      db.transaction(() {
+        if (barcode != null) {
+          final productBarcode = db.selectOne('SELECT id FROM products WHERE barcode = ? LIMIT 1', [barcode]);
+          final unitBarcode = db.selectOne('SELECT id FROM product_units WHERE barcode = ? LIMIT 1', [barcode]);
+          if (productBarcode != null || unitBarcode != null) {
+            throw ApiError(409, 'الباركود مستخدم بالفعل لصنف أو وحدة تعبئة أخرى');
+          }
+        }
+        db.execute(
+          'INSERT INTO product_units(id, product_id, name, dimension, factor_milli, barcode, price_cents, is_base, active, created_at, updated_at) '
+          'VALUES(?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)',
+          [id, productId, name, dimension, factorMilli, barcode, price, isBase ? 1 : 0, now, now],
+        );
+      });
+    } catch (error) {
+      if (error is ApiError) rethrow;
       throw ApiError(409, 'اسم الوحدة أو باركودها مستخدم بالفعل، أو يوجد تعارض مع وحدة الأساس');
     }
     _audit(u.id, 'product.unit.create', 'product', productId, '$name × $factorMilli/1000');
@@ -763,6 +770,20 @@ extension _InventoryRoutes on AbdulmalikErpServer {
       sets['updated_at'] = nowIso();
       try {
         db.transaction(() {
+          if (sets.containsKey('barcode') && sets['barcode'] != null) {
+            final barcode = sets['barcode'] as String;
+            final productBarcode = db.selectOne(
+              'SELECT id FROM products WHERE barcode = ? LIMIT 1',
+              [barcode],
+            );
+            final otherUnitBarcode = db.selectOne(
+              'SELECT id FROM product_units WHERE barcode = ? AND id <> ? LIMIT 1',
+              [barcode, unitId],
+            );
+            if (productBarcode != null || otherUnitBarcode != null) {
+              throw ApiError(409, 'الباركود مستخدم بالفعل لصنف أو وحدة تعبئة أخرى');
+            }
+          }
           if (sets.containsKey('factor_milli')) {
             final current = db.selectOne(
               'SELECT factor_milli FROM product_units WHERE id = ? AND product_id = ?',
