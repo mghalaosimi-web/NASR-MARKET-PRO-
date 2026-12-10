@@ -160,3 +160,31 @@ Remaining Phase 1 gaps now concentrate on:
 - Exhaustive API DTO/error-code and role/resource/branch authorization contracts.
 
 **Phase 1 remains NOT ACCEPTED.** The new tests prove selected rollback paths, not every endpoint or cross-system consistency.
+
+
+## 8. POS cash and authentication transaction continuation — 2026-12-10
+
+Additional local SQLite mutation/audit boundaries were closed:
+
+- POS customer payment collection: customer payment row, cash movement, journal, outbox, idempotency record and audit insert execute in the same transaction.
+- POS cash movement: cash ledger movement, any corresponding journal, outbox/idempotency record and audit insert execute in the same transaction.
+- POS cash-session close: overage/shortage/safe-transfer accounting, session close, outbox/idempotency record and audit insert execute in the same transaction.
+- Initial shop setup: setup audit insert now occurs inside the transaction that creates the shop, branch and owner.
+- Own-password change: password hash update, revocation of other sessions and audit insert now share one transaction.
+
+Added fault-injection tests that reject the audit insert and verify customer balance/payment, cash movement/journal/outbox, cash session status, password hash and session state are not partially committed.
+
+CI evidence:
+- Run [48595886498](https://github.com/mghalaosimi-web/NASR-MARKET-PRO-/actions/runs/48595886498), branch source commit `160d9a1d4927c73f057406568bca01ca41d03ce5`: **149 functional tests passed**, **13 visual tests passed**, analyzer completed with **66 info-level diagnostics**.
+- This run includes the POS customer-payment, cash movement, cash-close and password-change audit rollback tests, plus the earlier inventory, procurement, accounting, POS sale/product and user tests.
+- A subsequent test-only refinement is running at [48596123339](https://github.com/mghalaosimi-web/NASR-MARKET-PRO-/actions/runs/48596123339); its final status is not yet included in this report.
+
+### Explicit unresolved consistency boundaries
+
+- `routes_shop.dart` logo upload writes `logo.png` to the filesystem and then writes the audit row. A SQLite transaction alone cannot make that file mutation atomic. This requires a staged-file/backup/restore design and fault-injection coverage; it remains open.
+- `routes_org.dart` organization create/join/leave and transfer operations span Firebase documents plus local SQLite settings/stock. Firebase mutation and local DB commit are not one atomic transaction. Transfer audit calls currently sit after the local stock transaction. Moving them blindly into SQLite without an idempotent remote operation/compensation protocol could leave remote transfer documents inconsistent with local stock. This remains open pending an explicit saga/idempotency/compensation design.
+- Authentication login audit is an event record rather than a persistent business mutation; it remains intentionally outside the session-creation operation. Password changes and initial setup are now transactional as noted above.
+- Outbox dispatcher/claim/lease/ack/retry and delivery observability remain absent. The presence of an outbox row only proves local enqueue, not remote delivery.
+- Full endpoint-by-endpoint audit review and the DTO/error-code plus role/resource/branch authorization contracts remain incomplete.
+
+**Acceptance remains unchanged:** Phase 1 NOT ACCEPTED. This evidence covers selected local transaction boundaries only; it does not close the filesystem or distributed Firebase consistency work, the outbox delivery lifecycle, or complete API/auth contracts.
