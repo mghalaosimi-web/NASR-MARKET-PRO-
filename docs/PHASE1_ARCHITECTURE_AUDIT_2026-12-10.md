@@ -166,3 +166,21 @@ The architecture test was executed by GitHub Actions run `48572231520` on commit
 - Analyzer command exited successfully with 65 info-level diagnostics.
 
 This proves the static import graph is acyclic for that source commit and the UI does not import the SQLite driver/database module directly. It does not prove all dependency directions or table write ownership are enforced.
+
+
+## 10. Route authentication-boundary CI evidence
+
+The architecture suite was extended to scan router declarations in the API composition and every registered route part:
+- Public route allowlist is explicit: `GET /api/info`, `POST /api/setup`, `POST /api/auth/login`.
+- WebSocket entry is explicitly routed to `_webSocket`.
+- All other declared HTTP routes must be wrapped by `_authed`.
+- The test asserts that the scanner finds more than 80 routes to detect an accidentally incomplete file scan.
+
+GitHub Actions run `48573336394`, source commit `3948b1b72042009813129e464688cabe51db32ed`:
+- Acyclic import graph: passed.
+- UI direct-SQLite boundary: passed.
+- API route authentication wrapper scan: passed.
+- Analyzer command exited successfully with 65 info-level diagnostics.
+- Full tests: **128 passed**; visual preview suite: **13 passed**.
+
+This is an authentication-boundary check, not a complete role/permission matrix. The route-by-route owner/reception/technician permissions, branch scoping, resource ownership and privilege-escalation negative tests remain assigned to Phase 7.
