@@ -544,6 +544,30 @@ void main() {
     expect(server.db.selectOne("SELECT COUNT(*) AS c FROM audit_log WHERE action = 'cash.close'")!['c'], 0);
   });
 
+  test('password update and session revocation roll back when audit insert fails', () async {
+    final user = server.db.selectOne("SELECT id, password_hash FROM users WHERE username = 'owner'")!;
+    final userId = user['id'] as String;
+    final oldHash = user['password_hash'];
+    final sessionsBefore = server.db.selectOne('SELECT COUNT(*) AS c FROM sessions WHERE user_id = ?', [userId])!['c'];
+    server.db.execute('''
+      CREATE TRIGGER reject_password_audit
+      BEFORE INSERT ON audit_log
+      WHEN NEW.action = 'user.password'
+      BEGIN
+        SELECT RAISE(ABORT, 'forced audit failure');
+      END;
+    ''');
+
+    await expectApiError(owner.post('/api/auth/password', {
+      'currentPassword': 'owner123',
+      'newPassword': 'new-owner-password-123',
+    }), 500);
+
+    expect(server.db.selectOne('SELECT password_hash FROM users WHERE id = ?', [userId])!['password_hash'], oldHash);
+    expect(server.db.selectOne('SELECT COUNT(*) AS c FROM sessions WHERE user_id = ?', [userId])!['c'], sessionsBefore);
+    expect(server.db.selectOne("SELECT COUNT(*) AS c FROM audit_log WHERE action = 'user.password'")!['c'], 0);
+  });
+
   test('cash sales, expenses and closing the day reconcile the drawer', () async {
     final cashSaleProduct = await product('عملية بيع نقدية للاختبار', qty: 10, price: 5000);
     await cashier.post('/api/sales', {
