@@ -75,11 +75,13 @@ extension _CustomerRoutes on AbdulmalikErpServer {
     final phone = body.containsKey('phone') ? _validPhone(body['phone']) : row['phone'] as String;
     final whatsapp = body.containsKey('whatsapp') ? _optionalText(body, 'whatsapp') : row['whatsapp'] as String?;
     final notes = body.containsKey('notes') ? _optionalText(body, 'notes') : row['notes'] as String?;
-    db.execute(
-      'UPDATE customers SET name = ?, phone = ?, phone_norm = ?, whatsapp = ?, notes = ?, updated_at = ? WHERE id = ?',
-      [name, phone, normalizePhone(phone), whatsapp, notes, nowIso(), id],
-    );
-    _audit(u.id, 'customer.update', 'customer', id, name);
+    db.transaction(() {
+      db.execute(
+        'UPDATE customers SET name = ?, phone = ?, phone_norm = ?, whatsapp = ?, notes = ?, updated_at = ? WHERE id = ?',
+        [name, phone, normalizePhone(phone), whatsapp, notes, nowIso(), id],
+      );
+      _audit(u.id, 'customer.update', 'customer', id, name);
+    });
     _broadcast('customers');
     return {'customer': _customerJson(db.selectOne(
       'SELECT c.*, (SELECT COUNT(*) FROM sales s WHERE s.customer_id = c.id) AS sales_count, '
