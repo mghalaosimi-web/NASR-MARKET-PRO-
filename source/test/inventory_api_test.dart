@@ -81,6 +81,28 @@ void main() {
     expect((units['units'] as List).length, 2);
   });
 
+  test('product unit creation rolls back when audit insert fails', () async {
+    final product = await createProduct('صنف اختبار وحدة وسجل تدقيق');
+    final productId = product['id'] as String;
+    server.db.execute('''
+      CREATE TRIGGER reject_product_unit_audit
+      BEFORE INSERT ON audit_log
+      WHEN NEW.action = 'product.unit.create'
+      BEGIN
+        SELECT RAISE(ABORT, 'forced audit failure');
+      END;
+    ''');
+
+    await expectApiError(owner.post('/api/products/$productId/units', {
+      'name': 'كرتون',
+      'dimension': 'count',
+      'factorMilli': 12000,
+    }), 409);
+
+    expect(server.db.selectOne('SELECT COUNT(*) AS c FROM product_units WHERE product_id = ?', [productId])!['c'], 0);
+    expect(server.db.selectOne("SELECT COUNT(*) AS c FROM audit_log WHERE action = 'product.unit.create'")!['c'], 0);
+  });
+
   test('package conversion factor stays immutable after purchase and sale use', () async {
     final product = await createProduct('وحدة مستخدمة في الفواتير');
     final productId = product['id'] as String;
