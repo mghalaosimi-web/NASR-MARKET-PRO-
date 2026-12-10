@@ -757,16 +757,31 @@ extension _InventoryRoutes on AbdulmalikErpServer {
       if (factor is! int || factor <= 0 || factor > 1000000000000) {
         throw ApiError(400, 'معامل التحويل غير صحيح');
       }
-      // لا نغير تاريخياً معامل وحدة سبق استخدامها في مستندات.
-      final used = db.selectOne('SELECT 1 AS used FROM sale_items WHERE product_unit_id = ? UNION ALL SELECT 1 FROM purchase_items WHERE product_unit_id = ? LIMIT 1', [unitId, unitId]);
-      if (used != null && factor != row['factor_milli']) throw ApiError(409, 'لا يمكن تغيير معامل وحدة مستخدمة في فواتير سابقة؛ أنشئ وحدة جديدة');
       sets['factor_milli'] = factor;
     }
     if (sets.isNotEmpty) {
       sets['updated_at'] = nowIso();
       try {
-        db.execute('UPDATE product_units SET ${sets.keys.map((k) => '$k = ?').join(', ')} WHERE id = ?', [...sets.values, unitId]);
-      } catch (_) {
+        db.transaction(() {
+          if (sets.containsKey('factor_milli')) {
+            final current = db.selectOne(
+              'SELECT factor_milli FROM product_units WHERE id = ? AND product_id = ?',
+              [unitId, productId],
+            );
+            if (current == null) throw ApiError(404, 'وحدة التعبئة غير موجودة');
+            final used = db.selectOne(
+              'SELECT 1 AS used FROM sale_items WHERE product_unit_id = ? '
+              'UNION ALL SELECT 1 FROM purchase_items WHERE product_unit_id = ? LIMIT 1',
+              [unitId, unitId],
+            );
+            if (used != null && sets['factor_milli'] != current['factor_milli']) {
+              throw ApiError(409, 'لا يمكن تغيير معامل وحدة مستخدمة في فواتير سابقة؛ أنشئ وحدة جديدة');
+            }
+          }
+          db.execute('UPDATE product_units SET ${sets.keys.map((k) => '$k = ?').join(', ')} WHERE id = ?', [...sets.values, unitId]);
+        });
+      } catch (error) {
+        if (error is ApiError) rethrow;
         throw ApiError(409, 'اسم الوحدة أو باركودها مستخدم بالفعل');
       }
     }
