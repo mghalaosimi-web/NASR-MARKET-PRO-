@@ -79,3 +79,38 @@ CI history:
 - Latest CI run `48576228560` targets commit `bab20c1eaec88296f86cdf9266b9efb7391238ae` and is pending completion at the time of this update.
 
 Remaining audit call sites in POS product/cash operations, inventory, procurement, accounting, shop file/logo changes and organization operations still require a similar call-site review and failure-injection coverage. Therefore this remediation is partial and Phase 1 remains NOT ACCEPTED until all required mutation paths are covered or their atomicity contract is explicitly revised.
+
+
+## 7. Follow-up remediation and verified fault-injection — 2026-12-10
+
+The audit-atomicity remediation has advanced beyond the initial partial set. The following mutation paths now insert their audit row before the enclosing SQLite transaction commits:
+
+- POS sale creation and sale return.
+- Customer profile update.
+- Shop/branch profile update.
+- Wallet creation and wallet transaction/balance update.
+- User creation and user role/active/password/session update.
+- Inventory count creation and approval.
+- Warehouse inventory transfer.
+- Batch receipt, batch status change and batch disposal.
+- Supplier payment and supplier refund.
+- Purchase return and purchase creation.
+- Accounting opening-balance journal and opening-balance reversal.
+
+Fault-injection coverage now deliberately rejects selected `audit_log` inserts and checks that the associated mutation is rolled back. Verified cases include POS sale creation/return, customer and shop updates, wallet cash-in, user role/session changes, batch receipt, inventory count approval, supplier payment and purchase return. For the selected financial/inventory cases, assertions include the relevant stock, journal, outbox, document and audit rows.
+
+CI evidence:
+- Run [48576228560](https://github.com/mghalaosimi-web/NASR-MARKET-PRO-/actions/runs/48576228560), source commit `bab20c1eaec88296f86cdf9266b9efb7391238ae`: **136 tests passed**, **13 visual tests passed**; analyzer command succeeded with 65 info-level diagnostics.
+- Run [48589253259](https://github.com/mghalaosimi-web/NASR-MARKET-PRO-/actions/runs/48589253259), source commit `61623e19c8e7e5cfc370fa33abc55847afa8faae`: **139 tests passed**, **13 visual tests passed**; supplier-payment and purchase-return rollback tests passed.
+- Run [48589383512](https://github.com/mghalaosimi-web/NASR-MARKET-PRO-/actions/runs/48589383512), source commit `803c071a8eef59c6727b0ca3d1ed01cd9f50729a`: **139 tests passed**, **13 visual tests passed**; accounting transaction changes passed the same suite.
+- Latest run [48589545381](https://github.com/mghalaosimi-web/NASR-MARKET-PRO-/actions/runs/48589545381), source commit `7c100140b6470e34bfeed5b438c1a73dbc7201cf`: **140 tests passed**, **13 visual tests passed**; analyzer succeeded with 65 info-level diagnostics. Visual preview artifact: [16424279401](https://github.com/mghalaosimi-web/NASR-MARKET-PRO-/actions/runs/48589545381/artifacts/16424279401).
+
+Remaining gaps:
+- Inventory warehouse creation and product-unit create/update audit call sites still need atomicity review and dedicated fault-injection tests.
+- Accounting account creation audit call site still needs review.
+- POS product/cash/adjustment and remaining inventory/procurement mutations need a complete endpoint-by-endpoint call-site audit; the current list is not proof that every mutation is covered.
+- Shop logo/file operations and organization/Firebase cross-system operations still need a separate consistency/compensation design.
+- The outbox still has no dispatcher/claim/ack/retry worker. Atomic enqueue does not mean remote delivery.
+- The complete API DTO/error-code/role-resource-branch contract inventory is still outstanding.
+
+**Acceptance decision unchanged:** Phase 1 remains NOT ACCEPTED. These test results establish selected transaction rollback behavior only; they do not establish full-system audit coverage, outbox delivery, complete authorization, or phases 7–9 readiness. No production database, `main`, deployment or release was touched.
