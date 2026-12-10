@@ -522,6 +522,12 @@ void main() {
   });
 
   test('cash close rolls back session and reconciliation entries when audit fails', () async {
+    // Opening a drawer movement creates the register session in this fixture.
+    await cashier.post('/api/cash/moves', {
+      'type': 'expense',
+      'amountCents': 1000,
+      'category': 'اختبار فتح الوردية',
+    });
     final before = server.db.selectOne(
       'SELECT id FROM register_sessions WHERE closed_at IS NULL ORDER BY opened_at DESC LIMIT 1',
     )!['id'] as String;
