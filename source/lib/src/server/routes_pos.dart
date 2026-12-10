@@ -687,7 +687,18 @@ extension _PosRoutes on AbdulmalikErpServer {
         if (p == null) throw ApiError(409, 'أحد أصناف الفاتورة لم يعد متاحاً للبيع');
         l['product'] = p;
         final serializedUnit = l['serializedUnit'] as Map<String, Object?>?;
-        final productUnit = l['productUnit'] as Map<String, Object?>?;
+        final plannedProductUnit = l['productUnit'] as Map<String, Object?>?;
+        Map<String, Object?>? productUnit;
+        if (plannedProductUnit != null) {
+          productUnit = db.selectOne(
+            'SELECT * FROM product_units WHERE id = ? AND product_id = ? AND active = 1',
+            [plannedProductUnit['id'], p['id']],
+          );
+          if (productUnit == null || productUnit['factor_milli'] != plannedProductUnit['factor_milli']) {
+            throw ApiError(409, 'تغيرت وحدة البيع أو أُوقفت؛ حدّث السلة ثم أعد المحاولة');
+          }
+          l['productUnit'] = productUnit;
+        }
         final quantityMilli = l['qtyMilli'] as int;
         final baseQtyMilli = l['baseQtyMilli'] as int;
         final batchAllocations = serializedUnit == null ? _consumeProductBatches(p['id'] as String, baseQtyMilli) : const <Map<String, Object?>>[];
