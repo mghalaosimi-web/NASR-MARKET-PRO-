@@ -1,3 +1,4 @@
+# Branch acceptance validation runs on the isolated supermarket working branch.
 name: Windows build and installer
 on:
   push:
