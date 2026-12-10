@@ -1188,6 +1188,12 @@ void main() {
       'costCents': 500,
     });
     final second = await createProduct('صنف بوحدة');
+    await owner.post('/api/products/${second['id']}/units', {
+      'name': 'حبة',
+      'dimension': 'count',
+      'isBase': true,
+      'barcode': 'BASE-CROSS-SECOND',
+    });
     try {
       await owner.post('/api/products/${second['id']}/units', {
         'name': 'باكت',
@@ -1238,6 +1244,12 @@ void main() {
       'barcode': 'BARCODE-CROSS-003',
     });
     final sameProduct = await createProduct('صنف رابع');
+    await owner.post('/api/products/${sameProduct['id']}/units', {
+      'name': 'حبة',
+      'dimension': 'count',
+      'isBase': true,
+      'barcode': 'BASE-CROSS-FOURTH',
+    });
     final firstPackage = (await owner.post('/api/products/${sameProduct['id']}/units', {
       'name': 'عبوة أولى',
       'dimension': 'count',
