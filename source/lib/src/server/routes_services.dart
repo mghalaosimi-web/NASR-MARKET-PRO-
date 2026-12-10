@@ -55,8 +55,8 @@ extension _ServiceRoutes on AbdulmalikErpServer {
         [id, _requiredText(body, 'name', 'اسم المحفظة'), kind, _optionalText(body, 'phone'), nowIso()],
       );
       if (opening > 0) _walletTxn(id, 'adjust', opening, 0, u.id, note: 'رصيد أول المدة');
+      _audit(u.id, 'wallet.create', 'wallet', id, body['name'] as String?);
     });
-    _audit(u.id, 'wallet.create', 'wallet', id, body['name'] as String?);
     _broadcast('wallets');
     return {'wallet': _walletJson(db.selectOne('SELECT * FROM wallets WHERE id = ?', [id])!)};
   }
@@ -112,9 +112,11 @@ extension _ServiceRoutes on AbdulmalikErpServer {
     final commission = body['commissionCents'] == null ? 0 : _cents(body['commissionCents'], 'العمولة');
     if (type == 'cash_out' && commission > amount) throw ApiError(400, 'العمولة أكبر من المبلغ');
 
-    db.transaction(() => _walletTxn(id, type as String, amount, commission, u.id,
-        customerPhone: _optionalText(body, 'customerPhone'), note: _optionalText(body, 'note')));
-    _audit(u.id, 'wallet.$type', 'wallet', id, '${w['name']}: ${_money(amount)}${commission > 0 ? ' + عمولة ${_money(commission)}' : ''}');
+    db.transaction(() {
+      _walletTxn(id, type as String, amount, commission, u.id,
+          customerPhone: _optionalText(body, 'customerPhone'), note: _optionalText(body, 'note'));
+      _audit(u.id, 'wallet.$type', 'wallet', id, '${w['name']}: ${_money(amount)}${commission > 0 ? ' + عمولة ${_money(commission)}' : ''}');
+    });
     _broadcast('wallets');
     _broadcast('cash');
     return {'wallet': _walletJson(db.selectOne('SELECT * FROM wallets WHERE id = ?', [id])!)};
