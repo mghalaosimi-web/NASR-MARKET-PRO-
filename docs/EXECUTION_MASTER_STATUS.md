@@ -301,3 +301,27 @@ No merge to main, deployment, production database access, data/table deletion, o
 - Added regression coverage: once a count is approved, a later item-update request must return HTTP 409 and leave the approved actual quantity unchanged.
 - Commits: `45adb5f51a80c5f1152000bde24892e813d05d48`, `82f97c0c511bed73308fc1a294cf5997c12da32a`.
 - Static source inspection only. Tests/analyzer have not been run on this head; no build or deployment was started.
+
+
+## Consolidated continuation checkpoint — 2026-12-10
+
+### Source changes completed on the working branch
+- Batch transfer ledger now records source and destination batch IDs for every allocated lot; the product movement API exposes warehouse and lot details.
+- FEFO multi-lot transfer, transfer idempotency, lot metadata consistency, and atomic rollback cases have regression tests.
+- Returned stock from a non-active original sale batch is restored as quarantined, preventing automatic resale and allowing explicit inspection/disposal.
+- Non-stock products are prevented from entering stock-only workflows. Non-stock sales/returns do not create inventory COGS postings. Stock-tracking disablement checks balance, batch history, and movement history atomically.
+- Batch-aware purchases require lot identity, merge repeat receipts only when lot metadata and cost match, reject mixed aggregate/batch lines, and recheck eligibility inside the write transaction.
+- Product-unit factor changes are serialized against sales and purchases; checkout and purchasing revalidate active unit factors inside their transactions.
+- No new migration was required for these corrections; the existing batch and warehouse ledger columns were reused.
+
+### Current remote state
+- Working branch: fix/supermarket-demo-catalog-and-branch-names.
+- At the code/documentation head e4610bf16b256022ed8b76bb1337922c3ef74f52, comparison to main reported 106 commits ahead and 0 behind. main remains unchanged.
+- GitHub Actions returned no push workflow runs for that head. This is no CI evidence, not a passing result.
+
+### Acceptance and safety state
+- All new changes have been verified by re-reading the committed source and test files on the remote branch. This is source-level verification only.
+- Flutter/Dart are not installed in the available execution environment; no test suite, analyzer, or build has been run against this head. No test pass is claimed.
+- Phase 3 remains **NOT ACCEPTED**. Phase 4 remains **BLOCKED** until Phase 3 runtime/analyzer/reconciliation gates are executed and reviewed.
+- All builds remain deferred as requested. No production database, historical data, old migration, main branch, or deployment was changed.
+
