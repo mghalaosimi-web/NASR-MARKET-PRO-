@@ -672,3 +672,15 @@ This checkpoint records evidence only. No application source, tests, migration, 
 - Exhaustive DTO/error-code and role/resource/branch authorization contracts remain incomplete.
 
 **Gate remains unchanged:** Phase 1 NOT ACCEPTED; phases 2–3 formal acceptance remain blocked by dependency order; phases 4–6 remain blocked; phases 7–9 remain NOT STARTED / NOT ELIGIBLE. No merge, deployment, release, production DB change or write to `main` occurred.
+
+
+## POS/cash audit continuation — 2026-12-10
+
+- POS transaction audit inserts moved inside their business transactions for product creation, product price change, stock adjustment, bulk import, customer payment, cash movement and cash-session close.
+- Added fault-injection tests for product creation and stock adjustment rollback.
+- Latest source commit: `ac408f4850f906fe42ad3a70b773f707c3fbb3d6`.
+- Latest CI run [48591645880](https://github.com/mghalaosimi-web/NASR-MARKET-PRO-/actions/runs/48591645880): **145 functional tests passed**, **13 visual tests passed**, analyzer succeeded with 66 info-level diagnostics.
+- Visual preview artifact: [16425364981](https://github.com/mghalaosimi-web/NASR-MARKET-PRO-/actions/runs/48591645880/artifacts/16425364981).
+- Detailed mutation scope and remaining limitations are recorded in `docs/PHASE1_TRANSACTION_OUTBOX_AUDIT_2026-12-10.md`.
+
+Phase 1 is still **NOT ACCEPTED**: shop logo/file operations, organization/Firebase distributed consistency, outbox delivery lifecycle, complete endpoint DTO/error contracts and role/resource/branch authorization remain open. Phases 2–3 formal acceptance remain blocked by dependency order; phases 4–6 remain blocked; phases 7–9 remain NOT STARTED / NOT ELIGIBLE. No production DB, `main`, merge, deployment or release was changed.
