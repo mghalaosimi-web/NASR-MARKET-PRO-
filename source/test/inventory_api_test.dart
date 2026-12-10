@@ -1190,12 +1190,12 @@ void main() {
       expect(e.status, 409);
     }
 
-    await owner.post('/api/products/${second['id']}/units', {
+    final package = (await owner.post('/api/products/${second['id']}/units', {
       'name': 'باكت',
       'dimension': 'count',
       'factorMilli': 6000,
       'barcode': 'BARCODE-CROSS-002',
-    });
+    }))['unit'] as Map<String, dynamic>;
     try {
       await owner.post('/api/products', {
         'name': 'تكرار باركود وحدة',
@@ -1207,6 +1207,44 @@ void main() {
     } on ApiException catch (e) {
       expect(e.status, 409);
     }
+
+    final third = await createProduct('صنف ثالث');
+    await expectApiError(
+      owner.patch('/api/products/${second['id']}/units/${package['id']}', {
+        'barcode': 'BARCODE-CROSS-001',
+      }),
+      409,
+    );
+    final unchanged = await owner.get('/api/products/${second['id']}/units');
+    final unchangedUnit = (unchanged['units'] as List)
+        .cast<Map<String, dynamic>>()
+        .singleWhere((unit) => unit['id'] == package['id']);
+    expect(unchangedUnit['barcode'], 'BARCODE-CROSS-002');
+
+    final anotherPackage = (await owner.post('/api/products/${third['id']}/units', {
+      'name': 'عبوة',
+      'dimension': 'count',
+      'factorMilli': 12000,
+      'barcode': 'BARCODE-CROSS-003',
+    }))['unit'] as Map<String, dynamic>;
+    final sameProduct = await createProduct('صنف رابع');
+    final firstPackage = (await owner.post('/api/products/${sameProduct['id']}/units', {
+      'name': 'عبوة أولى',
+      'dimension': 'count',
+      'factorMilli': 2000,
+      'barcode': 'BARCODE-CROSS-004',
+    }))['unit'] as Map<String, dynamic>;
+    await expectApiError(
+      owner.patch('/api/products/${sameProduct['id']}/units/${firstPackage['id']}', {
+        'barcode': 'BARCODE-CROSS-003',
+      }),
+      409,
+    );
+    final packageState = await owner.get('/api/products/${sameProduct['id']}/units');
+    final persisted = (packageState['units'] as List)
+        .cast<Map<String, dynamic>>()
+        .singleWhere((unit) => unit['id'] == firstPackage['id']);
+    expect(persisted['barcode'], 'BARCODE-CROSS-004');
   });
 
   test('extreme package conversion is rejected before signed integer overflow', () async {
