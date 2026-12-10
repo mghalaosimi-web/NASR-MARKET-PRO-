@@ -4,8 +4,8 @@ part of 'api_server.dart';
 /// to avoid floating-point drift; legacy integer quantities remain mirrored.
 extension _InventoryRoutes on AbdulmalikErpServer {
   void _registerInventoryRoutes(Router r) {
-    r.get('/api/warehouses', _authed(_listWarehouses));
-    r.get('/api/warehouses/<id>/stock', _authed(_warehouseStock));
+    r.get('/api/warehouses', _authed(_listWarehouses, only: _cashStaff));
+    r.get('/api/warehouses/<id>/stock', _authed(_warehouseStock, only: _cashStaff));
     r.get('/api/inventory/transfers', _authed(_listTransfers, only: {'owner'}));
     r.post('/api/inventory/transfers', _authed(_createTransfer, only: {'owner', 'reception'}));
     r.get('/api/inventory/reconciliation', _authed(_inventoryReconciliation, only: {'owner'}));
@@ -15,10 +15,10 @@ extension _InventoryRoutes on AbdulmalikErpServer {
     r.post('/api/inventory/counts/<id>/items', _authed(_recordCountItems, only: {'owner'}));
     r.post('/api/inventory/counts/<id>/approve', _authed(_approveCount, only: {'owner'}));
     r.post('/api/warehouses', _authed(_createWarehouse, only: {'owner'}));
-    r.get('/api/products/<id>/units', _authed(_listProductUnits));
+    r.get('/api/products/<id>/units', _authed(_listProductUnits, only: _cashStaff));
     r.post('/api/products/<id>/units', _authed(_createProductUnit, only: {'owner'}));
     r.patch('/api/products/<id>/units/<unitId>', _authed(_updateProductUnit, only: {'owner'}));
-    r.get('/api/products/<id>/batches', _authed(_listProductBatches));
+    r.get('/api/products/<id>/batches', _authed(_listProductBatches, only: _cashStaff));
     r.post('/api/products/<id>/batches', _authed(_receiveProductBatch, only: {'owner', 'reception'}));
     r.post('/api/products/<id>/batches/<batchId>/status', _authed(_changeBatchStatus, only: {'owner'}));
     r.post('/api/products/<id>/batches/<batchId>/dispose', _authed(_disposeBatch, only: {'owner'}));
