@@ -465,6 +465,85 @@ void main() {
     await expectApiError(owner.patch('/api/products/${p['id']}', {'trackStock': false}), 409);
   });
 
+  test('customer payment rolls back ledger cash journal and outbox when audit fails', () async {
+    final p = await product('صنف اختبار تراجع تحصيل العميل', price: 40000);
+    final customer = (await cashier.post('/api/customers', {
+      'name': 'عميل اختبار التراجع',
+      'phone': '01112220001',
+    }))['customer'] as Map;
+    await cashier.post('/api/sales', {
+      'customerId': customer['id'],
+      'items': [{'productId': p['id'], 'qty': 1}],
+      'payments': [{'method': 'cash', 'amountCents': 10000}],
+    });
+    server.db.execute('''
+      CREATE TRIGGER reject_customer_payment_audit
+      BEFORE INSERT ON audit_log
+      WHEN NEW.action = 'customer.payment'
+      BEGIN
+        SELECT RAISE(ABORT, 'forced audit failure');
+      END;
+    ''');
+
+    await expectApiError(cashier.post('/api/customers/${customer['id']}/payments', {
+      'amountCents': 20000,
+      'method': 'cash',
+    }), 500);
+
+    final ledger = await cashier.get('/api/customers/${customer['id']}/ledger');
+    expect(ledger['balanceCents'], 30000);
+    expect(server.db.selectOne('SELECT COUNT(*) AS c FROM customer_payments WHERE customer_id = ?', [customer['id']])!['c'], 0);
+    expect(server.db.selectOne("SELECT COUNT(*) AS c FROM journal_entries WHERE source_type = 'customer_payment'")!['c'], 0);
+    expect(server.db.selectOne("SELECT COUNT(*) AS c FROM sync_outbox WHERE event_type = 'customer.payment'")!['c'], 0);
+    expect(server.db.selectOne("SELECT COUNT(*) AS c FROM audit_log WHERE action = 'customer.payment'")!['c'], 0);
+  });
+
+  test('cash movement rolls back drawer journal and outbox when audit fails', () async {
+    server.db.execute('''
+      CREATE TRIGGER reject_cash_deposit_audit
+      BEFORE INSERT ON audit_log
+      WHEN NEW.action = 'cash.deposit'
+      BEGIN
+        SELECT RAISE(ABORT, 'forced audit failure');
+      END;
+    ''');
+
+    await expectApiError(owner.post('/api/cash/moves', {
+      'type': 'deposit',
+      'amountCents': 1500,
+      'method': 'cash',
+      'note': 'اختبار فشل التدقيق',
+    }), 500);
+
+    expect(server.db.selectOne("SELECT COUNT(*) AS c FROM cash_moves WHERE type = 'deposit'")!['c'], 0);
+    expect(server.db.selectOne("SELECT COUNT(*) AS c FROM journal_entries WHERE source_type = 'cash_deposit'")!['c'], 0);
+    expect(server.db.selectOne("SELECT COUNT(*) AS c FROM sync_outbox WHERE event_type = 'cash.deposit'")!['c'], 0);
+    expect(server.db.selectOne("SELECT COUNT(*) AS c FROM audit_log WHERE action = 'cash.deposit'")!['c'], 0);
+  });
+
+  test('cash close rolls back session and reconciliation entries when audit fails', () async {
+    final before = server.db.selectOne(
+      'SELECT id FROM register_sessions WHERE closed_at IS NULL ORDER BY opened_at DESC LIMIT 1',
+    )!['id'] as String;
+    server.db.execute('''
+      CREATE TRIGGER reject_cash_close_audit
+      BEFORE INSERT ON audit_log
+      WHEN NEW.action = 'cash.close'
+      BEGIN
+        SELECT RAISE(ABORT, 'forced audit failure');
+      END;
+    ''');
+
+    await expectApiError(cashier.post('/api/cash/close', {
+      'countedCashCents': 0,
+      'keptCashCents': 0,
+    }), 500);
+
+    expect(server.db.selectOne('SELECT closed_at FROM register_sessions WHERE id = ?', [before])!['closed_at'], isNull);
+    expect(server.db.selectOne("SELECT COUNT(*) AS c FROM journal_entries WHERE source_type IN ('cash_overage', 'cash_shortage', 'cash_to_safe')")!['c'], 0);
+    expect(server.db.selectOne("SELECT COUNT(*) AS c FROM audit_log WHERE action = 'cash.close'")!['c'], 0);
+  });
+
   test('cash sales, expenses and closing the day reconcile the drawer', () async {
     final cashSaleProduct = await product('عملية بيع نقدية للاختبار', qty: 10, price: 5000);
     await cashier.post('/api/sales', {
