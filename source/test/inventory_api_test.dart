@@ -491,6 +491,16 @@ void main() {
     );
     final batchId = received['batch']['id'] as String;
 
+    await expectApiError(
+      owner.post('/api/products/$id/batches/$batchId/status', {'status': 'closed'}),
+      409,
+    );
+    final afterRejectedClose = (await owner.get('/api/products/$id/batches'))['batches'] as List;
+    final stillActive = afterRejectedClose.cast<Map<String, dynamic>>()
+        .singleWhere((batch) => batch['id'] == batchId);
+    expect(stillActive['status'], 'active');
+    expect(stillActive['qtyMilli'], 5000);
+
     await owner.post('/api/products/$id/batches/$batchId/status', {'status': 'quarantined'});
     try {
       await cashier.post('/api/sales', {
