@@ -4,6 +4,7 @@ on:
     branches: [main, feature/supermarket-batches-weight, fix/supermarket-demo-catalog-and-branch-names]
     paths:
       - 'source/**'
+      - 'docs/EXECUTION_MASTER_STATUS.md'
       - '.github/workflows/windows-release.yml'
   pull_request:
     branches: [main]
