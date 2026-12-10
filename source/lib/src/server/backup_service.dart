@@ -202,6 +202,10 @@ Directory _extractValidatedBackup(String zipPath, String parentDir) {
       if (checks.length != 1 || checks.first.values.first != 'ok') {
         throw const FormatException('SQLite integrity_check failed');
       }
+      final foreignKeys = database.select('PRAGMA foreign_key_check');
+      if (foreignKeys.isNotEmpty) {
+        throw const FormatException('SQLite foreign_key_check failed');
+      }
       final version = database.userVersion;
       if (version < 1 || version > AppDb.currentSchemaVersion) {
         throw FormatException('Unsupported database schema version: $version');
