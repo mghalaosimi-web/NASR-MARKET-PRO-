@@ -42,8 +42,8 @@
 | GET | `/api/customers/lookup` | _customerStaff | `routes_customers.dart:9` |
 | GET | `/api/customers/<id>` | _customerStaff | `routes_customers.dart:10` |
 | PATCH | `/api/customers/<id>` | _customerStaff | `routes_customers.dart:11` |
-| GET | `/api/warehouses` | AUTHENTICATED; role scope not explicit here | `routes_inventory.dart:7` |
-| GET | `/api/warehouses/<id>/stock` | AUTHENTICATED; role scope not explicit here | `routes_inventory.dart:8` |
+| GET | `/api/warehouses` | _cashStaff (owner, reception) | `routes_inventory.dart:7` |
+| GET | `/api/warehouses/<id>/stock` | _cashStaff (owner, reception) | `routes_inventory.dart:8` |
 | GET | `/api/inventory/transfers` | {'owner'} | `routes_inventory.dart:9` |
 | POST | `/api/inventory/transfers` | {'owner', 'reception'} | `routes_inventory.dart:10` |
 | GET | `/api/inventory/reconciliation` | {'owner'} | `routes_inventory.dart:11` |
@@ -53,10 +53,10 @@
 | POST | `/api/inventory/counts/<id>/items` | {'owner'} | `routes_inventory.dart:15` |
 | POST | `/api/inventory/counts/<id>/approve` | {'owner'} | `routes_inventory.dart:16` |
 | POST | `/api/warehouses` | {'owner'} | `routes_inventory.dart:17` |
-| GET | `/api/products/<id>/units` | AUTHENTICATED; role scope not explicit here | `routes_inventory.dart:18` |
+| GET | `/api/products/<id>/units` | _cashStaff (owner, reception) | `routes_inventory.dart:18` |
 | POST | `/api/products/<id>/units` | {'owner'} | `routes_inventory.dart:19` |
 | PATCH | `/api/products/<id>/units/<unitId>` | {'owner'} | `routes_inventory.dart:20` |
-| GET | `/api/products/<id>/batches` | AUTHENTICATED; role scope not explicit here | `routes_inventory.dart:21` |
+| GET | `/api/products/<id>/batches` | _cashStaff (owner, reception) | `routes_inventory.dart:21` |
 | POST | `/api/products/<id>/batches` | {'owner', 'reception'} | `routes_inventory.dart:22` |
 | POST | `/api/products/<id>/batches/<batchId>/status` | {'owner'} | `routes_inventory.dart:23` |
 | POST | `/api/products/<id>/batches/<batchId>/dispose` | {'owner'} | `routes_inventory.dart:24` |
@@ -72,9 +72,9 @@
 | GET | `/api/org/transfers` | _cashStaff | `routes_org.dart:13` |
 | POST | `/api/org/transfers` | _cashStaff | `routes_org.dart:14` |
 | POST | `/api/org/transfers/<id>/receive` | _cashStaff | `routes_org.dart:15` |
-| GET | `/api/products` | AUTHENTICATED; role scope not explicit here | `routes_pos.dart:32` |
-| GET | `/api/products/lookup` | AUTHENTICATED; role scope not explicit here | `routes_pos.dart:33` |
-| GET | `/api/products/categories` | AUTHENTICATED; role scope not explicit here | `routes_pos.dart:34` |
+| GET | `/api/products` | _cashStaff (owner, reception) | `routes_pos.dart:32` |
+| GET | `/api/products/lookup` | _cashStaff (owner, reception) | `routes_pos.dart:33` |
+| GET | `/api/products/categories` | _cashStaff (owner, reception) | `routes_pos.dart:34` |
 | POST | `/api/products` | _cashStaff | `routes_pos.dart:35` |
 | POST | `/api/products/barcode` | _cashStaff | `routes_pos.dart:36` |
 | POST | `/api/products/import` | {'owner'} | `routes_pos.dart:37` |
@@ -93,8 +93,8 @@
 | POST | `/api/cash/close` | _cashStaff | `routes_pos.dart:53` |
 | GET | `/api/cash/sessions` | {'owner'} | `routes_pos.dart:54` |
 | GET | `/api/reports/summary` | {'owner'} | `routes_reports.dart:6` |
-| GET | `/api/staff` | AUTHENTICATED; role scope not explicit here | `routes_retail.dart:6` |
-| GET | `/api/dashboard` | AUTHENTICATED; role scope not explicit here | `routes_retail.dart:7` |
+| GET | `/api/staff` | _cashStaff (owner, reception) | `routes_retail.dart:6` |
+| GET | `/api/dashboard` | _cashStaff (owner, reception) | `routes_retail.dart:7` |
 | GET | `/api/wallets` | _cashStaff | `routes_services.dart:16` |
 | POST | `/api/wallets` | {'owner'} | `routes_services.dart:17` |
 | PATCH | `/api/wallets/<id>` | {'owner'} | `routes_services.dart:18` |
@@ -129,3 +129,19 @@
 For every route, record: request schema and validation bounds; response schema; status/error code matrix; role × resource × branch/warehouse authorization; SQLite tables read/written; transaction boundary; audit event; outbox/idempotency effects; concurrency behavior; fault-injection test. Add negative tests for cross-user, cross-branch, cross-warehouse, wrong-owner, duplicate request, stale version, and unauthorized state transition.
 
 **Gate:** Phase 1 remains **NOT ACCEPTED**. This inventory is documentation evidence only; no application source or database was changed.
+
+
+## Authorization remediation checkpoint — 2026-12-10
+
+The initial inventory identified nine read endpoints that used authentication without a role allowlist. The following registrations now explicitly require `_cashStaff = {'owner', 'reception'}`:
+- Product catalog, barcode lookup, and category reads.
+- Warehouse list and warehouse stock reads.
+- Product unit and batch reads.
+- Retail staff list and sales dashboard.
+
+A regression test was added to verify:
+- owner/reception can still use the retail reads required by the POS and dashboard;
+- technician receives HTTP 403 on all nine protected read paths;
+- warehouse stock lookup returns 404 for an authorized cashier when the resource does not exist, proving the role guard does not mask normal resource behavior for permitted roles.
+
+This closes the role-gate gap for these routes only. It does not prove resource-level branch/warehouse isolation or complete authorization coverage for every handler.
