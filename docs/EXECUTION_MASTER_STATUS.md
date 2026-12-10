@@ -738,3 +738,14 @@ Phase 1 is still **NOT ACCEPTED**: shop logo/file operations, organization/Fireb
 - This checkpoint is design/documentation only. No Dart source, schema, migration, Firebase document, or database was modified. No tests were run for the design; it is not implementation evidence.
 - Phase 1 remains **NOT ACCEPTED**. Outbox dispatch/ack/retry, complete mutation inventory, DTO/error contracts, and role/resource/branch authorization contracts remain open. Phases 2–3 formal acceptance remain blocked; phases 4–6 remain blocked; phases 7–9 remain **NOT STARTED / NOT ELIGIBLE**.
 - No production access/change, main write, merge, deployment, or release occurred.
+
+
+## Firebase adapter and security-rule follow-up — 2026-12-10
+
+- Inspected `firebase_sync.dart`, `firestore.rules`, `firebase_config.dart`, and the current cloud-disabled test.
+- The checked-in Firebase project ID/API key/site URL are empty; cloud sync is intentionally disabled in this source configuration. The only current cloud test verifies disabled mode; organization/transfer integration tests are not present in the current tree.
+- The inspected Firebase adapter provides get/set/delete/list document calls only; no transaction, conditional update, precondition, or compare-and-set API is present.
+- Firestore rules allow a member to update their own member document without a field allowlist. Transfer update rules do not explicitly freeze every immutable transfer field. These require a security-rules review and emulator/disposable-project tests before cloud enablement.
+- Extended the distributed-consistency plan with these findings and a hard gate requiring a dedicated non-production Firebase project, reviewed rules, test identities, and conditional remote state transitions.
+- No Firebase project was configured, no cloud document was read or written, no rules were deployed, and no source/runtime behavior was changed. No tests were run against Firebase.
+- Phase 1 remains **NOT ACCEPTED**; all later phase gates remain as previously recorded. No production, main, merge, deployment, or release action occurred.
