@@ -357,3 +357,33 @@ No merge to main, deployment, production database access, data/table deletion, o
 - Commits: `aa81370b2628d284b2b6f339c76f8e1dc9e3d66c`, `d5d1dc204297d6c3f4558969a250bfc8f61df392`.
 - Static source verification only; no Flutter/Dart tests or analyzer were run. Phase 3 remains NOT ACCEPTED pending executable validation and reconciliation.
 - No migration, production database, historical data, main branch, build, or deployment was changed.
+
+
+## Scheduled execution checkpoint — 2026-12-10 (phases 1–3)
+
+### Phase 1 — refreshed remote baseline
+- Repository: `mghalaosimi-web/NASR-MARKET-PRO-`; inspected the requested working ref `fix/supermarket-demo-catalog-and-branch-names`.
+- GitHub compare against `main`: status `ahead`, 117 commits ahead, 0 behind. The comparison base/main SHA is `5e0661dc3f3a3cde748b8944f51977a7a3aa438f`. No write was made to `main`.
+- Confirmed the execution record and inventory source/test artifacts exist on the requested ref. The compare lists the inventory API, schema, POS and stock implementation/test files, plus the phase evidence documents.
+- Branch-level source re-read confirms the recent inventory hardening documented below is present. The remote connector did not provide a complete recursive tree/branch-head metadata response in this run; do not infer a clean local working tree or claim a local checkout.
+
+### Phase 2 — schema and architecture review
+- Re-read `source/lib/src/server/db.dart`, `source/lib/src/server/routes_inventory.dart`, `source/lib/src/server/routes_stock.dart`, `source/lib/src/server/routes_pos.dart`, and the inventory schema/API tests.
+- Schema migration list exposes `AppDb.currentSchemaVersion`; the documented current schema is v27. The phase-3 runtime evidence records v27 with 47 tables, integrity_check=ok and foreign_key_check=0 on a disposable database. This is historical evidence from the specifically described isolated run, not a new database execution in this checkpoint.
+- Migration v27 is additive for batch-aware count lines. Existing migration definitions v1–v26 were not changed in this run. No production database was accessed.
+- The architecture remains a modular monolith around a SQLite server/data layer: catalog/product units feed purchases and POS; inventory owns warehouse/batch/stock movement/count state; accounting consumes source events. The reconciliation endpoint compares product, warehouse, batch and stock-movement totals. This endpoint's existence is not independent proof that every legacy opening balance or mutation path reconciles.
+- Phase 2 is **NOT ACCEPTED as an execution gate**: no fresh full migration-upgrade matrix, foreign-key drill, backup/restore drill, or independent accounting/subledger reconciliation was run against the exact current branch head in this run.
+
+### Phase 3 — current source review and acceptance gate
+- Re-read current remote source for inventory routes, stock/purchase routes, POS routes, schema tests and inventory API tests. The branch contains batch-aware count schema/API work, transactional guards, batch-linked transfer ledger work, purchase batch continuity, non-stock boundaries, unit-factor concurrency checks, barcode uniqueness guards, return-to-quarantine behavior, and batch-status transition guards as documented in the preceding entries.
+- The current inventory API test file includes regression cases for concurrent return replay and supplier-return cash settlement/idempotency with balanced journal assertions. Test definitions are source evidence only; they were not executed in this run.
+- The prior isolated evidence in `PHASE3_CONTINUATION_2026-12-09.md` reports 55 focused tests passed at that earlier work-branch revision, with repository-wide analyzer still failing (37 errors / 102 diagnostics). Later source commits are documented as static-only and have no fresh runtime evidence on the current requested ref.
+- No Flutter/Dart runtime or disposable checkout was exposed by the connected GitHub operations in this run. Consequently no dependency resolution, formatter, analyzer, test suite, SQLite smoke, or build was run now. No new test pass is claimed.
+- Remaining acceptance blockers: clean repository-wide analyzer on exact current HEAD; execute current inventory/schema/migration/stock/POS tests; adversarial FEFO expiry/null-expiry/tie/concurrency tests; transfer rollback/idempotency and full product/warehouse/batch/ledger reconciliation; validate all manual/import stock write paths; execute isolated fresh and historical migration plus restore drills.
+- **Phase 3 NOT ACCEPTED. Phase 4 BLOCKED.** Do not begin procurement phase work until a new evidence-based Phase 3 acceptance is recorded.
+
+### Changes and safety in this checkpoint
+- No application source, test, or migration file was changed.
+- No migration was added or edited; no historical records or tables were deleted.
+- No production database, merge, deployment, or build was performed.
+- This checkpoint is documentation-only and records what could and could not be independently verified from the remote branch in this run.
