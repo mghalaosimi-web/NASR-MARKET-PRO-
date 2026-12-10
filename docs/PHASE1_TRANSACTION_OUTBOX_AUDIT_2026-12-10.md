@@ -136,3 +136,27 @@ Remaining known audit/consistency gaps:
 - Exhaustive API DTO/error-code and role/resource/branch authorization contracts remain incomplete.
 
 **Phase 1 remains NOT ACCEPTED.** The newly passing tests close only the named inventory/account-master call sites. They do not close the remaining POS, file, organization, outbox, DTO or authorization gaps.
+
+
+## 9. POS and cash mutation audit atomicity — 2026-12-10
+
+Moved the following audit inserts into the same SQLite transaction as the corresponding business operation:
+- Product creation, including any opening-stock/journal/outbox effects.
+- Product price changes (when the price actually changes).
+- Manual stock adjustment, including stock ledger/journal/outbox effects.
+- Bulk product import.
+- Customer payment collection, including cash/journal/outbox effects.
+- Cash movement, including cash/journal/outbox effects.
+- Cash-session close, including shortage/overage and safe-transfer postings.
+
+Fault-injection coverage was added for product creation and stock adjustment. The latest CI run validates these changes:
+- [Run 48591645880](https://github.com/mghalaosimi-web/NASR-MARKET-PRO-/actions/runs/48591645880), source commit `ac408f4850f906fe42ad3a70b773f707c3fbb3d6`: **145 functional tests passed**, **13 visual tests passed**, analyzer succeeded with **66 info-level diagnostics**. Artifact: [16425364981](https://github.com/mghalaosimi-web/NASR-MARKET-PRO-/actions/runs/48591645880/artifacts/16425364981).
+
+Remaining Phase 1 gaps now concentrate on:
+- POS audit calls not yet covered/moved in every path, including any remaining cash and import edge cases; complete route-by-route confirmation is still required.
+- Shop logo/file writes.
+- Organization/Firebase cross-system operations, requiring remote idempotency/compensation design.
+- Outbox dispatcher/claim/ack/retry lifecycle (not implemented).
+- Exhaustive API DTO/error-code and role/resource/branch authorization contracts.
+
+**Phase 1 remains NOT ACCEPTED.** The new tests prove selected rollback paths, not every endpoint or cross-system consistency.
