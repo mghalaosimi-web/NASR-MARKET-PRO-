@@ -146,3 +146,29 @@ Run evidence:
 - The rewritten v19 and v25 tests now create disposable databases by replaying the exact historical migration scripts only through their target versions, seed representative legacy records, then run the actual forward migration chain to v27. This replaces the previous current-schema/drop-table simulation. These remain source-replayed fixtures, not customer-supplied archived production database files.
 
 The database guard, full integrity/FK test and migration fingerprint test are now execution-backed on the recorded source commit. A later run is required for the latest changes to the backup archive foreign-key preflight and full-schema restore/asset test.
+
+
+## 8. Full-schema restore and archive preflight execution
+
+Source commit `deb0c5d28a034206ec23f982f65fe3e112162732`, GitHub Actions run `48573603903`, completed successfully:
+- `flutter analyze --no-fatal-infos`: exit success; 65 info-level diagnostics.
+- Full test job: **130 passed**.
+- Visual preview suite: **13 passed**.
+- Backup tests explicitly passed:
+  - complete archive preflight;
+  - newer unsupported schema rejection;
+  - foreign-key-violating archive rejection;
+  - corrupt archive rejection without active DB replacement;
+  - database/assets restore with pre-restore snapshot;
+  - full current-schema shop DB restore, followed by full integrity/FK validation and byte-for-byte logo/product-asset checks;
+  - path traversal rejection;
+  - rollback when an asset swap fails after DB replacement.
+- Visual artifact: [run 48573603903](https://github.com/mghalaosimi-web/NASR-MARKET-PRO-/actions/runs/48573603903/artifacts/16417423883).
+
+This is an executed disposable test drill using a full application schema and generated assets. It is not a production/customer backup restore and no production database was accessed or modified.
+
+### Updated Phase 2 decision
+
+Migration register/fingerprints, source-replayed v19/v25 upgrade paths, future-schema refusal, full integrity/FK checks, full-schema disposable restore, asset verification and restore rollback now have green CI evidence. The only unavailable evidence is a sanitized real-customer archived database snapshot from a released build; the migration fixture is instead built by replaying the exact historical migration scripts and seeding representative legacy records.
+
+**Phase 2 technical test gate: PASS on the recorded source commit, with the historical-fixture provenance limitation above. Formal Phase 2 acceptance remains BLOCKED until Phase 1 is accepted under the project dependency order.** Do not access production to fill the fixture gap.
