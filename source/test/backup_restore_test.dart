@@ -69,6 +69,22 @@ void main() {
     expect(backupArchiveIsValid(zip.path), isFalse);
   });
 
+  test('rejects a structurally valid backup with foreign-key violations', () {
+    final source = makeDatabase('${dir.path}/orphan.db', 'orphan');
+    final raw = sqlite3.open(source.path);
+    try {
+      raw.execute('CREATE TABLE parent_record (id TEXT PRIMARY KEY)');
+      raw.execute(
+        'CREATE TABLE child_record (id TEXT PRIMARY KEY, parent_id TEXT NOT NULL REFERENCES parent_record(id))',
+      );
+      raw.execute("INSERT INTO child_record(id, parent_id) VALUES ('orphan', 'missing-parent')");
+    } finally {
+      raw.close();
+    }
+    final zip = makeArchive('${dir.path}/orphan.zip', source);
+    expect(backupArchiveIsValid(zip.path), isFalse);
+  });
+
   test('rejects a corrupt archive without changing the active database', () {
     final active = makeDatabase('${dir.path}/nasr_market.db', 'keep-me');
     Directory('${dir.path}/backups').createSync(recursive: true);
