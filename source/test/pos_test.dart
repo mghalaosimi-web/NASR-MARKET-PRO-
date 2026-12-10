@@ -121,6 +121,30 @@ void main() {
     expect(int.parse(a[12]), (10 - sum % 10) % 10);
   });
 
+  test('sale, stock, journal, outbox and audit roll back together when audit insert fails', () async {
+    final p = await product('صنف اختبار سجل التدقيق');
+    server.db.execute('''
+      CREATE TRIGGER reject_sale_audit
+      BEFORE INSERT ON audit_log
+      WHEN NEW.action = 'sale.create'
+      BEGIN
+        SELECT RAISE(ABORT, 'forced audit failure');
+      END;
+    ''');
+
+    await expectApiError(cashier.post('/api/sales', {
+      'items': [{'productId': p['id'], 'qty': 2}],
+      'payments': [{'method': 'cash', 'amountCents': 10000}],
+    }), 500);
+
+    expect(server.db.selectOne('SELECT COUNT(*) AS c FROM sales')!['c'], 0);
+    expect(server.db.selectOne("SELECT qty FROM products WHERE id = ?", [p['id']])!['qty'], 10);
+    expect(server.db.selectOne("SELECT COUNT(*) AS c FROM stock_moves WHERE reason = 'sale'")!['c'], 0);
+    expect(server.db.selectOne("SELECT COUNT(*) AS c FROM journal_entries WHERE source_type = 'sale'")!['c'], 0);
+    expect(server.db.selectOne("SELECT COUNT(*) AS c FROM sync_outbox WHERE event_type = 'sale.created'")!['c'], 0);
+    expect(server.db.selectOne("SELECT COUNT(*) AS c FROM audit_log WHERE action = 'sale.create'")!['c'], 0);
+  });
+
   test('cash sale lowers stock and lands in the drawer', () async {
     final p = await product('شاحن سامسونج', price: 25000);
     final s = await cashier.post('/api/sales', {
