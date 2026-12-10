@@ -738,12 +738,12 @@ extension _InventoryRoutes on AbdulmalikErpServer {
           'VALUES(?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)',
           [id, productId, name, dimension, factorMilli, barcode, price, isBase ? 1 : 0, now, now],
         );
+        _audit(u.id, 'product.unit.create', 'product', productId, '$name × $factorMilli/1000');
       });
     } catch (error) {
       if (error is ApiError) rethrow;
       throw ApiError(409, 'اسم الوحدة أو باركودها مستخدم بالفعل، أو يوجد تعارض مع وحدة الأساس');
     }
-    _audit(u.id, 'product.unit.create', 'product', productId, '$name × $factorMilli/1000');
     return {'unit': _productUnitJson(db.selectOne('SELECT * FROM product_units WHERE id = ?', [id])!)};
   }
 
@@ -800,13 +800,14 @@ extension _InventoryRoutes on AbdulmalikErpServer {
             }
           }
           db.execute('UPDATE product_units SET ${sets.keys.map((k) => '$k = ?').join(', ')} WHERE id = ?', [...sets.values, unitId]);
+          _audit(u.id, 'product.unit.update', 'product', productId, 'تعديل وحدة ${row['name']}');
         });
       } catch (error) {
         if (error is ApiError) rethrow;
         throw ApiError(409, 'اسم الوحدة أو باركودها مستخدم بالفعل');
       }
     }
-    _audit(u.id, 'product.unit.update', 'product', productId, 'تعديل وحدة ${row['name']}');
+    if (sets.isEmpty) _audit(u.id, 'product.unit.update', 'product', productId, 'تعديل وحدة ${row['name']}');
     return {'unit': _productUnitJson(db.selectOne('SELECT * FROM product_units WHERE id = ?', [unitId])!)};
   }
 
