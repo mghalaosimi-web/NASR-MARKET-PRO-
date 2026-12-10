@@ -29,7 +29,7 @@ void main() {
     return File(path);
   }
 
-  File makeArchive(String path, File database, {bool includeLogo = false}) {
+  File makeArchive(String path, File database, {bool includeLogo = false, bool includeAssets = false}) {
     final archive = Archive();
     final bytes = database.readAsBytesSync();
     archive.addFile(ArchiveFile('nasr_market.db', bytes.length, bytes));
@@ -41,6 +41,7 @@ void main() {
     }));
     archive.addFile(ArchiveFile('backup.json', manifest.length, manifest));
     if (includeLogo) archive.addFile(ArchiveFile('logo.png', 3, [1, 2, 3]));
+    if (includeAssets) archive.addFile(ArchiveFile('files/product-photo.bin', 3, [6, 5, 4]));
     final encoded = ZipEncoder().encode(archive);
     return File(path)..writeAsBytesSync(encoded, flush: true);
   }
@@ -113,6 +114,60 @@ void main() {
     expect(File('${dir.path}/restore.pending').existsSync(), isFalse);
     expect(Directory('${dir.path}/files').existsSync(), isTrue);
     expect(Directory('${dir.path}/backups').listSync().any((e) => e.path.contains('before-restore-')), isTrue);
+  });
+
+  test('restores a full current-schema shop database and verifies restored asset hashes', () {
+    final activePath = '${dir.path}/nasr_market.db';
+    final active = AppDb.open(activePath);
+    active.execute(
+      'INSERT INTO shop(id, name, created_at) VALUES(?, ?, ?)',
+      ['shop-1', 'Old shop', DateTime.utc(2026, 1, 1).toIso8601String()],
+    );
+    active.setSetting('restore_marker', 'old-data');
+    active.close();
+
+    final sourcePath = '${dir.path}/source.db';
+    final source = AppDb.open(sourcePath);
+    source.execute(
+      'INSERT INTO shop(id, name, created_at) VALUES(?, ?, ?)',
+      ['shop-1', 'Restored shop', DateTime.utc(2026, 12, 10).toIso8601String()],
+    );
+    source.setSetting('restore_marker', 'restored-data');
+    expect(source.integrity(full: true), 'ok');
+    source.close();
+
+    Directory('${dir.path}/backups').createSync(recursive: true);
+    final backup = makeArchive(
+      '${dir.path}/backups/full-shop.zip',
+      File(sourcePath),
+      includeLogo: true,
+      includeAssets: true,
+    );
+    File('${dir.path}/restore.pending').writeAsStringSync(backup.path);
+    File('${dir.path}/logo.png').writeAsBytesSync([9, 8, 7]);
+    Directory('${dir.path}/files').createSync();
+    File('${dir.path}/files/old-photo.bin').writeAsBytesSync([1, 2, 3]);
+
+    applyPendingRestore(dir.path);
+
+    final restored = AppDb.open(activePath);
+    try {
+      expect(restored.select('SELECT name FROM shop').single['name'], 'Restored shop');
+      expect(restored.setting('restore_marker'), 'restored-data');
+      expect(restored.integrity(full: true), 'ok');
+    } finally {
+      restored.close();
+    }
+    expect(File('${dir.path}/logo.png').readAsBytesSync(), [1, 2, 3]);
+    expect(
+      File('${dir.path}/files/product-photo.bin').readAsBytesSync(),
+      [6, 5, 4],
+    );
+    expect(File('${dir.path}/files/old-photo.bin').existsSync(), isFalse);
+    expect(
+      Directory('${dir.path}/backups').listSync().any((e) => e.path.contains('before-restore-')),
+      isTrue,
+    );
   });
 
   test('rejects path traversal entries', () {
