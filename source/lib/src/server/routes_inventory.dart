@@ -1177,9 +1177,9 @@ extension _InventoryRoutes on AbdulmalikErpServer {
       );
       final index = updated.indexWhere((row) => row['batchId'] == batchId);
       if (index >= 0) {
-        updated[index] = {'batchId': batchId, 'warehouseId': batchDetails['warehouse_id'], 'quantityMilli': (updated[index]['quantityMilli'] as int) + take};
+        updated[index] = {'batchId': batchId, 'warehouseId': batch['warehouse_id'], 'quantityMilli': (updated[index]['quantityMilli'] as int) + take};
       } else {
-        updated.add({'batchId': batchId, 'warehouseId': batchDetails['warehouse_id'], 'quantityMilli': take});
+        updated.add({'batchId': batchId, 'warehouseId': batch['warehouse_id'], 'quantityMilli': take});
       }
       returnedByBatch[batchId] = alreadyReturned + take;
       remaining -= take;
