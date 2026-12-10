@@ -6,17 +6,26 @@ import 'package:sqlite3/sqlite3.dart' as sqlite3;
 
 List<String> _migrationScripts() {
   final source = File('lib/src/server/db.dart').readAsStringSync();
-  final pattern = RegExp(
-    r"//\s*v(\d+):\s*([^\r\n]+)\s*\r?\n\s*'''([\s\S]*?)'''",
+  final markerPattern = RegExp(
+    r"^\s*//\s*v(\d+):\s*([^\r\n]+)",
     multiLine: true,
   );
-  final matches = pattern.allMatches(source).toList();
-  expect(matches.length, AppDb.currentSchemaVersion);
+  final markers = markerPattern.allMatches(source).toList();
+  final scripts = <String>[];
+  for (final marker in markers) {
+    final opening = source.indexOf("'''", marker.end);
+    final closing = opening < 0 ? -1 : source.indexOf("'''", opening + 3);
+    if (opening < 0 || closing < 0) {
+      throw StateError('Migration v${marker.group(1)} has no complete SQL block');
+    }
+    scripts.add(source.substring(opening + 3, closing));
+  }
+  expect(scripts.length, AppDb.currentSchemaVersion);
   expect(
-    matches.map((match) => int.parse(match.group(1)!)).toList(),
-    List<int>.generate(matches.length, (index) => index + 1),
+    markers.map((marker) => int.parse(marker.group(1)!)).toList(),
+    List<int>.generate(markers.length, (index) => index + 1),
   );
-  return matches.map((match) => match.group(3)!).toList();
+  return scripts;
 }
 
 /// Builds a disposable historical database by replaying the exact migration
