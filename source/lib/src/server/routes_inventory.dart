@@ -218,9 +218,9 @@ extension _InventoryRoutes on AbdulmalikErpServer {
           );
         }
       }
+      _audit(u.id, 'inventory.count.create', 'inventory_count', id, 'جرد رقم $next');
       return next;
     });
-    _audit(u.id, 'inventory.count.create', 'inventory_count', id, 'جرد رقم $number');
     return {'count': {'id': id, 'number': number, 'warehouseId': warehouseId, 'status': 'draft'}};
   }
 
@@ -443,10 +443,10 @@ extension _InventoryRoutes on AbdulmalikErpServer {
         'lineCount': lines.length,
       }};
       if (key != null) _rememberIdempotency('inventory_count_approve:$id', key, body, result);
+      if (!replayed) _audit(u.id, 'inventory.count.approve', 'inventory_count', id, 'اعتماد الجرد');
       return result;
     });
     if (!replayed) {
-      _audit(u.id, 'inventory.count.approve', 'inventory_count', id, 'اعتماد الجرد');
       _broadcast('products');
       _broadcast('stock');
     }
@@ -664,10 +664,10 @@ extension _InventoryRoutes on AbdulmalikErpServer {
       });
       final result = <String, Object?>{'transfer': {'id': transferId, 'number': number, 'fromWarehouseId': fromId, 'toWarehouseId': toId, 'status': 'posted'}};
       if (key != null) _rememberIdempotency('inventory_transfer', key, body, result);
+      if (!replayed) _audit(u.id, 'inventory.transfer', 'inventory_transfer', transferId, 'تحويل مخزون');
       return result;
     });
     if (!replayed) {
-      _audit(u.id, 'inventory.transfer', 'inventory_transfer', transferId, 'تحويل مخزون');
       _broadcast('stock');
       _broadcast('products');
     }
@@ -939,6 +939,7 @@ extension _InventoryRoutes on AbdulmalikErpServer {
         });
         final result = <String, Object?>{'batch': _batchJson(db.selectOne('SELECT * FROM product_batches WHERE id = ?', [id])!)};
         if (key != null) _rememberIdempotency('batch_receive', key, idempotencyBody, result);
+        if (!replayed) _audit(u.id, 'product.batch.receive', 'product', productId, '$batchNumber: $qtyMilli');
         return result;
       });
     } on ApiError {
@@ -947,7 +948,6 @@ extension _InventoryRoutes on AbdulmalikErpServer {
       throw ApiError(409, 'رقم التشغيلة موجود مسبقاً لهذا الصنف في المستودع');
     }
     if (!replayed) {
-      _audit(u.id, 'product.batch.receive', 'product', productId, '$batchNumber: $qtyMilli');
       _broadcast('products');
       _broadcast('stock');
     }
@@ -978,8 +978,8 @@ extension _InventoryRoutes on AbdulmalikErpServer {
         [status, nowIso(), batchId],
       );
       updatedBatch = db.selectOne('SELECT * FROM product_batches WHERE id = ?', [batchId])!;
+      _audit(u.id, 'product.batch.status', 'product', productId, '$batchId => $status');
     });
-    _audit(u.id, 'product.batch.status', 'product', productId, '$batchId => $status');
     _broadcast('stock');
     return {'batch': _batchJson(updatedBatch)};
   }
@@ -1070,10 +1070,10 @@ extension _InventoryRoutes on AbdulmalikErpServer {
         'batch': _batchJson(db.selectOne('SELECT * FROM product_batches WHERE id = ?', [batchId])!),
       };
       if (key != null) _rememberIdempotency('batch_dispose', key, idempotencyBody, result);
+      if (!replayed) _audit(u.id, 'product.batch.dispose', 'product', productId, '$batchId • $reason • $quantityMilli');
       return result;
     });
     if (!replayed) {
-      _audit(u.id, 'product.batch.dispose', 'product', productId, '$batchId • $reason • $quantityMilli');
       _broadcast('products');
       _broadcast('stock');
     }
