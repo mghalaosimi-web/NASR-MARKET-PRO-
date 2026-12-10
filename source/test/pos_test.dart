@@ -282,7 +282,9 @@ void main() {
       'items': [{'productId': service['id'], 'qty': 2}],
       'payments': [{'method': 'cash', 'amountCents': 2000}],
     });
-    final saleItem = (sale['items'] as List).single;
+    // Cost snapshots are intentionally owner-only; inspect the persisted sale as owner.
+    final saleDetail = await owner.get('/api/sales/${sale['sale']['id']}');
+    final saleItem = (saleDetail['items'] as List).single;
     expect(saleItem['costCents'], 0);
     final saleJournal = server.db.selectOne(
       'SELECT SUM(l.debit_cents) AS debit, SUM(l.credit_cents) AS credit '
