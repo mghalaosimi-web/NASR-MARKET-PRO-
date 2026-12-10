@@ -215,7 +215,7 @@ void main() {
   });
 
   test('wallet balance and transaction roll back with audit failure', () async {
-    final wallet = await owner.post('/api/wallets', {'name': 'محفظة اختبار التدقيق'});
+    final wallet = await owner.post('/api/wallets', {'name': 'محفظة اختبار التدقيق', 'balanceCents': 5000});
     final walletId = wallet['wallet']['id'] as String;
     server.db.execute('''
       CREATE TRIGGER reject_wallet_audit
@@ -232,7 +232,7 @@ void main() {
       'note': 'اختبار',
     }), 500);
 
-    expect(server.db.selectOne('SELECT balance_cents FROM wallets WHERE id = ?', [walletId])!['balance_cents'], 0);
+    expect(server.db.selectOne('SELECT balance_cents FROM wallets WHERE id = ?', [walletId])!['balance_cents'], 5000);
     expect(server.db.selectOne('SELECT COUNT(*) AS c FROM wallet_txns WHERE wallet_id = ?', [walletId])!['c'], 0);
     expect(server.db.selectOne("SELECT COUNT(*) AS c FROM audit_log WHERE action = 'wallet.cash_in'")!['c'], 0);
   });
