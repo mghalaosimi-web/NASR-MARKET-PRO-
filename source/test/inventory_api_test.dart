@@ -81,6 +81,51 @@ void main() {
     expect((units['units'] as List).length, 2);
   });
 
+  test('product creation rolls back when audit insert fails', () async {
+    server.db.execute('''
+      CREATE TRIGGER reject_product_create_audit
+      BEFORE INSERT ON audit_log
+      WHEN NEW.action = 'product.create'
+      BEGIN
+        SELECT RAISE(ABORT, 'forced audit failure');
+      END;
+    ''');
+
+    await expectApiError(owner.post('/api/products', {
+      'name': 'صنف اختبار تراجع إنشاء الصنف',
+      'category': 'اختبار',
+      'costCents': 100,
+      'priceCents': 200,
+      'qty': 0,
+    }), 500);
+
+    expect(server.db.selectOne("SELECT COUNT(*) AS c FROM products WHERE name = 'صنف اختبار تراجع إنشاء الصنف'")!['c'], 0);
+    expect(server.db.selectOne("SELECT COUNT(*) AS c FROM audit_log WHERE action = 'product.create'")!['c'], 0);
+  });
+
+  test('stock adjustment rolls back inventory and outbox when audit insert fails', () async {
+    final product = await createProduct('صنف اختبار تراجع التسوية');
+    final productId = product['id'] as String;
+    server.db.execute('''
+      CREATE TRIGGER reject_product_adjust_audit
+      BEFORE INSERT ON audit_log
+      WHEN NEW.action = 'product.adjust'
+      BEGIN
+        SELECT RAISE(ABORT, 'forced audit failure');
+      END;
+    ''');
+
+    await expectApiError(owner.post('/api/products/$productId/adjust', {
+      'qtyChangeMilli': 1500,
+      'reason': 'purchase',
+    }), 500);
+
+    expect(server.db.selectOne('SELECT qty_milli FROM products WHERE id = ?', [productId])!['qty_milli'], 0);
+    expect(server.db.selectOne('SELECT COUNT(*) AS c FROM stock_moves WHERE product_id = ?', [productId])!['c'], 0);
+    expect(server.db.selectOne("SELECT COUNT(*) AS c FROM sync_outbox WHERE event_type = 'inventory.adjusted'")!['c'], 0);
+    expect(server.db.selectOne("SELECT COUNT(*) AS c FROM audit_log WHERE action = 'product.adjust'")!['c'], 0);
+  });
+
   test('warehouse creation rolls back when audit insert fails', () async {
     server.db.execute('''
       CREATE TRIGGER reject_warehouse_create_audit
