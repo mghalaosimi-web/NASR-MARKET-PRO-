@@ -402,12 +402,14 @@ class AbdulmalikErpServer {
     final id = _uuid.v4();
     final now = nowIso();
     final branchId = db.selectOne('SELECT id FROM branches WHERE is_local = 1 LIMIT 1')?['id'];
-    db.execute(
-      'INSERT INTO users(id, branch_id, name, username, password_hash, role, active, created_at, updated_at) '
-      'VALUES(?, ?, ?, ?, ?, ?, 1, ?, ?)',
-      [id, branchId, name, username, hashPassword(password), role, now, now],
-    );
-    _audit(u.id, 'user.create', 'user', id, '$name ($role)');
+    db.transaction(() {
+      db.execute(
+        'INSERT INTO users(id, branch_id, name, username, password_hash, role, active, created_at, updated_at) '
+        'VALUES(?, ?, ?, ?, ?, ?, 1, ?, ?)',
+        [id, branchId, name, username, hashPassword(password), role, now, now],
+      );
+      _audit(u.id, 'user.create', 'user', id, '$name ($role)');
+    });
     _broadcast('users');
     return {'user': _publicUser(db.selectOne('SELECT * FROM users WHERE id = ?', [id])!)};
   }
@@ -433,6 +435,12 @@ class AbdulmalikErpServer {
       if (owners <= 1) throw ApiError(400, 'يجب الإبقاء على مالك واحد على الأقل.');
     }
 
+    final changes = [
+      if (name != target['name']) 'الاسم: من ${target['name']} لـ $name',
+      if (role != target['role']) 'الصلاحية: من ${target['role']} لـ $role',
+      if (active != target['active']) active == 1 ? 'تفعيل الحساب' : 'إيقاف الحساب',
+      if (newPassword != null) 'تغيير كلمة المرور',
+    ];
     db.transaction(() {
       db.execute('UPDATE users SET name = ?, role = ?, active = ?, updated_at = ? WHERE id = ?', [name, role, active, nowIso(), id]);
       if (const {'none', 'percent', 'fixed'}.contains(body['commissionType'])) {
@@ -446,14 +454,8 @@ class AbdulmalikErpServer {
       if (newPassword != null || active != 1 || role != target['role']) {
         db.execute('DELETE FROM sessions WHERE user_id = ?', [id]);
       }
+      if (changes.isNotEmpty) _audit(u.id, 'user.update', 'user', id, changes.join('، '));
     });
-    final changes = [
-      if (name != target['name']) 'الاسم: من ${target['name']} لـ $name',
-      if (role != target['role']) 'الصلاحية: من ${target['role']} لـ $role',
-      if (active != target['active']) active == 1 ? 'تفعيل الحساب' : 'إيقاف الحساب',
-      if (newPassword != null) 'تغيير كلمة المرور',
-    ];
-    if (changes.isNotEmpty) _audit(u.id, 'user.update', 'user', id, changes.join('، '));
     _broadcast('users');
     return {'user': _publicUser(db.selectOne('SELECT * FROM users WHERE id = ?', [id])!)};
   }
