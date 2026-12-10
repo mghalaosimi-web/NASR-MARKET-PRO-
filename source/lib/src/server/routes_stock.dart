@@ -498,6 +498,14 @@ extension _StockRoutes on AbdulmalikErpServer {
       ));
       total += (cost * qtyMilli + 500) ~/ 1000;
     }
+    final batchTrackedProducts = plan
+        .where((line) => line.batchNumber != null)
+        .map((line) => line.product['id'] as String)
+        .toSet();
+    if (plan.any((line) =>
+        batchTrackedProducts.contains(line.product['id']) && line.batchNumber == null)) {
+      throw ApiError(409, 'يجب تسجيل جميع أسطر الصنف في الفاتورة على مستوى التشغيلات أو بدون تشغيلات؛ لا تخلط الطريقتين');
+    }
     final paid = body['paidCents'] == null ? total : _cents(body['paidCents'], 'المدفوع');
     if (paid > total) throw ApiError(400, 'المدفوع أكبر من الفاتورة');
     if (paid < total && supplierId == null) throw ApiError(400, 'يجب ربط الشراء الآجل بمورد');
