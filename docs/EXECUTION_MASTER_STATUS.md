@@ -653,3 +653,22 @@ This checkpoint records evidence only. No application source, tests, migration, 
 - Phases 7–9: NOT STARTED / NOT ELIGIBLE. No authorization redesign, key-management replacement, commercial licensing, production restore drill, benchmark or release sign-off is claimed.
 - Branch remains `fix/supermarket-demo-catalog-and-branch-names`; `main` remains unchanged at `5e0661dc3f3a3cde748b8944f51977a7a3aa438f` at the last comparison.
 - No production database access/change, merge, deployment, release or installer build is authorized or claimed.
+
+
+## Follow-up checkpoint — inventory/account-master audit transactions — 2026-12-10
+
+- Closed additional identified audit gaps by moving warehouse creation, product-unit create/update and chart-of-accounts creation audit inserts into their business SQLite transactions (unit update audit is transactional when an actual update occurs).
+- Added fault-injection tests for warehouse creation, product-unit creation and account creation; deliberately failed audit inserts leave no corresponding business row.
+- Latest source commit: `85dba510ab93be4adb8d788fa31aeec684bbae33`.
+- Latest CI run [48590722778](https://github.com/mghalaosimi-web/NASR-MARKET-PRO-/actions/runs/48590722778): **143 functional tests passed**, **13 visual tests passed**, analyzer succeeded with 65 info-level diagnostics.
+- Visual preview artifact: [16426593863](https://github.com/mghalaosimi-web/NASR-MARKET-PRO-/actions/runs/48590722778/artifacts/16426593863).
+- Full call-site status and remaining gaps are documented in `docs/PHASE1_TRANSACTION_OUTBOX_AUDIT_2026-12-10.md`.
+
+### Remaining Phase 1 work
+- POS product create/price/adjust/import, customer payment, cash movement and cash close still need route-by-route transaction/audit verification and fault-injection coverage.
+- Shop logo/file writes need a separate consistency review.
+- Organization/Firebase mutations need remote idempotency and compensation semantics; they cannot be treated as one atomic SQLite transaction.
+- Outbox dispatcher/claim/ack/retry delivery remains absent.
+- Exhaustive DTO/error-code and role/resource/branch authorization contracts remain incomplete.
+
+**Gate remains unchanged:** Phase 1 NOT ACCEPTED; phases 2–3 formal acceptance remain blocked by dependency order; phases 4–6 remain blocked; phases 7–9 remain NOT STARTED / NOT ELIGIBLE. No merge, deployment, release, production DB change or write to `main` occurred.
