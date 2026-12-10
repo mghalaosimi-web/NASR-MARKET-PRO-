@@ -81,6 +81,48 @@ void main() {
     expect((units['units'] as List).length, 2);
   });
 
+  test('package conversion factor stays immutable after purchase and sale use', () async {
+    final product = await createProduct('وحدة مستخدمة في الفواتير');
+    final productId = product['id'] as String;
+    await owner.post('/api/products/$productId/units', {
+      'name': 'حبة',
+      'dimension': 'count',
+      'isBase': true,
+    });
+    final carton = (await owner.post('/api/products/$productId/units', {
+      'name': 'كرتون 10',
+      'dimension': 'count',
+      'factorMilli': 10000,
+      'priceCents': 2000,
+    }))['unit'] as Map<String, dynamic>;
+
+    await owner.post('/api/purchases', {
+      'items': [{
+        'productId': productId,
+        'productUnitId': carton['id'],
+        'quantityMilli': 1000,
+        'unitCostCents': 1000,
+      }],
+      'paidCents': 1000,
+      'method': 'cash',
+    });
+    await expectApiError(
+      owner.patch('/api/products/$productId/units/${carton['id']}', {'factorMilli': 20000}),
+      409,
+    );
+
+    await cashier.post('/api/sales', {
+      'items': [{'productId': productId, 'productUnitId': carton['id'], 'qty': 1}],
+      'payments': [{'method': 'cash', 'amountCents': 2000}],
+    });
+    await expectApiError(
+      owner.patch('/api/products/$productId/units/${carton['id']}', {'factorMilli': 5000}),
+      409,
+    );
+    final units = (await owner.get('/api/products/$productId/units'))['units'] as List;
+    expect(units.singleWhere((unit) => unit['id'] == carton['id'])['factorMilli'], 10000);
+  });
+
   test('unit conversion cannot cross dimensions without an explicit relation', () async {
     final product = await createProduct('زيت');
     final id = product['id'] as String;
