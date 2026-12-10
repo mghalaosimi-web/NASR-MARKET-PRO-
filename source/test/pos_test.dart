@@ -174,6 +174,69 @@ void main() {
     expect(server.db.selectOne("SELECT COUNT(*) AS c FROM audit_log WHERE action = 'sale.return'")!['c'], 0);
   });
 
+  test('customer update and audit row roll back together', () async {
+    final now = DateTime.utc(2026, 12, 10).toIso8601String();
+    server.db.execute(
+      'INSERT INTO customers(id, name, phone, phone_norm, created_at, updated_at) VALUES(?, ?, ?, ?, ?, ?)',
+      ['audit-customer', 'قبل التعديل', '0500000000', '0500000000', now, now],
+    );
+    server.db.execute('''
+      CREATE TRIGGER reject_customer_audit
+      BEFORE INSERT ON audit_log
+      WHEN NEW.action = 'customer.update'
+      BEGIN
+        SELECT RAISE(ABORT, 'forced audit failure');
+      END;
+    ''');
+
+    await expectApiError(owner.patch('/api/customers/audit-customer', {'name': 'بعد التعديل'}), 500);
+    expect(server.db.selectOne("SELECT name FROM customers WHERE id = 'audit-customer'")!['name'], 'قبل التعديل');
+    expect(server.db.selectOne("SELECT COUNT(*) AS c FROM audit_log WHERE action = 'customer.update'")!['c'], 0);
+  });
+
+  test('shop and branch profile updates roll back with audit failure', () async {
+    server.db.execute('''
+      CREATE TRIGGER reject_shop_audit
+      BEFORE INSERT ON audit_log
+      WHEN NEW.action = 'shop.update'
+      BEGIN
+        SELECT RAISE(ABORT, 'forced audit failure');
+      END;
+    ''');
+
+    await expectApiError(owner.patch('/api/shop', {
+      'name': 'اسم جديد',
+      'branchName': 'فرع جديد',
+    }), 500);
+
+    expect(server.db.selectOne('SELECT name FROM shop')!['name'], 'محل');
+    expect(server.db.selectOne('SELECT name FROM branches WHERE is_local = 1')!['name'], 'الفرع الرئيسي');
+    expect(server.db.selectOne("SELECT COUNT(*) AS c FROM audit_log WHERE action = 'shop.update'")!['c'], 0);
+  });
+
+  test('wallet balance and transaction roll back with audit failure', () async {
+    final wallet = await owner.post('/api/wallets', {'name': 'محفظة اختبار التدقيق'});
+    final walletId = wallet['wallet']['id'] as String;
+    server.db.execute('''
+      CREATE TRIGGER reject_wallet_audit
+      BEFORE INSERT ON audit_log
+      WHEN NEW.action = 'wallet.cash_in'
+      BEGIN
+        SELECT RAISE(ABORT, 'forced audit failure');
+      END;
+    ''');
+
+    await expectApiError(owner.post('/api/wallets/$walletId/txns', {
+      'type': 'cash_in',
+      'amountCents': 2500,
+      'note': 'اختبار',
+    }), 500);
+
+    expect(server.db.selectOne('SELECT balance_cents FROM wallets WHERE id = ?', [walletId])!['balance_cents'], 0);
+    expect(server.db.selectOne('SELECT COUNT(*) AS c FROM wallet_txns WHERE wallet_id = ?', [walletId])!['c'], 0);
+    expect(server.db.selectOne("SELECT COUNT(*) AS c FROM audit_log WHERE action = 'wallet.cash_in'")!['c'], 0);
+  });
+
   test('cash sale lowers stock and lands in the drawer', () async {
     final p = await product('شاحن سامسونج', price: 25000);
     final s = await cashier.post('/api/sales', {
