@@ -106,3 +106,63 @@ The test is intended as an enforceable architecture guard. Its result must be re
 ## Safety and change boundaries
 
 No production database, production credentials, deployment, merge or release was used for this audit. No historical migration was edited and no legacy table/record was deleted. The work remains on the requested development branch.
+
+
+## 8. Runtime SQL write-site inventory (literal SQL scan)
+
+The following runtime DML targets were extracted from SQL literals in the active server files. Line numbers are relative to the reviewed source files. This is a static string scan; helper-mediated/dynamically assembled SQL must still be reviewed before this is called a complete AST-level write inventory.
+
+| Table | Runtime write owner(s) | Evidence (source line) |
+|---|---|---|
+| `sessions` | Core auth | `api_server.dart:195,275,370,380,447` |
+| `shop` | Core setup/shop | `api_server.dart:316; routes_shop.dart:59,63` |
+| `branches` | Core setup/shop | `api_server.dart:318; routes_shop.dart:64,68` |
+| `users` | Core identity | `api_server.dart:321,368,406,437,440,443` |
+| `audit_log` | Core audit | `api_server.dart:477` |
+| `products` | POS/catalog, inventory, procurement, org sync | `routes_pos.dart:194,273,301,373,469,478; routes_inventory.dart:403,911,1039; routes_stock.dart:349,625; routes_org.dart:281,286` |
+| `warehouse_stock` | POS, inventory, procurement | `routes_pos.dart:304; routes_inventory.dart:399,623,627,638,642,914,1043,1139,1184; routes_stock.dart:351,593` |
+| `stock_moves` | POS, inventory, procurement | `routes_pos.dart:311,735,1026; routes_inventory.dart:369,385,601,607,649,654,919,1047; routes_stock.dart:354` |
+| `customers` | POS/customer master | `routes_pos.dart:504; routes_customers.dart:79` |
+| `customer_payments` | POS/customer ledger | `routes_pos.dart:545` |
+| `sales` | POS | `routes_pos.dart:677,1045` |
+| `sale_items` | POS | `routes_pos.dart:706,993` |
+| `units` | POS legacy serialized-unit compatibility | `routes_pos.dart:716,1037` |
+| `sale_returns` | POS | `routes_pos.dart:979` |
+| `sale_return_items` | POS | `routes_pos.dart:999` |
+| `register_sessions` | POS/cash drawer | `routes_pos.dart:1124,1362` |
+| `cash_moves` | POS/cash drawer | `routes_pos.dart:1134` |
+| `warehouses` | Inventory | `routes_inventory.dart:52` |
+| `inventory_counts` | Inventory | `routes_inventory.dart:186,417` |
+| `inventory_count_items` | Inventory | `routes_inventory.dart:200,290` |
+| `inventory_count_batch_items` | Inventory | `routes_inventory.dart:215,273` |
+| `product_batches` | Inventory/procurement | `routes_inventory.dart:366,571,585,591,901,977,1035,1128,1180; routes_stock.dart:347,574,588` |
+| `inventory_transfers` | Inventory | `routes_inventory.dart:531` |
+| `inventory_transfer_items` | Inventory | `routes_inventory.dart:595,632` |
+| `product_units` | Inventory | `routes_inventory.dart:737,802` |
+| `suppliers` | Procurement | `routes_stock.dart:51,64` |
+| `supplier_payments` | Procurement | `routes_stock.dart:122` |
+| `supplier_refunds` | Procurement | `routes_stock.dart:182` |
+| `purchase_returns` | Procurement | `routes_stock.dart:332` |
+| `purchase_items` | Procurement | `routes_stock.dart:362,599` |
+| `purchase_return_items` | Procurement | `routes_stock.dart:366` |
+| `purchases` | Procurement | `routes_stock.dart:531` |
+| `files` | Procurement/file service | `routes_stock.dart:700` |
+| `accounts` | Accounting | `routes_accounting.dart:286` |
+| `journal_entries` | Accounting | `routes_accounting.dart:149,480` |
+| `journal_lines` | Accounting | `routes_accounting.dart:156` |
+| `idempotency_requests` | Accounting/financial idempotency | `routes_accounting.dart:54` |
+| `sync_outbox` | Accounting/outbox enqueue | `routes_accounting.dart:74` |
+| `wallets` | Wallet services | `routes_services.dart:54,69,139` |
+| `wallet_txns` | Wallet services | `routes_services.dart:142` |
+
+Migration DML/backfills are separate from runtime ownership and occur only in `db.dart`; they touch legacy ticket/payment/customer records and the product, stock, purchase, return, cash and journal domains. No runtime write ownership is assigned to Flutter screens or widgets.
+
+## 9. Dependency-cycle CI evidence
+
+The architecture test was executed by GitHub Actions run `48572231520` on commit `e8f012774a87313b6928a5dcd8f45a51a03a3ca8`:
+- `application library imports are acyclic`: passed.
+- `UI and widget libraries do not import SQLite persistence directly`: passed.
+- Full test job: 126 passed; visual suite: 13 passed.
+- Analyzer command exited successfully with 65 info-level diagnostics.
+
+This proves the static import graph is acyclic for that source commit and the UI does not import the SQLite driver/database module directly. It does not prove all dependency directions or table write ownership are enforced.
