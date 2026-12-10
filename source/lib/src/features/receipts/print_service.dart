@@ -53,3 +53,12 @@ Future<void> _printBytes(BuildContext context, WidgetRef ref, Uint8List bytes, S
   }
   await Printing.layoutPdf(onLayout: (_) async => bytes, name: name, format: format);
 }
+
+/// Choose the receipt printer configured for this device.
+Future<void> pickReceiptPrinter(BuildContext context, WidgetRef ref) async {
+  final config = ref.read(appConfigProvider);
+  final printer = await Printing.pickPrinter(context: context, title: 'اختر طابعة الإيصالات');
+  if (printer == null) return;
+  await config.setReceiptPrinter(printer.url, printer.name);
+  if (context.mounted) showMessage(context, 'ستتم طباعة الإيصالات على ${printer.name}');
+}
