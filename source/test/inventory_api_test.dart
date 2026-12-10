@@ -81,6 +81,27 @@ void main() {
     expect((units['units'] as List).length, 2);
   });
 
+  test('account creation rolls back when audit insert fails', () async {
+    server.db.execute('''
+      CREATE TRIGGER reject_account_create_audit
+      BEFORE INSERT ON audit_log
+      WHEN NEW.action = 'account.create'
+      BEGIN
+        SELECT RAISE(ABORT, 'forced audit failure');
+      END;
+    ''');
+
+    await expectApiError(owner.post('/api/accounting/accounts', {
+      'code': '987654',
+      'name': 'حساب اختبار التدقيق',
+      'accountType': 'asset',
+      'normalBalance': 'debit',
+    }), 500);
+
+    expect(server.db.selectOne("SELECT COUNT(*) AS c FROM accounts WHERE code = '987654'")!['c'], 0);
+    expect(server.db.selectOne("SELECT COUNT(*) AS c FROM audit_log WHERE action = 'account.create'")!['c'], 0);
+  });
+
   test('product unit creation rolls back when audit insert fails', () async {
     final product = await createProduct('صنف اختبار وحدة وسجل تدقيق');
     final productId = product['id'] as String;
