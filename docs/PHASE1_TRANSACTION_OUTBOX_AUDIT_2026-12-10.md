@@ -59,3 +59,23 @@ Observed implementation:
 - Request/response DTO and error-code contracts are not exhaustive.
 
 **Phase 1 remains NOT ACCEPTED.** The next safe step is to resolve or formally re-scope the audit atomicity and outbox contract, complete route-by-route DTO/write-set documentation, and add fault-injection tests before claiming the architecture gate is closed. No production data, merge or deployment was used for this audit.
+
+
+## 6. Audit-atomicity remediation in progress
+
+The following mutations have now been moved so the audit insert participates in the same SQLite transaction as the business change:
+- POS sale creation and sale return.
+- Customer profile update.
+- Shop/branch profile update.
+- Wallet creation and wallet transaction/balance update.
+- User creation and user role/active/password/session update.
+
+Added fault-injection tests that install SQLite triggers to deliberately reject the corresponding `audit_log` insert, then verify that the related business rows, stock/journal/outbox effects, balance changes and session revocation roll back together.
+
+CI history:
+- Run `48574587490` exposed that the first sale-create edit had left the audit call outside the transaction; corrected in commit `6a9e201c0571d68606ddfe62d40c45c497ffd61b`.
+- Run `48575188612` exposed an insufficient opening wallet balance in the cash-in fault-injection test; test setup was corrected to seed a 5,000-cent opening balance.
+- Run `48575717392` exposed that the wallet test counted the opening-balance transaction as a new cash-in side effect; the assertion now compares against the pre-operation transaction count.
+- Latest CI run `48576228560` targets commit `bab20c1eaec88296f86cdf9266b9efb7391238ae` and is pending completion at the time of this update.
+
+Remaining audit call sites in POS product/cash operations, inventory, procurement, accounting, shop file/logo changes and organization operations still require a similar call-site review and failure-injection coverage. Therefore this remediation is partial and Phase 1 remains NOT ACCEPTED until all required mutation paths are covered or their atomicity contract is explicitly revised.
