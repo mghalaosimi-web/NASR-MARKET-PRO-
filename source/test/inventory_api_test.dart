@@ -233,6 +233,32 @@ void main() {
     expect((moves['moves'] as List).single['changeMilli'], 12500);
   });
 
+  test('batch receipt rolls back stock, journal and outbox when audit insert fails', () async {
+    final product = await createProduct('صنف اختبار تراجع تدقيق الدفعة');
+    final id = product['id'] as String;
+    server.db.execute('''
+      CREATE TRIGGER reject_batch_receipt_audit
+      BEFORE INSERT ON audit_log
+      WHEN NEW.action = 'product.batch.receive'
+      BEGIN
+        SELECT RAISE(ABORT, 'forced audit failure');
+      END;
+    ''');
+
+    await expectApiError(owner.post('/api/products/$id/batches', {
+      'batchNumber': 'AUDIT-ROLLBACK-01',
+      'quantityMilli': 2500,
+      'costCents': 700,
+    }), 409);
+
+    expect(server.db.selectOne('SELECT qty_milli FROM products WHERE id = ?', [id])!['qty_milli'], 0);
+    expect(server.db.selectOne('SELECT COUNT(*) AS c FROM product_batches WHERE product_id = ?', [id])!['c'], 0);
+    expect(server.db.selectOne('SELECT COUNT(*) AS c FROM stock_moves WHERE product_id = ?', [id])!['c'], 0);
+    expect(server.db.selectOne("SELECT COUNT(*) AS c FROM journal_entries WHERE source_type = 'batch_receipt'")!['c'], 0);
+    expect(server.db.selectOne("SELECT COUNT(*) AS c FROM sync_outbox WHERE event_type = 'inventory.batch.received'")!['c'], 0);
+    expect(server.db.selectOne("SELECT COUNT(*) AS c FROM audit_log WHERE action = 'product.batch.receive'")!['c'], 0);
+  });
+
   test('duplicate batch and invalid dates are rejected without stock changes', () async {
     final product = await createProduct('لبن');
     final id = product['id'] as String;
