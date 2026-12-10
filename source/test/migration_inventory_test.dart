@@ -8,17 +8,24 @@ import 'package:flutter_test/flutter_test.dart';
 void main() {
   test('migration register is contiguous and emits a SHA-256 fingerprint for every script', () {
     final source = File('lib/src/server/db.dart').readAsStringSync();
-    final pattern = RegExp(
-      r"//\s*v(\d+):\s*([^\r\n]+)\s*\r?\n\s*'''([\s\S]*?)'''",
+    final markerPattern = RegExp(
+      r"^\s*//\s*v(\d+):\s*([^\r\n]+)",
       multiLine: true,
     );
-    final migrations = pattern.allMatches(source).map((match) {
-      return (
-        version: int.parse(match.group(1)!),
-        description: match.group(2)!.trim(),
-        sql: match.group(3)!,
-      );
-    }).toList();
+    final markers = markerPattern.allMatches(source).toList();
+    final migrations = <({int version, String description, String sql})>[];
+    for (final marker in markers) {
+      final opening = source.indexOf("'''", marker.end);
+      final closing = opening < 0 ? -1 : source.indexOf("'''", opening + 3);
+      if (opening < 0 || closing < 0) {
+        throw StateError('Migration v${marker.group(1)} has no complete SQL block');
+      }
+      migrations.add((
+        version: int.parse(marker.group(1)!),
+        description: marker.group(2)!.trim(),
+        sql: source.substring(opening + 3, closing),
+      ));
+    }
 
     expect(migrations, isNotEmpty);
     expect(migrations.length, AppDb.currentSchemaVersion);
