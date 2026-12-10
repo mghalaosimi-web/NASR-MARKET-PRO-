@@ -173,7 +173,7 @@ void main() {
     final dir = await Directory.systemTemp.createTemp('nasr_foreign_key_integrity');
     final db = AppDb.open('${dir.path}/shop.db');
     try {
-      expect(db.integrity(), 'ok');
+      expect(db.integrity(full: true), 'ok');
       db.raw.execute('PRAGMA foreign_keys = OFF');
       final now = DateTime.utc(2026, 12, 10).toIso8601String();
       db.execute(
@@ -181,7 +181,7 @@ void main() {
         'VALUES(?, ?, ?, ?, ?, ?, ?, ?)',
         ['orphan-user', 'missing-branch', 'Orphan', 'orphan-user', 'test-hash', 'owner', now, now],
       );
-      expect(db.integrity(), contains('foreign_key_check:'));
+      expect(db.integrity(full: true), contains('foreign_key_check:'));
     } finally {
       db.close();
       await dir.delete(recursive: true);
