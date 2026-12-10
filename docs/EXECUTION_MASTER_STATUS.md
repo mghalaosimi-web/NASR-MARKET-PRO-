@@ -619,3 +619,37 @@ This checkpoint records evidence only. No application source, tests, migration, 
 - The latest docs-only branch HEAD is `2312db57c0d73bca366cfd9088f7a363256965e0`.
 - `main` remains `5e0661dc3f3a3cde748b8944f51977a7a3aa438f`; branch compare is 178 ahead / 0 behind. No write to main or production occurred.
 - Audit atomicity is still partial: product/cash operations, inventory, procurement, accounting, file/logo and organization mutation paths remain to be reviewed/tested. The outbox still has no dispatch/ack/retry worker. Phase 1 remains NOT ACCEPTED; phases 2–3 remain formally blocked by the gate order; phases 4–9 have not been started.
+
+
+## Latest continuation checkpoint — selected audit atomicity remediation — 2026-12-10
+
+### Verified CI state
+- Latest source commit: `7c100140b6470e34bfeed5b438c1a73dbc7201cf`.
+- GitHub Actions run [48589545381](https://github.com/mghalaosimi-web/NASR-MARKET-PRO-/actions/runs/48589545381): **140 functional tests passed**, **13 visual tests passed**, analyzer command succeeded with **65 info-level diagnostics** (not a zero-diagnostic analyzer run).
+- Visual preview artifact: [16424279401](https://github.com/mghalaosimi-web/NASR-MARKET-PRO-/actions/runs/48589545381/artifacts/16424279401).
+- The run includes fault-injection tests for batch receipt, inventory count approval, supplier payment and purchase return audit failures, in addition to the earlier POS, customer, shop, wallet and user audit rollback tests.
+- CI runs [48589253259](https://github.com/mghalaosimi-web/NASR-MARKET-PRO-/actions/runs/48589253259) and [48589383512](https://github.com/mghalaosimi-web/NASR-MARKET-PRO-/actions/runs/48589383512) also passed at 139 functional tests and 13 visual tests on their respective source commits.
+
+### Code changes in this continuation
+- Inventory: audit inserts moved inside transactions for inventory count creation/approval, warehouse transfer, batch receipt/status/disposal.
+- Procurement: audit inserts moved inside transactions for supplier payment/refund, purchase return and purchase creation.
+- Accounting: audit inserts moved inside transactions for opening-balance journal creation and reversal.
+- Added fault-injection assertions proving selected business rows, stock, journal and outbox effects roll back when the audit insert fails.
+- Detailed call-site and limitation inventory is in `docs/PHASE1_TRANSACTION_OUTBOX_AUDIT_2026-12-10.md`.
+
+### Remaining Phase 1 blockers
+- Warehouse creation and product-unit create/update audit call sites remain to be reviewed and tested.
+- Accounting account creation audit call site remains to be reviewed.
+- POS product/cash/adjustment and all remaining mutation endpoints still require a complete route-by-route audit.
+- Shop logo/file mutation and organization/Firebase cross-system consistency require separate review.
+- Outbox enqueue exists, but dispatcher/claim/ack/retry delivery lifecycle remains absent.
+- Exhaustive DTO/error-code and role/resource/branch authorization contracts remain incomplete.
+
+### Gate status and safety boundary
+- Phase 1: **NOT ACCEPTED**. The new fault-injection evidence is limited to selected mutation paths and does not close the complete architecture/contract/outbox gate.
+- Phase 2: technical migration/restore test evidence remains present; formal acceptance remains blocked by Phase 1.
+- Phase 3: inventory implementation/test evidence remains present; formal acceptance remains blocked by Phase 1/2 and final financial review.
+- Phases 4–6: blocked by prior acceptance gates.
+- Phases 7–9: NOT STARTED / NOT ELIGIBLE. No authorization redesign, key-management replacement, commercial licensing, production restore drill, benchmark or release sign-off is claimed.
+- Branch remains `fix/supermarket-demo-catalog-and-branch-names`; `main` remains unchanged at `5e0661dc3f3a3cde748b8944f51977a7a3aa438f` at the last comparison.
+- No production database access/change, merge, deployment, release or installer build is authorized or claimed.
