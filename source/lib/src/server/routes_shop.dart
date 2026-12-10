@@ -95,8 +95,8 @@ extension _ShopRoutes on AbdulmalikErpServer {
       for (final e in const {'cashierCanDiscount': 'cashier_can_discount', 'allowNegativeStock': 'allow_negative_stock'}.entries) {
         if (body[e.key] is bool) db.setSetting(e.value, body[e.key] == true ? '1' : '0');
       }
+      _audit(u.id, 'shop.update', 'shop', shop['id'] as String, body.keys.join('، '));
     });
-    _audit(u.id, 'shop.update', 'shop', shop['id'] as String, body.keys.join('، '));
     _broadcast('shop');
     return _shopJson();
   }
