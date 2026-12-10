@@ -347,3 +347,13 @@ No merge to main, deployment, production database access, data/table deletion, o
 - Static source verification confirms the unresolved identifier no longer appears in `routes_inventory.dart` and the two warehouse references use the fetched batch row. No Dart analyzer or runtime test was run in this session.
 - Phase 3 remains NOT ACCEPTED pending executable tests, analyzer, and reconciliation gates. Phase 4 remains BLOCKED.
 - No migration, production database, historical data, main branch, build, or deployment was changed.
+
+
+## Batch status transition concurrency guard — 2026-12-10
+
+- Moved the batch lookup, remaining-quantity guard, status update, and refreshed-row read into one SQLite write transaction.
+- This closes the race where a batch could be checked at zero quantity, receive a concurrent stock restoration, and then be marked damaged/expired/closed while holding stock.
+- Added regression coverage that rejects closing a batch with remaining stock and verifies both its status and quantity remain unchanged.
+- Commits: `aa81370b2628d284b2b6f339c76f8e1dc9e3d66c`, `d5d1dc204297d6c3f4558969a250bfc8f61df392`.
+- Static source verification only; no Flutter/Dart tests or analyzer were run. Phase 3 remains NOT ACCEPTED pending executable validation and reconciliation.
+- No migration, production database, historical data, main branch, build, or deployment was changed.
