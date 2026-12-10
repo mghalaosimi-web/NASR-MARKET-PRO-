@@ -781,3 +781,15 @@ Phase 1 is still **NOT ACCEPTED**: shop logo/file operations, organization/Fireb
 - The role-gate changes are now CI-verified. Remaining Phase 1 gaps include per-route request/response DTO and error matrices, full handler-level resource authorization review, logo filesystem recovery, Firebase saga/rules integration tests, and outbox dispatcher/ack/retry.
 - Phase 1 remains **NOT ACCEPTED**. Phases 2–3 formal acceptance remain blocked; phases 4–6 remain blocked; phases 7–9 remain **NOT STARTED / NOT ELIGIBLE**.
 - No main write, merge, deployment, release, production database access/change, or Firebase cloud mutation occurred.
+
+
+## API authorization and DTO review checkpoint — 2026-12-10
+
+- Reviewed branch HEAD: `283ce58c11dc413795e1389ea9288507eca52c9a` on `fix/supermarket-demo-catalog-and-branch-names`. Commit-scoped Actions lookups for push and pull_request returned no runs; no CI pass is claimed.
+- Inspected the API middleware/registration source and route parts for accounting, customers, inventory, POS, retail, services, shop, stock, organization, and reports, plus the existing route inventory, error/scope audit, and server authorization tests.
+- Confirmed the earlier nine role-gate restrictions and their owner/reception-allow, technician-deny regression test. That test does not prove cross-user, wrong-owner, foreign-branch/warehouse, or full invalid-transition behavior.
+- Confirmed a distributed split-commit risk in organization transfer-out: Firestore transfer creation precedes local SQLite stock decrement. No unsafe reorder-only patch was made; durable saga/idempotency/compensation and emulator evidence are prerequisites.
+- The single-installed-branch SQLite schema does not justify adding branch_id to currently shop-local entities without a shared-database tenancy design and additive migration/backfill plan.
+- Full per-handler ownership review and per-route request/response DTO + HTTP/error matrix remain incomplete. Exact reviewed files, findings, and unreviewed areas are recorded in [API authorization and DTO review — 2026-12-10](PHASE1_API_AUTHORIZATION_AND_DTO_REVIEW_2026-12-10.md).
+- No application source, tests, schema, migration, production DB, or live Firebase resources were changed. No Flutter/Dart tests, analyzer, or build ran in this connector-only execution.
+- **Phase 1 remains NOT ACCEPTED.** Do not advance later phase gates.
