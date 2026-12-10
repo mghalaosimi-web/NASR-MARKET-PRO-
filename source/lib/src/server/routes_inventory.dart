@@ -957,21 +957,31 @@ extension _InventoryRoutes on AbdulmalikErpServer {
   Future<Object?> _changeBatchStatus(Request req, AuthUser u) async {
     final productId = req.params['id']!;
     final batchId = req.params['batchId']!;
-    final row = db.selectOne('SELECT * FROM product_batches WHERE id = ? AND product_id = ?', [batchId, productId]);
-    if (row == null) throw ApiError(404, 'الدفعة غير موجودة');
     final body = await _body(req);
     final status = body['status'];
     if (!const {'active', 'quarantined', 'damaged', 'expired', 'closed'}.contains(status)) {
       throw ApiError(400, 'حالة الدفعة غير صحيحة');
-
     }
-    if (const {'damaged', 'expired', 'closed'}.contains(status) && (row['qty_milli'] as int) > 0) {
-      throw ApiError(409, 'لا يمكن إيقاف دفعة تحتوي على رصيد؛ سجّل تسوية أو إتلافاً موثقاً أولاً');
-    }
-    db.execute('UPDATE product_batches SET status = ?, updated_at = ? WHERE id = ?', [status, nowIso(), batchId]);
+    late Map<String, Object?> updatedBatch;
+    db.transaction(() {
+      final row = db.selectOne(
+        'SELECT * FROM product_batches WHERE id = ? AND product_id = ?',
+        [batchId, productId],
+      );
+      if (row == null) throw ApiError(404, 'الدفعة غير موجودة');
+      if (const {'damaged', 'expired', 'closed'}.contains(status) &&
+          (row['qty_milli'] as int) > 0) {
+        throw ApiError(409, 'لا يمكن إيقاف دفعة تحتوي على رصيد؛ سجّل تسوية أو إتلافاً موثقاً أولاً');
+      }
+      db.execute(
+        'UPDATE product_batches SET status = ?, updated_at = ? WHERE id = ?',
+        [status, nowIso(), batchId],
+      );
+      updatedBatch = db.selectOne('SELECT * FROM product_batches WHERE id = ?', [batchId])!;
+    });
     _audit(u.id, 'product.batch.status', 'product', productId, '$batchId => $status');
     _broadcast('stock');
-    return {'batch': _batchJson(db.selectOne('SELECT * FROM product_batches WHERE id = ?', [batchId])!)};
+    return {'batch': _batchJson(updatedBatch)};
   }
 
   Future<Object?> _disposeBatch(Request req, AuthUser u) async {
