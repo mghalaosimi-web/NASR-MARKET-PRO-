@@ -325,3 +325,15 @@ No merge to main, deployment, production database access, data/table deletion, o
 - Phase 3 remains **NOT ACCEPTED**. Phase 4 remains **BLOCKED** until Phase 3 runtime/analyzer/reconciliation gates are executed and reviewed.
 - All builds remain deferred as requested. No production database, historical data, old migration, main branch, or deployment was changed.
 
+
+
+## Cross-table product/package barcode uniqueness — 2026-12-10
+
+- Closed the update-path gap in barcode uniqueness: changing a packaging-unit barcode now checks both the product master-barcode table and other packaging-unit barcodes inside the same SQLite write transaction as the update.
+- Product-unit creation now performs the cross-table checks and insert in one write transaction, preventing concurrent product/unit writes from passing stale pre-checks.
+- Conflicts return HTTP 409 and roll back without changing the stored barcode.
+- Added regression cases for updating a package barcode to an existing product barcode and to another package-unit barcode; both verify the prior barcode remains unchanged.
+- Commits: `4ed1d7bca7920fd77cd9e33ac497afd14520ef57`, `3b7bc134d39f399c391ff2851786ba8a4559b76a`, `6e274f3698db5d3ed7a962c60f1ea4e8c4c64902`.
+- Remote source re-read confirms the transaction checks and regression cases are present. This is static source verification only; Flutter/Dart tests and analyzer were not run.
+- Phase 3 remains NOT ACCEPTED. Phase 4 remains BLOCKED until runtime tests, repository-wide analysis, and reconciliation acceptance gates pass.
+- No migration, production database, historical data, main branch, build, or deployment was changed.
