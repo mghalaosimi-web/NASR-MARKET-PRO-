@@ -387,3 +387,34 @@ No merge to main, deployment, production database access, data/table deletion, o
 - No migration was added or edited; no historical records or tables were deleted.
 - No production database, merge, deployment, or build was performed.
 - This checkpoint is documentation-only and records what could and could not be independently verified from the remote branch in this run.
+
+
+## Scheduled execution checkpoint — 2026-12-10 (phases 4–6 gate review)
+
+### Requested branch and baseline
+- Repository: `mghalaosimi-web/NASR-MARKET-PRO-`.
+- Requested branch: `fix/supermarket-demo-catalog-and-branch-names`.
+- Fresh GitHub comparison: `main...${branch}` reports **118 commits ahead, 0 behind**; main baseline remains `5e0661dc3f3a3cde748b8944f51977a7a3aa438f`.
+- The compare response confirms the execution-status and Phase 3 evidence documents plus inventory, POS, stock, schema and regression-test source paths are present on this branch. This is remote source metadata, not a local checkout or proof of executable behavior.
+
+### Mandatory Phase 3 acceptance gate
+- Re-read the latest Phase 3 checkpoint and the runtime/continuation evidence on the requested branch.
+- The recorded decision remains **Phase 3 NOT ACCEPTED**. The exact-head acceptance requirements are still outstanding: repository-wide analyzer must pass; current-head inventory/schema/migration/stock/POS suites must execute; adversarial FEFO and concurrency cases, transfer rollback/idempotency, complete product/warehouse/batch/ledger reconciliation, all stock write paths, historical migration and backup/restore drills must be executed and reviewed.
+- The historical 55-test result in `PHASE3_CONTINUATION_2026-12-09.md` belongs to an earlier explicitly identified revision. Later changes on the requested branch are documented as static-only. It is not valid to carry that result forward as current-HEAD acceptance.
+- This run had GitHub repository read/write operations but no disposable checkout, Flutter/Dart executable, or SQLite runtime. Therefore no dependency resolution, analyzer, formatter, test suite, migration drill, restore drill, or build was run. No fresh pass is claimed.
+
+### Phase 4 — procurement
+- **BLOCKED; not started.** The Phase 3 gate failed. Implementing procurement before the inventory foundation is accepted would violate the plan's dependency gate and leave receipt/stock valuation behavior without an accepted baseline.
+- No purchase-order, partial-receipt, supplier-invoice, supplier-return, payable, or settlement code was changed in this run.
+
+### Phase 5 — sales and POS
+- **BLOCKED; not started.** Phase 4 has no accepted completion record, and Phase 3 remains unaccepted. No sales, returns, payments, cash drawer, wallet, collection, or closing code was changed in this run.
+
+### Phase 6 — general ledger and financial reporting
+- **BLOCKED; not started.** Phases 4 and 5 have no accepted evidence. No journal, reversal, opening balance, period, report, or subledger-reconciliation code was changed in this run.
+
+### Work and safety
+- Updated this execution record to capture the fresh branch comparison and the gate decision for this run.
+- No application source or test file was changed; no migration was added or edited; no production database, historical data, main branch, merge, deployment, or build was touched.
+- No commits for phases 4–6 were created because the prerequisite gate is not satisfied. The only permitted commit from this run is this documentation checkpoint.
+- **Decision: stop at Phase 3. Do not start Phases 4, 5, or 6 until the exact requested branch passes the documented Phase 3 runtime and reconciliation gates and the acceptance decision is explicitly updated.**
