@@ -537,3 +537,53 @@ This checkpoint records evidence only. No application source, tests, migration, 
 - Requested branch: `fix/supermarket-demo-catalog-and-branch-names`.
 - `main` observed at `5e0661dc3f3a3cde748b8944f51977a7a3aa438f` during the comparison; no write was made to `main`.
 - Latest source commit validated by CI: `f0766b8c931b9e061575cfc7ecf754add0edec65`.
+
+
+## Continued execution checkpoint — phase gates 1–3 and requested branch — 2026-12-10
+
+### Exact repository state
+- Requested branch: `fix/supermarket-demo-catalog-and-branch-names`.
+- Latest branch HEAD at this documentation checkpoint: `8156717cd117eb88e9aa49fbf47d07e6f5ad7c44`.
+- `main`: `5e0661dc3f3a3cde748b8944f51977a7a3aa438f`; compare reports **160 commits ahead, 0 behind**.
+- No write was made to `main`. No production database was accessed or changed. No merge, deployment, release, Windows/Android build or installer packaging was performed.
+
+### Phase 1 — improved evidence, still NOT ACCEPTED
+- Added `docs/PHASE1_ARCHITECTURE_AUDIT_2026-12-10.md`: 313 tree entries, 82 application Dart files, 18 test Dart files, module map, 102+ declared route registry, persistence inventory and literal SQL write-site table/owner/source-line map.
+- Added `source/test/architecture_test.dart`:
+  - Import graph cycle check.
+  - UI/widget direct SQLite persistence import boundary.
+  - API route authentication wrapper scan with explicit public-route allowlist and WebSocket exception.
+- GitHub Actions run `48573336394`, commit `3948b1b72042009813129e464688cabe51db32ed`: all three architecture checks passed; analyzer exited successfully with 65 info-level diagnostics; 128 tests and 13 visual tests passed.
+- Remaining Phase 1 blockers: exhaustive per-route request/response DTO contracts; route-to-role/resource-scope matrix; full transaction/write-set and error/rollback mapping; end-to-end outbox dispatch/retry/deduplication/conflict proof; AST-level review of helper/dynamic SQL beyond the literal SQL scan.
+- **Phase 1 remains NOT ACCEPTED.** The static architecture evidence is stronger, but the remaining contract/transaction/outbox acceptance requirements are not being claimed as complete.
+
+### Phase 2 — technical test gate passed; formal acceptance waits for Phase 1
+- Added a fail-closed migration compatibility check: an app build refuses a database whose `user_version` is greater than its supported schema and leaves that database unchanged.
+- Added `AppDb.integrity(full: true)` for full `integrity_check` plus `foreign_key_check`, while retaining lightweight `quick_check` for normal startup.
+- Backup archive preflight now rejects foreign-key violations before restore staging.
+- Replaced simulated v19/v25 downgrade fixtures with disposable databases created by replaying the exact source migration scripts up to v19/v25, then seeded with representative legacy records and upgraded to v27.
+- Added a SHA-256 migration fingerprint test. All 27 sequential scripts are registered and their hashes are recorded in `docs/PHASE2_MIGRATION_REGISTER_2026-12-10.md`.
+- Added full-schema disposable restore coverage: current-schema database, shop/settings records, logo and product asset bytes, pre-restore snapshot, full integrity/FK verification and asset hash/byte verification.
+- GitHub Actions run `48573603903`, source commit `deb0c5d28a034206ec23f982f65fe3e112162732`: analyzer command succeeded with 65 info-level diagnostics; **130 tests passed**; **13 visual tests passed**; restore/backup tests passed including full-schema restore and foreign-key archive rejection.
+- Historical fixture provenance limitation: v19/v25 fixtures are source-replayed and seeded, not real archived customer DB snapshots. No production/customer DB was accessed.
+- **Phase 2 technical test gate: PASS on the recorded source commit. Formal phase acceptance remains BLOCKED until Phase 1 is accepted under the dependency order.**
+
+### Phase 3 — implementation and automated evidence present; final acceptance blocked by earlier gates
+- Batch-aware inventory count, FEFO expiry/quarantine rules, warehouse transfer lot continuity, concurrent sale/transfer protection, idempotent returns, supplier settlement, stock reconciliation, cash reconciliation and report reconciliation are implemented/tested on the branch.
+- Focused suites include 37 inventory API tests, 19 POS tests, 4 stock tests, 2 report tests, 3 inventory schema tests and 5 migration/integrity tests (declarations in the current files; total CI count includes other suites).
+- GitHub Actions run `48573139716`, source commit `4777febabc1cc8df27caa7ddd75ff2ce5d1b4ee1`: 127 tests and 13 visual tests passed; analyzer command succeeded with 65 info-level diagnostics. The later full CI run `48573603903` also passed all 130 tests and 13 visual tests.
+- **Phase 3 implementation/test evidence: PASS. Formal Phase 3 acceptance remains BLOCKED until Phase 1 is accepted and Phase 2's formal gate is unlocked, plus a final accounting/reconciliation review.**
+
+### Phases 4–6 and 7–9
+- Phases 4, 5 and 6 remain BLOCKED by the Phase 3 formal acceptance gate and their own dependency order. No new procurement, POS expansion or general-ledger scope was started in this checkpoint.
+- Phases 7, 8 and 9 remain NOT STARTED / NOT ELIGIBLE. No comprehensive authorization redesign, key-management/encryption hardening, commercial licensing, performance benchmark, final release build or project closeout is claimed.
+- Do not infer Phase 7 authorization acceptance from the Phase 1 route-wrapper test; that test checks authenticated/public handler boundaries only, not role/resource/branch enforcement.
+
+### CI and artifacts
+- Latest fully successful source validation for backup/restore changes: [run 48573603903](https://github.com/mghalaosimi-web/NASR-MARKET-PRO-/actions/runs/48573603903).
+- Full visual artifact: [artifact 16417423883](https://github.com/mghalaosimi-web/NASR-MARKET-PRO-/actions/runs/48573603903/artifacts/16417423883).
+- Analyzer result is a successful command with 65 info-level diagnostics; it is not a zero-diagnostic analyzer run.
+- Builds remain intentionally deferred until all development and acceptance gates are complete.
+
+### Decision
+**Do not close the project and do not start phases 7–9 yet.** Continue with Phase 1's remaining API DTO/transaction/outbox audit, then formally accept Phase 1; unlock formal Phase 2 acceptance using the recorded migration/restore evidence; formally accept Phase 3 after the dependency gates and financial review; then proceed with phases 4–6 in order before 7–9. No production, main, merge or release action is authorized by this checkpoint.
