@@ -782,10 +782,10 @@ extension _PosRoutes on AbdulmalikErpServer {
         ],
         'payments': [for (final payment in payments) {'method': payment.$1.name, 'amountCents': payment.$2}],
       });
-        return number;
+        _audit(u.id, 'sale.create', 'sale', id, '#$number ${_money(total)}${paid < total ? ' (آجل ${_money(total - paid)})' : ''}');
+      return number;
     });
     if (reusedSaleId != null) return _saleDetail(reusedSaleId!, number: number);
-    _audit(u.id, 'sale.create', 'sale', id, '#$number ${_money(total)}${paid < total ? ' (آجل ${_money(total - paid)})' : ''}');
     _broadcast('products');
     _broadcast('sales');
     _broadcast('cash');
