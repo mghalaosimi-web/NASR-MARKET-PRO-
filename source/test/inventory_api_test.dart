@@ -1221,12 +1221,12 @@ void main() {
         .singleWhere((unit) => unit['id'] == package['id']);
     expect(unchangedUnit['barcode'], 'BARCODE-CROSS-002');
 
-    final anotherPackage = (await owner.post('/api/products/${third['id']}/units', {
+    await owner.post('/api/products/${third['id']}/units', {
       'name': 'عبوة',
       'dimension': 'count',
       'factorMilli': 12000,
       'barcode': 'BARCODE-CROSS-003',
-    }))['unit'] as Map<String, dynamic>;
+    });
     final sameProduct = await createProduct('صنف رابع');
     final firstPackage = (await owner.post('/api/products/${sameProduct['id']}/units', {
       'name': 'عبوة أولى',
