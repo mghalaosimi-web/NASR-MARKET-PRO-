@@ -9,7 +9,7 @@ void main() {
   test('migration register is contiguous and emits a SHA-256 fingerprint for every script', () {
     final source = File('lib/src/server/db.dart').readAsStringSync();
     final pattern = RegExp(
-      r"//\\s*v(\\d+):\\s*([^\\r\\n]+)\\s*\\r?\\n\\s*'''([\\s\\S]*?)'''",
+      r"//\s*v(\d+):\s*([^\r\n]+)\s*\r?\n\s*'''([\s\S]*?)'''",
       multiLine: true,
     );
     final migrations = pattern.allMatches(source).map((match) {
