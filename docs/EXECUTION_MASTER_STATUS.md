@@ -684,3 +684,34 @@ This checkpoint records evidence only. No application source, tests, migration, 
 - Detailed mutation scope and remaining limitations are recorded in `docs/PHASE1_TRANSACTION_OUTBOX_AUDIT_2026-12-10.md`.
 
 Phase 1 is still **NOT ACCEPTED**: shop logo/file operations, organization/Firebase distributed consistency, outbox delivery lifecycle, complete endpoint DTO/error contracts and role/resource/branch authorization remain open. Phases 2–3 formal acceptance remain blocked by dependency order; phases 4–6 remain blocked; phases 7–9 remain NOT STARTED / NOT ELIGIBLE. No production DB, `main`, merge, deployment or release was changed.
+
+
+## POS cash + authentication continuation checkpoint — 2026-12-10
+
+### Newly closed local transaction boundaries
+- POS customer payment collection now commits payment, cash movement, journal, outbox/idempotency state and audit row in one SQLite transaction.
+- POS cash movement now commits the cash ledger, associated journal, outbox/idempotency state and audit row together.
+- POS cash-session close now commits shortage/overage/safe-cash effects, session closure, outbox/idempotency state and audit row together.
+- Initial shop setup audit now shares the setup transaction.
+- Own-password change, other-session revocation and audit row now share one transaction.
+- Fault-injection tests cover rollback for customer payment, cash movement, cash close and password change.
+
+### CI evidence
+- Run [48595886498](https://github.com/mghalaosimi-web/NASR-MARKET-PRO-/actions/runs/48595886498), source commit `160d9a1d4927c73f057406568bca01ca41d03ce5`: **149 functional tests passed**, **13 visual tests passed**, analyzer completed with **66 info-level diagnostics**.
+- A test-only refinement at source commit `91cb7cd0bcab54c36eded135fc1fe393f2c7e71c` is being revalidated in [48596123339](https://github.com/mghalaosimi-web/NASR-MARKET-PRO-/actions/runs/48596123339). Do not treat it as passed until that run completes.
+- Earlier run [48592299601](https://github.com/mghalaosimi-web/NASR-MARKET-PRO-/actions/runs/48592299601) passed at 145 functional tests and 13 visual tests on its respective commit.
+
+### Remaining Phase 1 blockers (expanded)
+- Filesystem/database consistency for shop logo upload: staged write, backup/restore and failure-injection evidence are still required.
+- Firebase/local SQLite distributed consistency for organization create/join/leave and inter-branch transfers requires idempotent remote operations and compensation/saga semantics. The current transfer audit calls are after local stock transactions; no unsafe blind move was made.
+- Outbox dispatcher/claim/lease/ack/retry and remote delivery observability remain absent.
+- Full route-by-route audit atomicity coverage, API DTO/error contracts, and role/resource/branch authorization contracts remain incomplete.
+- Login audit remains an event record outside session creation; password changes and setup now have transactional audit writes.
+
+### Gate and safety state
+- Phase 1: **NOT ACCEPTED**.
+- Phases 2–3: technical test evidence exists; formal acceptance remains blocked by phase dependency order and unresolved financial/inventory sign-off.
+- Phases 4–6: blocked by prior gates.
+- Phases 7–9: **NOT STARTED / NOT ELIGIBLE**.
+- Current branch: `fix/supermarket-demo-catalog-and-branch-names`. Last comparison: `main` at `5e0661dc3f3a3cde748b8944f51977a7a3aa438f`, branch 204 commits ahead and 0 behind. This comparison preceded the latest documentation-only commit.
+- No merge, deployment, release, production DB access/change, or `main` write occurred.
