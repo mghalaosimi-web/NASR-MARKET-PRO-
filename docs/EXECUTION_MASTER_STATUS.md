@@ -727,3 +727,14 @@ Phase 1 is still **NOT ACCEPTED**: shop logo/file operations, organization/Fireb
 - A documentation-triggered CI run [48596643941](https://github.com/mghalaosimi-web/NASR-MARKET-PRO-/actions/runs/48596643941) is still being observed; the verified source test result above is from run 48596123339, not that later docs-only run.
 
 **No gate promotion:** Phase 1 remains NOT ACCEPTED. The filesystem logo consistency, Firebase/local distributed consistency, outbox delivery lifecycle, complete mutation inventory, and API/authorization contract gaps remain. Phases 7–9 remain NOT STARTED / NOT ELIGIBLE.
+
+
+## Filesystem and distributed-consistency design checkpoint — 2026-12-10
+
+- Re-inspected `routes_shop.dart`, `routes_org.dart`, `api_server.dart`, and the Phase 1 transaction/outbox audit.
+- Confirmed logo upload currently writes `logo.png` before its audit insert; logo deletion directly removes the file and has no audit insert. These operations are not crash-safe across filesystem and SQLite.
+- Confirmed organization create/join/leave and send/receive transfer each cross Firebase and local SQLite without a demonstrated distributed transaction or durable saga state. In particular, transfer send writes the remote `sent` document before local stock deduction, and receive marks the remote document `received` before local stock posting.
+- Added `docs/PHASE1_DISTRIBUTED_CONSISTENCY_REMEDIATION_PLAN_2026-12-10.md` with a recoverable file-operation journal protocol, explicit crash-recovery matrix, Firebase saga state machine, adapter/security-rule capability gate, and fault-injection acceptance cases.
+- This checkpoint is design/documentation only. No Dart source, schema, migration, Firebase document, or database was modified. No tests were run for the design; it is not implementation evidence.
+- Phase 1 remains **NOT ACCEPTED**. Outbox dispatch/ack/retry, complete mutation inventory, DTO/error contracts, and role/resource/branch authorization contracts remain open. Phases 2–3 formal acceptance remain blocked; phases 4–6 remain blocked; phases 7–9 remain **NOT STARTED / NOT ELIGIBLE**.
+- No production access/change, main write, merge, deployment, or release occurred.
