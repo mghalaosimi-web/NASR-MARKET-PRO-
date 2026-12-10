@@ -759,3 +759,14 @@ Phase 1 is still **NOT ACCEPTED**: shop logo/file operations, organization/Fireb
 - The inventory confirms a broad route-by-route contract pass is still required; authenticated wrapper checks alone are not object-level authorization evidence.
 - Documentation-only change. No Dart source, tests, migration, database, Firebase configuration/rules, or production data were changed. No new test result is claimed.
 - Phase 1 remains **NOT ACCEPTED**; phases 2–3 formal acceptance remain blocked; phases 4–6 remain blocked; phases 7–9 remain **NOT STARTED / NOT ELIGIBLE**. No merge, deployment, release, or main write occurred.
+
+
+## Retail/inventory read authorization remediation — 2026-12-10
+
+- Re-reviewed route registrations and handler data exposure. The product catalog, barcode/category lookup, warehouse list/stock, product unit/batch reads, staff list, and retail dashboard previously required authentication but did not constrain role. The dashboard exposes daily sales and collections totals; product responses expose inventory/pricing information.
+- Restricted those nine read endpoints to the existing `_cashStaff` allowlist (`owner`, `reception`). No role semantics were invented; the existing POS write routes already use this allowlist.
+- Added a server API regression test: owner/reception reads continue to work; technician is denied with 403 across all nine paths; an authorized but nonexistent warehouse stock path returns 404.
+- Updated `docs/PHASE1_API_ROUTE_REGISTRATION_INVENTORY_2026-12-10.md` to reflect the new route guards.
+- These are actual source and test changes, but CI has not yet validated this commit. Do not call the remediation tested until the new CI run passes.
+- This does not close resource-level branch/warehouse scoping, all-handler authorization review, API DTO/error contracts, file/Firebase consistency, or outbox delivery. Phase 1 remains **NOT ACCEPTED**.
+- No production access/change, Firebase operation, main write, merge, deployment, or release occurred.
