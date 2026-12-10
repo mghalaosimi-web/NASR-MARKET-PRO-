@@ -587,3 +587,25 @@ This checkpoint records evidence only. No application source, tests, migration, 
 
 ### Decision
 **Do not close the project and do not start phases 7–9 yet.** Continue with Phase 1's remaining API DTO/transaction/outbox audit, then formally accept Phase 1; unlock formal Phase 2 acceptance using the recorded migration/restore evidence; formally accept Phase 3 after the dependency gates and financial review; then proceed with phases 4–6 in order before 7–9. No production, main, merge or release action is authorized by this checkpoint.
+
+
+## Phase 1 follow-up — transaction, audit and outbox findings — 2026-12-10
+
+- Added `docs/PHASE1_TRANSACTION_OUTBOX_AUDIT_2026-12-10.md` and linked it from the architecture audit.
+- Static inspection mapped the principal SQLite transaction scopes for identity/setup, POS, inventory, procurement, accounting, wallets, shop settings and organization transfers.
+- Confirmed a contract mismatch: many `_audit(...)` inserts occur after the business transaction commits. An audit insert failure can therefore leave a committed business operation without its corresponding audit row. This is not accepted as atomic audit behavior.
+- Confirmed `sync_outbox` has enqueue and owner-only list surfaces, but no dispatcher/claim/ack/retry worker was found. Firebase organization sync pushes current summary/stock snapshots separately and does not consume the outbox. Delivery, retries, remote deduplication and conflict resolution are not claimed.
+- The route auth test is not a role/branch authorization test. It proves explicit wrapper boundaries only.
+- No broad audit/outbox refactor was made without transaction-level fault-injection tests and a defined remote event-consumer contract.
+
+### Current gate decision
+- Phase 1: **NOT ACCEPTED** — API DTO/transaction write-set coverage, audit atomicity and outbox lifecycle remain open.
+- Phase 2: **technical test gate PASS** on run `48573603903`; formal acceptance remains blocked by Phase 1.
+- Phase 3: **implementation/test evidence PASS** on the recorded branch runs; formal acceptance remains blocked by Phase 1/2 and final financial review.
+- Phases 4–6: BLOCKED; phases 7–9: NOT STARTED / NOT ELIGIBLE.
+
+### Latest branch metadata
+- Branch HEAD: `4eea1a1e62006f442311d0e93b85f6af1d59a79c`.
+- `main`: `5e0661dc3f3a3cde748b8944f51977a7a3aa438f`.
+- Compare: 163 commits ahead, 0 behind.
+- No production database, main branch, merge, deployment or release was changed.
