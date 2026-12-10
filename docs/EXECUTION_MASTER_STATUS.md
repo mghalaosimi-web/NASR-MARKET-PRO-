@@ -793,3 +793,11 @@ Phase 1 is still **NOT ACCEPTED**: shop logo/file operations, organization/Fireb
 - Full per-handler ownership review and per-route request/response DTO + HTTP/error matrix remain incomplete. Exact reviewed files, findings, and unreviewed areas are recorded in [API authorization and DTO review — 2026-12-10](PHASE1_API_AUTHORIZATION_AND_DTO_REVIEW_2026-12-10.md).
 - No application source, tests, schema, migration, production DB, or live Firebase resources were changed. No Flutter/Dart tests, analyzer, or build ran in this connector-only execution.
 - **Phase 1 remains NOT ACCEPTED.** Do not advance later phase gates.
+
+## Logo filesystem recovery and sync outbox audit — 2026-12-10
+
+- Inspected `routes_shop.dart`, `db.dart`, `api_server.dart`, and `firebase_sync.dart` on the permitted branch. Logo replacement writes directly to `logo.png`; deletion directly removes it. Neither operation has a durable recovery journal, staged atomic replacement, retained backup, or startup reconciliation. The replacement audit write occurs after the filesystem write; delete has no route-level audit event in the inspected handler.
+- Migration v14 defines a local `sync_outbox` with status/attempt fields and `(event_type, entity_id)` uniqueness, but the inspected sync source did not establish a verified claim/lease/ack/retry consumer. Enqueue is not evidence of remote delivery.
+- A detailed safe protocol, failure windows, and transport boundary are recorded in `PHASE1_LOGO_RECOVERY_AND_OUTBOX_AUDIT_2026-12-10.md`.
+- No code was changed and no tests are claimed: this run had repository read/write APIs but no disposable checkout or Dart/Flutter runtime. Filesystem atomicity and crash-recovery changes must not be authored unexecuted across supported OSes. No real logo/user data or Firebase resource was touched.
+- Known CI run `48600105722` succeeded for commit `610f9cf...`; it does not cover this audit. Phase 1 remains **NOT ACCEPTED**; all prior gates remain unchanged.
