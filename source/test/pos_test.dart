@@ -145,6 +145,35 @@ void main() {
     expect(server.db.selectOne("SELECT COUNT(*) AS c FROM audit_log WHERE action = 'sale.create'")!['c'], 0);
   });
 
+  test('sale-return audit failure rolls back return, stock, journal and outbox together', () async {
+    final p = await product('صنف اختبار مرتجع سجل التدقيق');
+    final sale = await cashier.post('/api/sales', {
+      'items': [{'productId': p['id'], 'qty': 2}],
+      'payments': [{'method': 'cash', 'amountCents': 10000}],
+    });
+    final saleId = sale['sale']['id'] as String;
+    final saleItemId = (sale['items'] as List).single['id'] as String;
+    server.db.execute('''
+      CREATE TRIGGER reject_sale_return_audit
+      BEFORE INSERT ON audit_log
+      WHEN NEW.action = 'sale.return'
+      BEGIN
+        SELECT RAISE(ABORT, 'forced audit failure');
+      END;
+    ''');
+
+    await expectApiError(owner.post('/api/sales/$saleId/return', {
+      'items': [{'saleItemId': saleItemId, 'qty': 1}],
+    }), 500);
+
+    expect(server.db.selectOne('SELECT COUNT(*) AS c FROM sale_returns')!['c'], 0);
+    expect(server.db.selectOne("SELECT qty FROM products WHERE id = ?", [p['id']])!['qty'], 8);
+    expect(server.db.selectOne("SELECT COUNT(*) AS c FROM stock_moves WHERE reason = 'return'")!['c'], 0);
+    expect(server.db.selectOne("SELECT COUNT(*) AS c FROM journal_entries WHERE source_type = 'sale_return'")!['c'], 0);
+    expect(server.db.selectOne("SELECT COUNT(*) AS c FROM sync_outbox WHERE event_type = 'sale.returned'")!['c'], 0);
+    expect(server.db.selectOne("SELECT COUNT(*) AS c FROM audit_log WHERE action = 'sale.return'")!['c'], 0);
+  });
+
   test('cash sale lowers stock and lands in the drawer', () async {
     final p = await product('شاحن سامسونج', price: 25000);
     final s = await cashier.post('/api/sales', {
