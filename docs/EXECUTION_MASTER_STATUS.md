@@ -239,6 +239,16 @@ No merge to main, deployment, production database access, data/table deletion, o
 - Source-level verification only. No Actions workflow was triggered, and no local Flutter/Dart runtime was available; test execution remains pending.
 
 #
+## Product-unit conversion concurrency hardening — 2026-12-10
+
+- Made the unit-factor history check and unit update one SQLite write transaction. A sale or purchase cannot commit use of a conversion factor while a concurrent update changes that factor based on a stale "unused" check.
+- Checkout re-reads the selected active product unit inside the sale transaction and rejects a changed/disabled factor before stock movement.
+- Purchase processing snapshots the factor used during planning and revalidates that exact factor and active state inside the purchase transaction before writing purchase/stock rows.
+- Added a regression test proving that a package factor remains immutable after both purchase and sale use.
+- Commits: 70e2375271582f8598c9a2f50b4066345b4572fd, 2f8936c95ba0ca4c566addaecbbc936bae83dce8, 07a3f9c6047ddc27b96ca7dff5fc0f2beb6b80a1, d388d404867c736981ebfe70778a82b0f306eac6.
+- Static source verification only; runtime tests/analyzer remain unrun in this session. Phase 3 is still NOT ACCEPTED pending executable validation.
+- No schema migration, production data, historical migrations, main branch, build, or deployment was changed.
+
 ## Batch-aware purchase receipt continuity correction — 2026-12-10
 
 - Purchase receipts for a product that already has batch history now require a batch number; the check is repeated inside the purchase transaction to close a race with concurrent batch creation. One invoice cannot mix batch-tracked and aggregate receipt lines for the same product.
