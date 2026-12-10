@@ -1,63 +1,53 @@
-// بيطلع ملفات PDF للوصل والستيكر ببيانات تجريبية للمراجعة (test_visual/shots/*.pdf).
+// Generates sample supermarket sale receipts for visual inspection.
 import 'dart:io';
 
+import 'package:abdulmalik_erp/src/core/pos_models.dart';
 import 'package:abdulmalik_erp/src/core/shop.dart';
-import 'package:abdulmalik_erp/src/core/ticket_models.dart';
 import 'package:abdulmalik_erp/src/features/receipts/receipt_pdf.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
 
-final _testNow = DateTime.utc(2026, 10, 15, 12);
-
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  final detail = TicketDetail({
-    'ticket': {
-      'id': 't1',
+  final detail = SaleDetail({
+    'sale': {
+      'id': 'sale-visual-001',
       'number': 1042,
-      'status': 'received',
-      'deviceType': 'phone',
-      'brand': 'Samsung',
-      'model': 'Galaxy A55',
-      'color': 'أسود',
-      'imei': '356789104561234',
-      'problems': ['الشاشة', 'البطارية'],
-      'problemDesc': 'الشاشة بتنور بس مفيش صورة',
-      'powersOn': true,
-      'conditionFlags': ['خدوش'],
-      'accessories': ['جراب', 'شريحة'],
-      'customerId': 'c1',
-      'customerName': 'أحمد علي',
-      'customerPhone': '0100 123 4567',
-      'estimatedCents': 250000,
-      'paidCents': 50000,
-      'pickupPin': '4821',
-      'publicToken': 'AbCdEfGhIjKlMnOpQrStUvWxYz0123456789_-abcd',
-      'dueAt': _testNow.add(const Duration(days: 1)).toUtc().toIso8601String(),
-      'createdAt': _testNow.toUtc().toIso8601String(),
+      'subtotalCents': 12500,
+      'discountCents': 500,
+      'totalCents': 12000,
+      'paidCents': 12000,
+      'returnedCents': 0,
+      'dueCents': 0,
+      'itemsCount': 2,
+      'createdAt': DateTime.utc(2026, 12, 10, 12).toIso8601String(),
+      'userName': 'أمين الصندوق',
     },
-    'events': [],
-    'payments': [],
-  });
-  final shop = ShopProfile({
-    'name': 'محل النور لصيانة الموبايلات',
-    'phone': '0100 555 6677',
-    'address': 'شارع 9، المعادي، القاهرة',
-    'branchName': 'فرع المعادي',
-    'receiptTerms': 'المحل غير مسؤول عن الأجهزة اللي بتعدّي 30 يوم من غير استلام.\nلازم تقدّم الوصل أو كود الاستلام وقت الاستلام.',
-    'receiptPaper': '80mm',
-    'trackingBaseUrl': 'https://fixtrack-7fcf9.web.app',
+    'items': [
+      {'id': 'line-1', 'productId': 'p-1', 'name': 'أرز بسمتي 5 كجم', 'qty': 1, 'unitPriceCents': 7500, 'costCents': 3000},
+      {'id': 'line-2', 'productId': 'p-2', 'name': 'مياه شرب 600 مل', 'qty': 1, 'unitPriceCents': 5000, 'costCents': 1500},
+    ],
+    'payments': [
+      {'type': 'sale', 'amountCents': 12000, 'method': 'cash'},
+    ],
   });
 
-  test('render receipts', () async {
+  final shop = ShopProfile({
+    'name': 'أسواق نصر',
+    'phone': '+967 777 000 000',
+    'address': 'حجة، اليمن',
+    'branchName': 'الفرع الرئيسي',
+    'receiptTerms': 'يرجى الاحتفاظ بالفاتورة للمراجعة.',
+    'receiptPaper': '80mm',
+  });
+
+  test('render supermarket sale receipts', () async {
     await initializeDateFormatting('ar');
     Directory('test_visual/shots').createSync(recursive: true);
     for (final paper in ['80mm', '58mm', 'a5']) {
-      File('test_visual/shots/receipt_$paper.pdf')
-          .writeAsBytesSync(await buildReceiptPdf(detail, shop, paper: paper));
+      File('test_visual/shots/sale_receipt_$paper.pdf')
+          .writeAsBytesSync(await buildSalePdf(detail, shop, paper: paper));
     }
-    File('test_visual/shots/sticker.pdf')
-        .writeAsBytesSync(await buildStickerPdf(detail, shop));
   });
 }

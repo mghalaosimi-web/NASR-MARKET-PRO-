@@ -8,7 +8,6 @@ import 'package:abdulmalik_erp/src/core/app_config.dart';
 import 'package:abdulmalik_erp/src/core/models.dart';
 import 'package:abdulmalik_erp/src/core/session.dart';
 import 'package:abdulmalik_erp/src/core/shop.dart';
-import 'package:abdulmalik_erp/src/core/ticket_models.dart';
 import 'package:abdulmalik_erp/src/core/theme.dart';
 import 'package:abdulmalik_erp/src/features/home/home_shell.dart';
 import 'package:abdulmalik_erp/src/features/home/providers.dart';
@@ -18,7 +17,6 @@ import 'package:abdulmalik_erp/src/features/pos/cart.dart';
 import 'package:abdulmalik_erp/src/features/pos/cash_screen.dart';
 import 'package:abdulmalik_erp/src/features/pos/pos_screen.dart';
 import 'package:abdulmalik_erp/src/features/pos/providers.dart';
-import 'package:abdulmalik_erp/src/features/tickets/providers.dart';
 import 'package:abdulmalik_erp/src/features/services/services_screen.dart';
 import 'package:abdulmalik_erp/src/features/reports/reports_screen.dart';
 import 'package:flutter/material.dart';
@@ -108,12 +106,6 @@ Future<void> _shot(
             'lowStockCount': 1,
           }),
         ),
-        staffProvider.overrideWith(
-          (ref) async => [
-            StaffMember({'id': 'u1', 'name': 'أحمد حسن', 'role': 'owner'}),
-            StaffMember({'id': 'u2', 'name': 'محمد', 'role': 'reception'}),
-          ],
-        ),
         productsProvider.overrideWith(
           (ref, q) async => (
             items: _products,
@@ -137,15 +129,6 @@ Future<void> _shot(
           (ref) async => (wallets: _wallets, todayCommissionCents: 11200),
         ),
         reportProvider.overrideWith((ref, k) async => _report()),
-        licenseProvider.overrideWith(
-          (ref) async => {
-            'state': 'trial',
-            'daysLeft': 9,
-            'plan': 'trial',
-            'deviceCode': 'ABCDE-FGH23',
-            'devices': 3,
-          },
-        ),
       ],
       child: MaterialApp(
         debugShowCheckedModeBanner: false,
