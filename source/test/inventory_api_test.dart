@@ -1029,6 +1029,34 @@ void main() {
     expect(persistedItem['actualQtyMilli'], 8500);
   });
 
+  test('inventory count approval rolls back stock and journal when audit insert fails', () async {
+    final product = await createProduct('صنف اختبار تراجع اعتماد الجرد');
+    final count = await owner.post('/api/inventory/counts', {
+      'warehouseId': 'default-warehouse',
+      'note': 'اختبار فشل سجل التدقيق',
+    });
+    final countId = count['count']['id'] as String;
+    await owner.post('/api/inventory/counts/$countId/items', {
+      'items': [{'productId': product['id'], 'actualQtyMilli': 3000}],
+    });
+    server.db.execute('''
+      CREATE TRIGGER reject_inventory_count_audit
+      BEFORE INSERT ON audit_log
+      WHEN NEW.action = 'inventory.count.approve'
+      BEGIN
+        SELECT RAISE(ABORT, 'forced audit failure');
+      END;
+    ''');
+
+    await expectApiError(owner.post('/api/inventory/counts/$countId/approve', {}), 500);
+
+    expect(server.db.selectOne('SELECT qty_milli FROM products WHERE id = ?', [product['id']])!['qty_milli'], 0);
+    expect(server.db.selectOne("SELECT status FROM inventory_counts WHERE id = ?", [countId])!['status'], 'draft');
+    expect(server.db.selectOne("SELECT COUNT(*) AS c FROM journal_entries WHERE source_type = 'inventory_count'")!['c'], 0);
+    expect(server.db.selectOne("SELECT COUNT(*) AS c FROM sync_outbox WHERE event_type = 'inventory.count.approved'")!['c'], 0);
+    expect(server.db.selectOne("SELECT COUNT(*) AS c FROM audit_log WHERE action = 'inventory.count.approve'")!['c'], 0);
+  });
+
   test('batch-aware inventory count adjusts each lot and aggregate stock atomically', () async {
     final product = await createProduct('جرد متعدد الدفعات');
     final productId = product['id'] as String;
