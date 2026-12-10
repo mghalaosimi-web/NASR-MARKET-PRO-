@@ -770,3 +770,14 @@ Phase 1 is still **NOT ACCEPTED**: shop logo/file operations, organization/Fireb
 - These are actual source and test changes, but CI has not yet validated this commit. Do not call the remediation tested until the new CI run passes.
 - This does not close resource-level branch/warehouse scoping, all-handler authorization review, API DTO/error contracts, file/Firebase consistency, or outbox delivery. Phase 1 remains **NOT ACCEPTED**.
 - No production access/change, Firebase operation, main write, merge, deployment, or release occurred.
+
+
+## Authorization CI acceptance and API/data-scope audit — 2026-12-10
+
+- CI run **48600105722** on source/test commit `610f9cf7995ecc038d3b57e8406c595247a56bed` completed successfully: Flutter analyze, all tests, visual preview capture, and visual screenshot artifact upload passed. The Windows packaging job was skipped by workflow conditions; no installer build is claimed.
+- The new role-gate regression test passed. Owner/reception retain retail and inventory reads; technician receives 403 on the nine newly restricted read endpoints.
+- Added `docs/PHASE1_API_ERROR_AND_LOCAL_DATA_SCOPE_AUDIT_2026-12-10.md`. It documents the current HTTP success/error envelope, JSON parser behavior, generic 500 handling, lack of stable machine-readable error codes/versioned DTOs, and the local SQLite branch ownership boundary.
+- Schema evidence: `branch_id` exists on users, tickets, and register sessions; sales link to register sessions. Products, customers, suppliers, and warehouses have no branch_id in the inspected local schema. This is consistent with the current single-installed-branch database model, but is not a safe schema for multiple branches sharing one SQLite database. No cross-branch leak is asserted for the current single-branch topology.
+- The role-gate changes are now CI-verified. Remaining Phase 1 gaps include per-route request/response DTO and error matrices, full handler-level resource authorization review, logo filesystem recovery, Firebase saga/rules integration tests, and outbox dispatcher/ack/retry.
+- Phase 1 remains **NOT ACCEPTED**. Phases 2–3 formal acceptance remain blocked; phases 4–6 remain blocked; phases 7–9 remain **NOT STARTED / NOT ELIGIBLE**.
+- No main write, merge, deployment, release, production database access/change, or Firebase cloud mutation occurred.
