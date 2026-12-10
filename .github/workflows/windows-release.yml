@@ -46,9 +46,11 @@ jobs:
         working-directory: source
         run: flutter analyze --no-fatal-infos
       - name: Run all tests
+        if: always()
         working-directory: source
         run: flutter test --reporter expanded
       - name: Capture visual previews
+        if: always()
         working-directory: source
         run: flutter test test_visual --update-goldens --reporter expanded
       - name: Upload visual preview screenshots
