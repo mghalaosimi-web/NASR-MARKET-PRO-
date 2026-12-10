@@ -418,3 +418,54 @@ No merge to main, deployment, production database access, data/table deletion, o
 - No application source or test file was changed; no migration was added or edited; no production database, historical data, main branch, merge, deployment, or build was touched.
 - No commits for phases 4–6 were created because the prerequisite gate is not satisfied. The only permitted commit from this run is this documentation checkpoint.
 - **Decision: stop at Phase 3. Do not start Phases 4, 5, or 6 until the exact requested branch passes the documented Phase 3 runtime and reconciliation gates and the acceptance decision is explicitly updated.**
+
+
+## Scheduled execution checkpoint — 2026-12-10 (requested phases 7–9; prerequisite gate stop)
+
+### Exact branch state and environment
+- Repository: `mghalaosimi-web/NASR-MARKET-PRO-`; branch: `fix/supermarket-demo-catalog-and-branch-names`.
+- Checkout HEAD before this checkpoint: `a0a6e375565c3b6be87096ba6bf5443e4242b48a`.
+- `main`: `5e0661dc3f3a3cde748b8944f51977a7a3aa438f`; local comparison: 120 commits ahead, 0 behind.
+- Isolated Debian 12 checkout with Flutter 3.50.2 / Dart 3.14.2. `flutter pub get`: PASS (exit 0); generated plugin and incidental lockfile changes restored.
+
+### Mandatory prerequisite gate
+- Phase 1: NOT ACCEPTED — exhaustive ownership/write-site inventory, dependency-cycle verification, and complete API contracts are not proven.
+- Phase 2: NOT ACCEPTED — no exact-head fresh/historical migration matrix, independent integrity/reconciliation drill, or completed restore drill.
+- Phase 3: NOT ACCEPTED — fresh exact-head analyzer and focused tests below contain failures; full reconciliation and recovery gates remain open.
+- Phase 4: BLOCKED by Phase 3. Phase 5: BLOCKED by Phase 4. Phase 6: BLOCKED by phases 4–5 and financial reconciliation.
+- Phases 7–9 are therefore NOT ELIGIBLE. No authorization redesign, security implementation, release/build sign-off, or project closure was attempted.
+
+### Fresh runtime checks on exact pre-checkpoint HEAD
+Commands executed in `source/` using Flutter 3.50.2 / Dart 3.14.2.
+
+| Command | Result |
+|---|---|
+| `flutter pub get` | PASS, exit 0; no dependency change retained |
+| `flutter analyze --no-pub` | FAIL, exit 1; 104 issues, including unresolved retired ticket/receipt, licensing/message, backup test import, and cloud-test symbols |
+| `flutter test --no-pub test/inventory_api_test.dart` | FAIL; cross-table barcode uniqueness expected HTTP 409, got 400 |
+| `flutter test --no-pub test/stock_test.dart` | PASS, 4 tests |
+| `flutter test --no-pub test/inventory_schema_test.dart` | PASS, 3 tests |
+| `flutter test --no-pub test/db_migration_test.dart` | PASS, 3 tests |
+| `flutter test --no-pub test/pos_test.dart` | FAIL; non-stock sale response has null `costCents` where test expects zero |
+| `flutter test --no-pub test/backup_restore_test.dart` | FAIL to compile; `AppDb` is not imported/visible in test |
+
+These are fresh exact-checkout results, not inherited historical counts. Passing focused suites do not override failed analysis and tests. The three observed failures remain unresolved; unrun suites are not represented as passing.
+
+### Phase 7 source observations (not accepted / not implemented)
+- Legacy roles `owner`, `reception`, and `technician` exist. User-management routes enforce owner-only changes and protect the final active owner.
+- This does not prove a complete permission matrix, branch-scoped data authorization, or anti-privilege-escalation enforcement across every route. No phase 7 acceptance tests were executed or added.
+
+### Phase 8 source observations (not accepted / not implemented)
+- `secret_box.dart` documents a legacy custom XOR/HMAC construction whose key is stored in the same SQLite database as ciphertext; it does not protect copied DB files/backups against offline disclosure. It is not adequate evidence of at-rest protection.
+- ZIP backup code validates archive paths, manifest, schema bounds, and SQLite integrity before staging restore. The restore test failed to compile and no end-to-end restore was executed; recovery remains unverified.
+- `SECURITY.md` identifies local HTTP/LAN trust, key management, route authorization, backup/restore, and Firebase rules as outstanding deployment review items.
+- `LICENSE_STATUS.md` says no root license/NOTICE/COPYING was present in the inspected snapshot and written upstream rights were not included. Commercial redistribution/white-label licensing is not cleared. No license terms were invented or added.
+
+### Phase 9 decision
+- No full suite, integration matrix, visual/UI suite, performance/load test, Windows installer build, or Android build was run. Development and prerequisite acceptance are incomplete.
+- No CI pass was inferred. No production DB, deployment, release, main branch, or historical migration was changed.
+
+### Decision and resume point
+**STOP — phases 7–9 remain NOT STARTED; the project is not closed.** Resume by resolving current-head Phase 3 analyzer/test failures, completing exact-head inventory and backup/restore reconciliation drills, obtaining evidence-based acceptance for phases 1–3, and then proceeding through phases 4–6 in order. Phase 7 may begin only after phase 6 is accepted.
+
+This checkpoint records evidence only. No application source, tests, migration, production data, or historical records were modified.
