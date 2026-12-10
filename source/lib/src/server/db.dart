@@ -29,6 +29,15 @@ class AppDb {
     db.execute('PRAGMA foreign_keys = ON;');
     db.execute('PRAGMA busy_timeout = 5000;');
     db.execute('PRAGMA synchronous = NORMAL;');
+    final supportedVersion = _migrations.length;
+    if (db.userVersion > supportedVersion) {
+      final foundVersion = db.userVersion;
+      db.close();
+      throw StateError(
+        'Database schema v$foundVersion is newer than the supported schema v$supportedVersion. '
+        'Upgrade NASR MARKET PRO before opening this database.',
+      );
+    }
     final appDb = AppDb._(db);
     appDb._migrate();
     return appDb;
@@ -76,12 +85,22 @@ class AppDb {
         [key, value],
       );
 
-  /// فحص سريع إن ملف قاعدة البيانات سليم ('ok' لو تمام).
+  /// Full SQLite structural and foreign-key validation ('ok' only when both pass).
   String integrity() {
     try {
-      final rows = raw.select('PRAGMA quick_check;');
-      final msgs = rows.map((r) => '${r.values.first}').toList();
-      return msgs.length == 1 && msgs.first == 'ok' ? 'ok' : msgs.take(5).join(' | ');
+      final issues = <String>[];
+      final rows = raw.select('PRAGMA integrity_check;');
+      final messages = rows.map((r) => '${r.values.first}').toList();
+      if (messages.length != 1 || messages.first != 'ok') {
+        issues.addAll(messages.take(5).map((message) => 'integrity_check: $message'));
+      }
+      final foreignKeys = raw.select('PRAGMA foreign_key_check;');
+      if (foreignKeys.isNotEmpty) {
+        issues.add(
+          'foreign_key_check: ${foreignKeys.take(5).map((row) => row.values.join('/')).join(', ')}',
+        );
+      }
+      return issues.isEmpty ? 'ok' : issues.join(' | ');
     } catch (e) {
       return '$e';
     }
