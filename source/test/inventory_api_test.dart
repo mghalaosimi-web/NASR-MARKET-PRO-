@@ -1206,6 +1206,68 @@ void main() {
     expect(returnEntry['debitCents'], returnEntry['creditCents']);
   });
 
+  test('supplier payment rolls back financial effects when audit insert fails', () async {
+    final product = await createProduct('صنف اختبار تراجع دفعة المورد');
+    final supplier = (await owner.post('/api/suppliers', {'name': 'مورد اختبار التدقيق'}))['supplier'] as Map<String, dynamic>;
+    await owner.post('/api/purchases', {
+      'supplierId': supplier['id'],
+      'items': [{'productId': product['id'], 'qty': 2, 'unitCostCents': 1000}],
+      'paidCents': 0,
+      'method': 'cash',
+    });
+    server.db.execute('''
+      CREATE TRIGGER reject_supplier_payment_audit
+      BEFORE INSERT ON audit_log
+      WHEN NEW.action = 'supplier.payment'
+      BEGIN
+        SELECT RAISE(ABORT, 'forced audit failure');
+      END;
+    ''');
+
+    await expectApiError(owner.post('/api/suppliers/${supplier['id']}/payments', {
+      'amountCents': 500,
+      'method': 'cash',
+    }), 500);
+
+    expect(server.db.selectOne('SELECT COUNT(*) AS c FROM supplier_payments WHERE supplier_id = ?', [supplier['id']])!['c'], 0);
+    expect(server.db.selectOne("SELECT COUNT(*) AS c FROM journal_entries WHERE source_type = 'supplier_payment'")!['c'], 0);
+    expect(server.db.selectOne("SELECT COUNT(*) AS c FROM sync_outbox WHERE event_type = 'supplier.payment'")!['c'], 0);
+    expect(server.db.selectOne("SELECT COUNT(*) AS c FROM audit_log WHERE action = 'supplier.payment'")!['c'], 0);
+  });
+
+  test('purchase return rolls back inventory and journal when audit insert fails', () async {
+    final product = await createProduct('صنف اختبار تراجع مرتجع الشراء');
+    final supplier = (await owner.post('/api/suppliers', {'name': 'مورد اختبار المرتجع'}))['supplier'] as Map<String, dynamic>;
+    final purchase = await owner.post('/api/purchases', {
+      'supplierId': supplier['id'],
+      'items': [{'productId': product['id'], 'qty': 5, 'unitCostCents': 1000}],
+      'paidCents': 0,
+      'method': 'cash',
+    });
+    final purchaseId = purchase['purchase']['id'] as String;
+    final detail = await owner.get('/api/purchases/$purchaseId');
+    final itemId = (detail['items'] as List).single['id'] as String;
+    server.db.execute('''
+      CREATE TRIGGER reject_purchase_return_audit
+      BEFORE INSERT ON audit_log
+      WHEN NEW.action = 'purchase.return'
+      BEGIN
+        SELECT RAISE(ABORT, 'forced audit failure');
+      END;
+    ''');
+
+    await expectApiError(owner.post('/api/purchases/$purchaseId/return', {
+      'items': [{'purchaseItemId': itemId, 'quantityMilli': 2000}],
+      'idempotencyKey': 'purchase-return-audit-failure-01',
+    }), 500);
+
+    expect(server.db.selectOne('SELECT qty_milli FROM products WHERE id = ?', [product['id']])!['qty_milli'], 5000);
+    expect(server.db.selectOne('SELECT COUNT(*) AS c FROM purchase_returns WHERE purchase_id = ?', [purchaseId])!['c'], 0);
+    expect(server.db.selectOne("SELECT COUNT(*) AS c FROM journal_entries WHERE source_type = 'purchase_return'")!['c'], 0);
+    expect(server.db.selectOne("SELECT COUNT(*) AS c FROM sync_outbox WHERE event_type = 'purchase.returned'")!['c'], 0);
+    expect(server.db.selectOne("SELECT COUNT(*) AS c FROM audit_log WHERE action = 'purchase.return'")!['c'], 0);
+  });
+
   test('product and packaging barcodes are unique across both tables', () async {
     await owner.post('/api/products', {
       'name': 'باركود رئيسي',
