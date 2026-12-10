@@ -172,6 +172,69 @@ void main() {
     technician.close();
   });
 
+  test('technicians cannot read retail catalog, inventory, or sales dashboard data', () async {
+    api.token = await setupShop();
+    await api.post('/api/users', {
+      'name': 'أمين الصندوق',
+      'username': 'cashier',
+      'password': 'cashier123',
+      'role': 'reception',
+    });
+    await api.post('/api/users', {
+      'name': 'موظف المخزن',
+      'username': 'storeclerk',
+      'password': 'store1234',
+      'role': 'technician',
+    });
+
+    final product = await api.post('/api/products', {
+      'name': 'منتج اختبار الصلاحيات',
+      'category': 'اختبار',
+      'costCents': 100,
+      'priceCents': 150,
+      'qty': 0,
+    });
+    final productId = product['product']['id'] as String;
+
+    final cashier = ApiClient(api.baseUrl);
+    final cashierLogin = await cashier.post('/api/auth/login', {
+      'username': 'cashier',
+      'password': 'cashier123',
+    });
+    cashier.token = cashierLogin['token'] as String;
+
+    // The explicitly permitted retail roles retain the reads required by POS.
+    expect((await cashier.get('/api/products'))['products'], isA<List>());
+    expect((await cashier.get('/api/products/lookup?barcode=NO-SUCH-BARCODE'))['product'], isNull);
+    expect((await cashier.get('/api/products/categories'))['categories'], isA<List>());
+    expect((await cashier.get('/api/warehouses'))['warehouses'], isA<List>());
+    expect((await cashier.get('/api/products/$productId/units'))['units'], isA<List>());
+    expect((await cashier.get('/api/products/$productId/batches'))['batches'], isA<List>());
+    expect((await cashier.get('/api/staff'))['staff'], isA<List>());
+    expect((await cashier.get('/api/dashboard'))['salesTodayCount'], isNotNull);
+    await expectApiError(cashier.get('/api/warehouses/not-a-real-warehouse/stock'), 404);
+
+    final technician = ApiClient(api.baseUrl);
+    final technicianLogin = await technician.post('/api/auth/login', {
+      'username': 'storeclerk',
+      'password': 'store1234',
+    });
+    technician.token = technicianLogin['token'] as String;
+
+    await expectApiError(technician.get('/api/products'), 403);
+    await expectApiError(technician.get('/api/products/lookup?barcode=NO-SUCH-BARCODE'), 403);
+    await expectApiError(technician.get('/api/products/categories'), 403);
+    await expectApiError(technician.get('/api/warehouses'), 403);
+    await expectApiError(technician.get('/api/warehouses/not-a-real-warehouse/stock'), 403);
+    await expectApiError(technician.get('/api/products/$productId/units'), 403);
+    await expectApiError(technician.get('/api/products/$productId/batches'), 403);
+    await expectApiError(technician.get('/api/staff'), 403);
+    await expectApiError(technician.get('/api/dashboard'), 403);
+
+    cashier.close();
+    technician.close();
+  });
+
   test('last owner cannot be demoted or deactivated', () async {
     api.token = await setupShop();
     final me = await api.get('/api/auth/me');
