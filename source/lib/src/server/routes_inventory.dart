@@ -47,15 +47,17 @@ extension _InventoryRoutes on AbdulmalikErpServer {
     }
     final id = _uuid.v4();
     final now = nowIso();
-    try {
-      db.execute(
-        'INSERT INTO warehouses(id, name, code, is_default, active, created_at, updated_at) VALUES(?, ?, ?, 0, 1, ?, ?)',
-        [id, name, code, now, now],
-      );
-    } catch (_) {
-      throw ApiError(409, 'رمز المستودع مستخدم بالفعل');
-    }
-    _audit(u.id, 'warehouse.create', 'warehouse', id, '$name ($code)');
+    db.transaction(() {
+      try {
+        db.execute(
+          'INSERT INTO warehouses(id, name, code, is_default, active, created_at, updated_at) VALUES(?, ?, ?, 0, 1, ?, ?)',
+          [id, name, code, now, now],
+        );
+      } catch (_) {
+        throw ApiError(409, 'رمز المستودع مستخدم بالفعل');
+      }
+      _audit(u.id, 'warehouse.create', 'warehouse', id, '$name ($code)');
+    });
     return {'warehouse': _warehouseJson(db.selectOne('SELECT * FROM warehouses WHERE id = ?', [id])!)};
   }
 
