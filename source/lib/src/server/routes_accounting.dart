@@ -234,9 +234,9 @@ extension _AccountingRoutes on AbdulmalikErpServer {
       };
       if (key != null) _rememberIdempotency('accounting_opening_balance', key, body, result);
       _recordOutbox('accounting.opening_balance', sourceId, result);
+      if (!replayed) _audit(u.id, 'accounting.opening_balance', 'journal_entry', result['entryId'] as String, description);
       return result;
     });
-    if (!replayed) _audit(u.id, 'accounting.opening_balance', 'journal_entry', response['entryId'] as String, description);
     return response;
   }
 
@@ -481,11 +481,9 @@ extension _AccountingRoutes on AbdulmalikErpServer {
       final response = <String, Object?>{'reversalEntryId': reversalId, 'idempotentReplay': false};
       if (key != null) _rememberIdempotency('journal_reverse:$id', key, body, response);
       _recordOutbox('accounting.journal.reversed', reversalId, {'originalEntryId': id});
+      if (!replayed) _audit(u.id, 'journal.reverse', 'journal_entry', id, 'عكس قيد افتتاحي');
       return response;
     });
-    if (!replayed && result['idempotentReplay'] != true) {
-      _audit(u.id, 'journal.reverse', 'journal_entry', id, 'عكس قيد افتتاحي');
-    }
     return result;
   }
 
