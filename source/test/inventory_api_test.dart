@@ -593,6 +593,36 @@ void main() {
     expect((await owner.get('/api/inventory/reconciliation'))['isConsistent'], true);
   });
 
+  test('purchase invoice cannot mix batch-tracked and aggregate lines for one product', () async {
+    final product = await createProduct('فاتورة مختلطة التشغيلات');
+    final productId = product['id'] as String;
+    await expectApiError(
+      owner.post('/api/purchases', {
+        'items': [
+          {
+            'productId': productId,
+            'qty': 1,
+            'unitCostCents': 500,
+            'batchNumber': 'MIXED-LOT-01',
+          },
+          {
+            'productId': productId,
+            'qty': 1,
+            'unitCostCents': 500,
+          },
+        ],
+        'paidCents': 1000,
+        'method': 'cash',
+      }),
+      409,
+    );
+    final stored = (await owner.get('/api/products', query: {'q': 'فاتورة مختلطة التشغيلات'}))['products'] as List;
+    expect(stored.single['qtyMilli'], 0);
+    expect((await owner.get('/api/products/$productId/batches'))['batches'], isEmpty);
+    expect((await owner.get('/api/purchases'))['purchases'], isEmpty);
+    expect((await owner.get('/api/inventory/reconciliation'))['isConsistent'], true);
+  });
+
   test('repeated purchase receipt merges the same lot without duplicating it', () async {
     final product = await createProduct('استلام نفس التشغيلة');
     final productId = product['id'] as String;
