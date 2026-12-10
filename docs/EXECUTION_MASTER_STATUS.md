@@ -715,3 +715,15 @@ Phase 1 is still **NOT ACCEPTED**: shop logo/file operations, organization/Fireb
 - Phases 7–9: **NOT STARTED / NOT ELIGIBLE**.
 - Current branch: `fix/supermarket-demo-catalog-and-branch-names`. Last comparison: `main` at `5e0661dc3f3a3cde748b8944f51977a7a3aa438f`, branch 204 commits ahead and 0 behind. This comparison preceded the latest documentation-only commit.
 - No merge, deployment, release, production DB access/change, or `main` write occurred.
+
+
+## Final verified source checkpoint for this continuation — 2026-12-10
+
+- Latest source/test commit: `91cb7cd0bcab54c36eded135fc1fe393f2c7e71c`.
+- CI run [48596123339](https://github.com/mghalaosimi-web/NASR-MARKET-PRO-/actions/runs/48596123339) completed successfully: **149 functional tests passed**, **13 visual tests passed**, analyzer completed with **66 info-level diagnostics**.
+- The successful run includes the cash-session rollback test after creating a valid register session through a cash sale, plus the customer payment, cash movement, password update, inventory, supplier, purchasing, accounting, POS and earlier rollback tests.
+- Latest branch HEAD after documentation commits: `9fabb87f05717614c39848de6c7a74848169b81a`.
+- Latest main comparison: `main` = `5e0661dc3f3a3cde748b8944f51977a7a3aa438f`; branch **206 ahead / 0 behind**. The 206 commits are confined to this feature branch; no merge to main occurred.
+- A documentation-triggered CI run [48596643941](https://github.com/mghalaosimi-web/NASR-MARKET-PRO-/actions/runs/48596643941) is still being observed; the verified source test result above is from run 48596123339, not that later docs-only run.
+
+**No gate promotion:** Phase 1 remains NOT ACCEPTED. The filesystem logo consistency, Firebase/local distributed consistency, outbox delivery lifecycle, complete mutation inventory, and API/authorization contract gaps remain. Phases 7–9 remain NOT STARTED / NOT ELIGIBLE.
