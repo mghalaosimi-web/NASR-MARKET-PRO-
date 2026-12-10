@@ -81,6 +81,25 @@ void main() {
     expect((units['units'] as List).length, 2);
   });
 
+  test('warehouse creation rolls back when audit insert fails', () async {
+    server.db.execute('''
+      CREATE TRIGGER reject_warehouse_create_audit
+      BEFORE INSERT ON audit_log
+      WHEN NEW.action = 'warehouse.create'
+      BEGIN
+        SELECT RAISE(ABORT, 'forced audit failure');
+      END;
+    ''');
+
+    await expectApiError(owner.post('/api/warehouses', {
+      'name': 'مستودع اختبار التدقيق',
+      'code': 'AUDIT-01',
+    }), 500);
+
+    expect(server.db.selectOne("SELECT COUNT(*) AS c FROM warehouses WHERE code = 'AUDIT-01'")!['c'], 0);
+    expect(server.db.selectOne("SELECT COUNT(*) AS c FROM audit_log WHERE action = 'warehouse.create'")!['c'], 0);
+  });
+
   test('account creation rolls back when audit insert fails', () async {
     server.db.execute('''
       CREATE TRIGGER reject_account_create_audit
