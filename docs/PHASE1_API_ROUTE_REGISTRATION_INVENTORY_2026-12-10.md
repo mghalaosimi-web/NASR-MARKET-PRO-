@@ -26,7 +26,7 @@
 | GET | `/api/ws` | CUSTOM/UNWRAPPED | `api_server.dart:219` |
 | ALL | `/<ignored|.*>` | CUSTOM/UNWRAPPED | `api_server.dart:220` |
 | GET | `/api/backups` | {'owner'} | `backup_service.dart:10` |
-| POST | `/api/backups` | AUTHENTICATED; role scope not explicit here | `backup_service.dart:11` |
+| POST | `/api/backups` | owner (multiline wrapper) | `backup_service.dart:11` |
 | PATCH | `/api/backups/settings` | {'owner'} | `backup_service.dart:16` |
 | POST | `/api/backups/restore` | {'owner'} | `backup_service.dart:17` |
 | GET | `/api/accounting/accounts` | {'owner'} | `routes_accounting.dart:60` |
@@ -103,7 +103,7 @@
 | GET | `/api/shop` | AUTHENTICATED; role scope not explicit here | `routes_shop.dart:7` |
 | PATCH | `/api/shop` | {'owner'} | `routes_shop.dart:8` |
 | PUT | `/api/shop/logo` | {'owner'} | `routes_shop.dart:9` |
-| DELETE | `/api/shop/logo` | AUTHENTICATED; role scope not explicit here | `routes_shop.dart:10` |
+| DELETE | `/api/shop/logo` | owner (multiline wrapper) | `routes_shop.dart:10` |
 | GET | `/api/suppliers` | _cashStaff | `routes_stock.dart:6` |
 | POST | `/api/suppliers` | _cashStaff | `routes_stock.dart:7` |
 | GET | `/api/suppliers/<id>` | _cashStaff | `routes_stock.dart:8` |
@@ -145,3 +145,12 @@ A regression test was added to verify:
 - warehouse stock lookup returns 404 for an authorized cashier when the resource does not exist, proving the role guard does not mask normal resource behavior for permitted roles.
 
 This closes the role-gate gap for these routes only. It does not prove resource-level branch/warehouse isolation or complete authorization coverage for every handler.
+
+
+## Multiline route-wrapper normalization
+
+The initial route table extracted the guard from the route-registration line only. Two handlers place the `only` clause on a later line:
+- `POST /api/backups` is owner-only.
+- `DELETE /api/shop/logo` is owner-only.
+
+The table now records their effective registration guards. The remaining routes with authentication but no explicit role allowlist are the three self-service auth routes (`logout`, `me`, `password`) and the shop/license read routes. These remain authenticated, not public; their business need for access by all roles should be confirmed against the product role policy.
