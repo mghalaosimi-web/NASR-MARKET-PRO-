@@ -281,16 +281,18 @@ extension _AccountingRoutes on AbdulmalikErpServer {
     }
     final id = _uuid.v4();
     final now = nowIso();
-    try {
-      db.execute(
-        'INSERT INTO accounts(id, code, name, parent_id, account_type, normal_balance, is_active, allow_posting, created_at, updated_at) '
-        'VALUES(?, ?, ?, ?, ?, ?, 1, ?, ?, ?)',
-        [id, code, name, parentId, type, normal, body['allowPosting'] == false ? 0 : 1, now, now],
-      );
-    } catch (_) {
-      throw ApiError(409, 'رمز الحساب مستخدم بالفعل أو يوجد تعارض في الحساب الأب');
-    }
-    _audit(u.id, 'account.create', 'account', id, '$code $name');
+    db.transaction(() {
+      try {
+        db.execute(
+          'INSERT INTO accounts(id, code, name, parent_id, account_type, normal_balance, is_active, allow_posting, created_at, updated_at) '
+          'VALUES(?, ?, ?, ?, ?, ?, 1, ?, ?, ?)',
+          [id, code, name, parentId, type, normal, body['allowPosting'] == false ? 0 : 1, now, now],
+        );
+      } catch (_) {
+        throw ApiError(409, 'رمز الحساب مستخدم بالفعل أو يوجد تعارض في الحساب الأب');
+      }
+      _audit(u.id, 'account.create', 'account', id, '$code $name');
+    });
     return {'account': db.selectOne('SELECT * FROM accounts WHERE id = ?', [id])};
   }
 
