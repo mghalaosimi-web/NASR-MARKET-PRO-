@@ -749,3 +749,13 @@ Phase 1 is still **NOT ACCEPTED**: shop logo/file operations, organization/Fireb
 - Extended the distributed-consistency plan with these findings and a hard gate requiring a dedicated non-production Firebase project, reviewed rules, test identities, and conditional remote state transitions.
 - No Firebase project was configured, no cloud document was read or written, no rules were deployed, and no source/runtime behavior was changed. No tests were run against Firebase.
 - Phase 1 remains **NOT ACCEPTED**; all later phase gates remain as previously recorded. No production, main, merge, deployment, or release action occurred.
+
+
+## API route registration inventory checkpoint — 2026-12-10
+
+- Enumerated **103 literal route registrations** across `api_server.dart`, `backup_service.dart`, and all server `routes_*.dart` files on the working branch.
+- Added `docs/PHASE1_API_ROUTE_REGISTRATION_INVENTORY_2026-12-10.md`, recording method, path, source location, and the visible public/authenticated/explicit-role/custom wrapper.
+- The inventory explicitly does not claim complete DTOs, response schemas, error-code matrices, tenant/resource/branch/warehouse authorization, transaction/write-set mapping, or idempotency coverage. Role aliases are retained for separate verification.
+- The inventory confirms a broad route-by-route contract pass is still required; authenticated wrapper checks alone are not object-level authorization evidence.
+- Documentation-only change. No Dart source, tests, migration, database, Firebase configuration/rules, or production data were changed. No new test result is claimed.
+- Phase 1 remains **NOT ACCEPTED**; phases 2–3 formal acceptance remain blocked; phases 4–6 remain blocked; phases 7–9 remain **NOT STARTED / NOT ELIGIBLE**. No merge, deployment, release, or main write occurred.
