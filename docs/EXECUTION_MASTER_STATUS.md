@@ -609,3 +609,13 @@ This checkpoint records evidence only. No application source, tests, migration, 
 - `main`: `5e0661dc3f3a3cde748b8944f51977a7a3aa438f`.
 - Compare: 163 commits ahead, 0 behind.
 - No production database, main branch, merge, deployment or release was changed.
+
+
+## Latest audit-atomicity work checkpoint — 2026-12-10
+
+- Moved audit inserts into the same SQLite transaction for sale creation/return, customer update, shop/branch profile update, wallet create/transaction, and user create/update.
+- Added fault-injection tests for sale creation, sale return, customer update, shop update, wallet cash-in and user role/session changes. The first CI attempts exposed and corrected test/placement defects; do not treat failed intermediate runs as passes.
+- Latest code validation run: `48576228560`, source commit `bab20c1eaec88296f86cdf9266b9efb7391238ae`, currently **in progress**. Analyzer step succeeded; full tests are pending at this checkpoint.
+- The latest docs-only branch HEAD is `2312db57c0d73bca366cfd9088f7a363256965e0`.
+- `main` remains `5e0661dc3f3a3cde748b8944f51977a7a3aa438f`; branch compare is 178 ahead / 0 behind. No write to main or production occurred.
+- Audit atomicity is still partial: product/cash operations, inventory, procurement, accounting, file/logo and organization mutation paths remain to be reviewed/tested. The outbox still has no dispatch/ack/retry worker. Phase 1 remains NOT ACCEPTED; phases 2–3 remain formally blocked by the gate order; phases 4–9 have not been started.
