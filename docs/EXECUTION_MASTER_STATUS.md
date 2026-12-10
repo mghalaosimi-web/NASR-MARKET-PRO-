@@ -316,7 +316,7 @@ No merge to main, deployment, production database access, data/table deletion, o
 
 ### Current remote state
 - Working branch: fix/supermarket-demo-catalog-and-branch-names.
-- At the code/documentation head e4610bf16b256022ed8b76bb1337922c3ef74f52, comparison to main reported 106 commits ahead and 0 behind. main remains unchanged.
+- At code head e4610bf16b256022ed8b76bb1337922c3ef74f52 (before this documentation-only checkpoint), comparison to main reported 106 commits ahead and 0 behind. main remains unchanged.
 - GitHub Actions returned no push workflow runs for that head. This is no CI evidence, not a passing result.
 
 ### Acceptance and safety state
