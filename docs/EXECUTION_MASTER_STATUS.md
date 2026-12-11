@@ -888,3 +888,34 @@ No merge to `main`, deployment, release, production database access/change, migr
 - Task 3 result: DESIGN/DOCUMENTATION CHECKPOINT COMPLETE; ENGINEERING ACCEPTANCE BLOCKED. No code commit was created by this task; only the Saga report and this master-status record were updated.
 - No production DB access/change, Firebase SDK/network/document operation, migration execution, rules deployment, merge, deployment, or release occurred.
 - **Phase 1: NOT ACCEPTED. Phases 7–9: NOT STARTED / NOT ELIGIBLE.** Remote organization/transfer mutations must remain disabled until a real server-enforced conditional primitive, durable local journal/effect ledger, fake-adapter fault tests, isolated Emulator/rules tests, and crash/reconciliation drills pass on an exact commit.
+
+
+## Organization Saga runtime-unblock execution checkpoint (2026-12-11)
+
+### Repository and execution evidence
+- Repository: `mghalaosimi-web/NASR-MARKET-PRO-`.
+- Permitted branch confirmed by GitHub branch lookup: `fix/supermarket-demo-catalog-and-branch-names`.
+- Branch HEAD at inspection start: `16041f8b8518e24c9e079ad750796e27cb0984ac` (`docs: record Saga 3 reconciliation gate checkpoint`). This is newer than the prior Task 3 checkpoint's referenced `6d181c4f...`; prior CI evidence must not be attributed to this current HEAD.
+- GitHub API exposes repository refs, trees, blobs, and file writes, but this run has no disposable local checkout, shell/Dart/Flutter runtime, SQLite execution harness, or isolated Firebase Emulator. Consequently the local working-tree cleanliness cannot be established, and no application code or tests were changed/run.
+
+### Source-level blocker confirmed
+- `source/lib/src/server/firebase_sync.dart` implements `getDoc`, unconditional `setDoc` (Firestore REST PATCH without `currentDocument.exists` / `updateTime` precondition), unconditional `deleteDoc`, and `listDocs`. It exposes no transaction, batch, compare-and-set, conditional create/update/delete, or operation-id API. Therefore remote conditional semantics are **not implemented/proven**; client get-then-set would race and is not a safe substitute.
+- `source/lib/src/server/routes_org.dart` still performs direct remote/local sequencing for organization create/join/leave. Create writes org then membership then local `org_id`; join writes membership then local setting; leave deletes membership then clears local setting. These boundaries can be interrupted between effects and are not idempotently journaled.
+- `source/lib/src/server/routes_org.dart` transfer send writes remote status `sent` before local stock deduction; receive writes remote status `received` before destination stock posting. These are concrete crash windows with risk of lost/duplicated inventory effects.
+- `source/lib/src/server/db.dart` provides synchronous SQLite `BEGIN IMMEDIATE` transactions and versioned in-code migrations, suitable as a local atomic foundation, but no saga journal, unique effect ledger, lease queue, or worker was identified in the inspected source. No migration was authored without runtime validation.
+- `source/lib/src/server/api_server.dart` constructs `FirebaseSync` when cloud sync is enabled and starts periodic jobs; no verified conditional-capability enforcement boundary was identified in the inspected routes/adapter.
+- Existing test infrastructure includes `source/test/cloud_sync_disabled_test.dart`, `source/test/server_test.dart`, and `source/test/db_migration_test.dart`, but no tests were executable in this run.
+
+### Outcome
+- Highest-priority blocker: the production Firebase adapter lacks server-enforced conditional mutations/transactions and the runtime needed to safely add/test them is unavailable. Fail closed; do not enable org create/join/leave remote mutations on the assumption that unconditional PATCH/DELETE are safe.
+- Organization saga orchestration, compensation implementation, durable queue/worker, schema migration, and tests: **NOT IMPLEMENTED** in this run. The prior Saga report contains the normative contract; this checkpoint adds source-grounded evidence and corrects the inspected HEAD.
+- Changed files: documentation only — this file and `docs/PHASE1_FIREBASE_SQLITE_SAGA_IMPLEMENTATION_GATE_2026-12-10.md`. No source, test, migration, Firebase document, or rules file changed.
+- Test commands/results: none; no executable runtime. Do not infer pass status from repository metadata.
+- CI: not queried for the exact resulting HEAD in this run; prior run `48687890939` is tied to older SHA `6d181c4f8faddb3f39a0d1ac188f75f6ab36b146` and is not current-HEAD evidence.
+- No production database access/change, real Firebase mutation, published rules change, merge, deployment, or release occurred.
+
+### Gate decisions
+- Organization Saga: BLOCKED — design exists, implementation not performed.
+- Remote conditional-write/transaction capability: NOT IMPLEMENTED / NOT PROVEN; remote mutating operations must fail closed.
+- Phase 1: **NOT ACCEPTED**.
+- Phases 7–9: **NOT STARTED / NOT ELIGIBLE**.
