@@ -357,3 +357,40 @@ Important: these are cross-resource workflows, not distributed ACID transactions
 | Phases 7–9 | **NOT STARTED / NOT ELIGIBLE** |
 
 The next executable prerequisite is a disposable checkout of this exact branch with the declared Dart/Flutter toolchain, actual database wrapper/migration registry, and an isolated local SQLite harness. Remote mutations must remain disabled until server-enforced conditional semantics and isolated rules tests are proven.
+
+
+## Organization Saga runtime-unblock reinspection (2026-12-11)
+
+### Verified ref and execution limitation
+- Permitted branch confirmed: `fix/supermarket-demo-catalog-and-branch-names`.
+- Inspection began at HEAD `16041f8b8518e24c9e079ad750796e27cb0984ac`. The GitHub connector provides remote source inspection and documentation commits, not a disposable checkout or executable Dart/Flutter/SQLite runtime. Local `git status` / working-tree cleanliness therefore cannot be claimed.
+- No source, test, schema, or migration code was changed; no tests or analyzer were run.
+
+### Exact adapter findings
+- File: `source/lib/src/server/firebase_sync.dart` (blob `546aa6dbee44f899e63e2f2ac6fb37c171ce57d2`). The adapter has only `getDoc`, unconditional `setDoc` via Firestore REST PATCH, unconditional `deleteDoc`, and paginated `listDocs`. The PATCH request does not include Firestore `currentDocument.exists` or `currentDocument.updateTime` preconditions. There is no transaction/batch API, compare-and-set primitive, or idempotent operation endpoint. Do not claim CAS or cross-resource atomicity.
+- File: `source/lib/src/server/db.dart`. `AppDb.transaction` uses SQLite `BEGIN IMMEDIATE` / COMMIT / ROLLBACK and the schema uses append-only versioned migrations in `_migrations`. This supports local transaction design, but no saga journal/effect ledger/lease queue was verified in the inspected source. Any migration must be additive and validated against fresh and historical DB fixtures before acceptance.
+- File: `source/lib/src/server/routes_org.dart` (blob `55684d98afb56e43f4b3e7e6a9046f61c1380c15`).
+  - `_orgCreate`: remote org write, remote owner-member write, then local `org_id` setting; crash between any pair leaves partial state.
+  - `_orgJoin`: reads invite, writes member, then local `org_id`; no atomic invite consumption or operation identity.
+  - `_orgLeave`: deletes remote member then clears local `org_id`; a crash can leave stale local membership.
+  - `_orgSendTransfer`: writes remote transfer as `sent` before local stock deduction transaction; a timeout/crash makes the remote/local result ambiguous.
+  - `_orgReceiveTransfer`: writes remote status `received` before local stock posting; crash can report received without destination stock.
+- File: `source/lib/src/server/api_server.dart`: `FirebaseSync` is instantiated when `cloudSync` is enabled. No separately verified server-enforced conditional capability gate was found in the inspected route/adapter boundary.
+- Existing test entry points include `source/test/cloud_sync_disabled_test.dart`, `source/test/server_test.dart`, and `source/test/db_migration_test.dart`; these were inspected by path only and not executed.
+
+### Required implementation order when a safe runtime exists
+1. Add an injected remote adapter interface and a fake implementation that records requests and supports fail-before-write, persist-then-timeout, conditional-conflict, and delete-timeout faults. Keep the production adapter capability false until server-side preconditions/transaction behavior and isolated rules tests prove it.
+2. Add an additive SQLite migration for a durable saga operation journal, unique idempotency scope/key, canonical payload hash, immutable command snapshot, append-only transition events, unique local effect keys, lease owner/expiry, attempt count, next-attempt timestamp, and terminal/reconciliation states. Define indexes and migration rollback/backup compatibility tests.
+3. Implement a single organization command service; route handlers must validate/authenticate and delegate, not sequence Firebase and SQLite themselves. Replays with same scope/key/hash return the same operation; changed hash returns conflict.
+4. Exercise create/join/leave crash points with deterministic IDs. For ambiguous remote outcomes, perform authoritative read-only resolution before replay. Do not blindly delete an organization or clear local link as compensation.
+5. Keep remote mutation disabled until the adapter has a server-enforced conditional create/update/delete or transaction primitive, explicit version conflict behavior, and Emulator/rules tests in an isolated Firebase project. A fake claiming CAS is not evidence about Firestore.
+6. Run targeted fault tests, restart tests against the same temporary SQLite file, full test suite, formatter, analyzer, migration/integrity tests, and CI on the exact resulting HEAD. Capture exact command/exit status and run URL.
+
+### Result for this reinspection
+- Organization orchestration code: NOT IMPLEMENTED.
+- Fail-closed route guard: NOT ADDED in this run because no safe checkout/runtime exists to compile and validate the route changes; remote organization mutations must be treated as blocked by the acceptance gate, not as proven safe.
+- Compensation and durable reconciliation: SPECIFIED, NOT IMPLEMENTED.
+- Tests: NOT ADDED OR RUN.
+- CI for exact resulting HEAD: NOT CHECKED in this run. Older workflow evidence on `6d181c4f8faddb3f39a0d1ac188f75f6ab36b146` does not apply to later commits.
+- Documentation changed only; no production database, Firebase document, published rules, merge, deployment, or release was touched.
+- Phase 1: **NOT ACCEPTED**. Phases 7–9: **NOT STARTED / NOT ELIGIBLE**.
