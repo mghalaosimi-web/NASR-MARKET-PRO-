@@ -919,3 +919,49 @@ No merge to `main`, deployment, release, production database access/change, migr
 - Remote conditional-write/transaction capability: NOT IMPLEMENTED / NOT PROVEN; remote mutating operations must fail closed.
 - Phase 1: **NOT ACCEPTED**.
 - Phases 7–9: **NOT STARTED / NOT ELIGIBLE**.
+
+
+## Operational gate checkpoint — 2026-12-11 18:44 Asia/Aden
+
+### Repository verification
+- Repository: `mghalaosimi-web/NASR-MARKET-PRO-`.
+- Permitted branch verified through GitHub branch and git-ref endpoints: `fix/supermarket-demo-catalog-and-branch-names`.
+- Exact starting branch HEAD: `67f20b748233e14f35ebb707e763b7f942319e5b`.
+- HEAD commit message: `docs: add source-grounded organization saga blocker review`.
+- Working-tree status: **NOT VERIFIABLE**. The available GitHub API exposes committed tree state, not a local checkout/index/worktree. No clean-tree claim is made.
+- Recursive tree at starting HEAD: complete (not truncated); relevant blobs include `docs/EXECUTION_MASTER_STATUS.md` (`0aa996b48300bb52fdca0dc1aa8dac036f00b0b7`), `docs/PHASE1_FIREBASE_SQLITE_SAGA_IMPLEMENTATION_GATE_2026-12-10.md` (`109446a75c0a0a8d03a1912f44aee88a337e7adb`), `source/lib/src/server/db.dart` (`7941fb81c62cfd3d327f1f096690c50238910fc4`), `source/lib/src/server/firebase_sync.dart` (`546aa6dbee44f899e63e2f2ac6fb37c171ce57d2`), and `source/test/stock_test.dart` (`7a4f938735e4b17035e39d6784f1910e05de8e84`).
+
+### Operational-gate review
+- `routes_org.dart` still performs organization create/join/leave and stock-transfer send/receive through direct Firebase/local SQLite sequences. The observed send path writes remote `sent` before local stock deduction; receive writes remote `received` before local destination stock posting. These are split-commit windows, not distributed transactions.
+- The inspected adapter surface exposes document get/set/delete/list operations; no server-enforced conditional update, transaction, precondition, or CAS guarantee was demonstrated. Read-then-write is not CAS. Remote mutation capability therefore remains **DISABLED / FAIL CLOSED**.
+- Operational gate must reject remote execution unless adapter capability is positively attested by an implementation-level contract and isolated tests proving server-side preconditions under concurrent writers. Missing, unknown, or downgraded capability must fail closed.
+- Operator intervention must expose operation/aggregate IDs, immutable payload hash, current and last-known remote state, attempts, lease/fencing token, error classification, timestamps, and audit history. Conflicts and unknown outcomes require explicit resolution; no blind retry.
+- Operator replay must require authorized role, reason, explicit target operation, unchanged idempotency identity/payload hash, proof that the previous effect is absent or idempotently recognized, and a new append-only replay authorization/audit event. Replay must be denied for unknown remote outcomes until reconciled.
+- Required observability: counters by operation/state/error class; queue depth and oldest age; retry and dead-letter counts; expired-lease reclaim count; stale-fencing rejection count; unknown-outcome and compensation-failure gauges; structured logs keyed by operation/aggregate/correlation IDs with secrets and customer data redacted.
+
+### Acceptance criteria (not yet met)
+1. Local journal transitions and claims are atomic under SQLite transactions; competing workers cannot own the same live lease.
+2. Lease expiry increments fencing generation; stale workers cannot commit journal results or local effects.
+3. Retries are bounded, jittered/backed off, and classified; poison operations are isolated; exhaustion reaches a terminal dead-letter state.
+4. Restart recovery deterministically resumes eligible work without duplicating local or remote effects.
+5. Unknown remote outcomes remain quarantined until deterministic read-back or authoritative operator resolution.
+6. Compensation is independently idempotent/audited; failed compensation enters manual reconciliation.
+7. Operator resolve/replay is permission-checked, reasoned, append-only audited, and cannot change immutable request identity.
+8. Fake-adapter fault injection covers success, transient retry, exhaustion, stale lease, conflicting state, duplicate effects, restart recovery, unknown outcomes, and compensation failure.
+9. Isolated adapter tests prove server-enforced conditional-write/transaction semantics before any remote mutation capability is enabled. No production Firebase or published rules are used.
+10. Formatter, analyzer, migration tests, focused tests, full relevant suite, and CI are recorded against the exact final commit SHA.
+
+### Commands and evidence
+- GitHub GET branch endpoint and GET git-ref endpoint: PASS; both resolve the permitted branch to starting SHA `67f20b748233e14f35ebb707e763b7f942319e5b`.
+- GitHub GET recursive tree for tree `0cf7715f85fc6983207b0ae30e77789047b8e1ae`: PASS; `truncated=false`.
+- GitHub Actions runs for exact starting SHA (push event): 0 runs.
+- Commit check-runs for exact starting SHA: `total_count=0`.
+- Combined commit status for exact starting SHA: no status entries; legacy status endpoint reports `pending` with `total_count=0`. This is **no CI evidence**, not a pass.
+- Local commands `dart format`, `flutter analyze`, `flutter test`, and disposable SQLite migration/fault-injection tests: **NOT RUN**; no checkout or Flutter/Dart/SQLite runtime is available in this execution.
+- No application code, migration, test, production database, Firebase document, or published Firebase rule was changed or accessed.
+
+### Gate decisions
+- Operational gate: **BLOCKED** pending executable implementation and evidence above.
+- Phase 1: **NOT ACCEPTED**.
+- Phases 7–9: **NOT STARTED / NOT ELIGIBLE**.
+- Merge, deploy, release: **NOT PERFORMED**.
