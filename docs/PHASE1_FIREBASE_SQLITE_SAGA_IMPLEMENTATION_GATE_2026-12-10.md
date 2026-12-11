@@ -87,3 +87,78 @@ The issues define sequential work packages and acceptance criteria. Their creati
 | Phases 7–9 | NOT STARTED / NOT ELIGIBLE |
 
 No live Firebase operations, production database access, migration execution, rules deployment, merge, deployment, or release occurred.
+
+
+## Task 1 execution checkpoint — SQLite journal and idempotency (2026-12-11)
+
+### Verified repository state
+- Permitted branch exists: `fix/supermarket-demo-catalog-and-branch-names`.
+- Branch HEAD observed at start of this run: `b2124ed143e8ad1d84cf9544120239d93f45eaed` (`docs: record saga task breakdown and CI evidence`).
+- Inspected `source/lib/src/server/routes_org.dart`: organization create/join/leave and transfer handlers still directly sequence Firebase calls and local SQLite writes; no operation journal or idempotency contract is present in these handlers.
+- Inspected `source/pubspec.yaml`: Dart SDK constraint is `^3.13.4`; `sqlite3: ^3.6.0`, `crypto: ^3.0.7`, and `uuid: ^4.6.0` are declared. Dependency declarations alone do not prove an available local runtime or the database migration API.
+- The repository connector can read/write GitHub content but does not provide a disposable checkout, Dart/Flutter executable, or SQLite test harness in this run. The earlier attempt to resolve guessed database paths returned 404; no migration/schema path was inferred from that failure.
+
+### Task 1 outcome
+**Application implementation: NOT IMPLEMENTED. Migration: NOT CREATED. Tests: NOT RUN.** No source code or schema was changed. This avoids committing uncompiled/unexecuted persistence code into the inventory/financial mutation boundary. This is a tooling limitation, not a pass.
+
+### Normative SQLite journal contract for implementation
+
+#### 1. Operation identity and request contract
+- Every mutating organization/transfer command must carry a caller-generated idempotency key with at least 128 bits of randomness. Scope uniqueness by authenticated actor and operation namespace: `UNIQUE(actor_id, operation_type, idempotency_key)`. Never accept the actor identity from the request body; derive it from the authenticated session.
+- Persist a server-generated immutable `operation_id` (UUID) and stable aggregate identity (organization ID or transfer ID). Generate deterministic remote document/event identifiers from `operation_id`, not from retry timestamps.
+- Store a canonical request representation and SHA-256 digest. Canonicalization must be specified and versioned: recursively sort object keys; preserve array order; normalize strings to Unicode NFC; encode integers/decimals without locale formatting; reject NaN/infinity; distinguish absent from explicit null; normalize timestamps to UTC ISO-8601 with fixed precision; exclude transport-only fields and the idempotency key itself. Persist `canonicalization_version` so future changes do not silently change equality semantics.
+- Same actor + namespace + key + same hash returns the existing operation/result and resumes only if its state is resumable. Same key with a different hash returns HTTP 409 (`idempotency_key_reused`) and performs no side effect. Concurrent first submissions must be serialized by the unique constraint; do not implement check-then-insert in application code.
+
+#### 2. Durable schema (additive migration only)
+A candidate `operation_journal` table should contain: `operation_id TEXT PRIMARY KEY`, `actor_id TEXT NOT NULL`, `operation_type TEXT NOT NULL`, `idempotency_key TEXT NOT NULL`, `canonicalization_version INTEGER NOT NULL`, `payload_hash TEXT NOT NULL`, `payload_json TEXT NOT NULL`, `aggregate_type TEXT NOT NULL`, `aggregate_id TEXT NOT NULL`, `state TEXT NOT NULL`, `attempt_count INTEGER NOT NULL DEFAULT 0`, `created_at_utc TEXT NOT NULL`, `updated_at_utc TEXT NOT NULL`, `next_attempt_at_utc TEXT`, `lease_owner TEXT`, `lease_expires_at_utc TEXT`, `last_error_code TEXT`, `last_error_safe_message TEXT`, `remote_reference TEXT`, `result_json TEXT`, and `completed_at_utc TEXT`. Add the unique actor/operation/key index and indexes for `(state,next_attempt_at_utc)` and `(aggregate_type,aggregate_id,created_at_utc)`. Use CHECK constraints for known states and nonnegative counters where supported. Store no secrets or raw Firebase credentials in payload/error columns.
+- Keep append-only `operation_journal_events` (event ID, operation ID, sequence, from/to state, event type, timestamp, safe metadata) for auditability; enforce `UNIQUE(operation_id,sequence)`. The journal row is the current projection; event rows are immutable history.
+- This is a proposed contract, not a verified migration against the project's actual schema/versioning framework. Do not choose a migration number or table naming convention until the migration registry and database wrapper are inspected in a local checkout.
+
+#### 3. State machine and legal transitions
+- `accepted -> local_prepared -> remote_pending -> remote_confirmed -> local_committed -> completed`.
+- `remote_pending -> outcome_unknown` on timeout/disconnect after request dispatch; never equate timeout with remote failure.
+- `outcome_unknown -> remote_confirmed | remote_rejected | needs_reconciliation` only after authoritative read-back/conditional operation evidence.
+- `local_prepared | remote_pending | outcome_unknown | remote_confirmed -> retry_wait` only for retryable conditions, preserving the same operation and remote IDs.
+- `needs_reconciliation` is terminal for automatic mutation until an audited operator decision; `failed_permanent` is allowed only when no remote/local effect remains or a verified compensation completed.
+- Every transition must be a compare-and-update within a SQLite transaction, checking the expected prior state and affected-row count. A stale worker must not advance a row after its lease expires.
+
+#### 4. Atomic local boundaries
+- Transaction A: insert journal row + initial event + immutable domain intent/snapshot + local audit intent; commit before any network I/O.
+- Transaction B: apply local reservation/deduction/posting + record local mutation reference + append event + advance state; all in one SQLite transaction. Use unique references such as `UNIQUE(operation_id, effect_type)` on a dedicated effect ledger or existing domain tables where appropriate to prevent double application.
+- Never hold a SQLite transaction open across network I/O. A process crash between transactions leaves a durable state that recovery can inspect.
+- For transfers, persist an immutable line-item snapshot and quantities/units/cost/stock locations at acceptance. The operation must not re-read mutable cart/product values on retry.
+
+#### 5. Recovery, leases, retries, and API behavior
+- Startup/worker recovery scans due nonterminal states in bounded batches. Claim work with a single atomic UPDATE that sets lease owner/expiry only when state is eligible and lease is absent/expired; SQLite RETURNING may be used only after the project's SQLite version is verified. Otherwise check affected-row count within a transaction.
+- Exponential backoff with jitter applies only to transient failures; cap attempts and elapsed time, then move to `needs_reconciliation`. Never retry a non-idempotent remote write unless the remote adapter offers an authoritative idempotency/conditional primitive.
+- HTTP semantics: first accepted command returns 202 with `operationId`, `state`, and status URL; completed replay returns the stored canonical result; in-progress replay returns 202 and same operation ID; same key/different hash returns 409; permanent validation failure before journal acceptance returns 4xx without an operation; uncertain remote outcome returns a stable pending/reconciliation response, not success.
+- Responses must not disclose remote credentials, internal exception traces, or another actor's operation. Status endpoint must authorize the actor/owner and scope every query.
+
+#### 6. Minimum Task 1 acceptance tests (not run)
+1. Fresh install and upgrade from every supported historical SQLite schema; verify migration is additive and preserves rows/indexes.
+2. Same-key/same-payload sequential replay returns one operation and one local effect.
+3. Same-key/different-payload returns 409 with zero second effects.
+4. Two concurrent same-key submissions yield exactly one journal row.
+5. Crash after journal commit but before network dispatch resumes the same operation.
+6. Crash after local effect but before state update is prevented by one transaction or recovered by effect ledger.
+7. Expired lease can be reclaimed; active lease cannot be stolen; stale worker cannot commit.
+8. Canonicalization vectors cover reordered maps, Unicode NFC, null vs absent, decimal boundaries, array order, UTC timestamps, and canonicalization version.
+9. Actor isolation prevents cross-user operation lookup/replay.
+10. Integrity checks and migration rollback/backup-restore drills pass on disposable DB copies.
+
+### Evidence and gate decision
+| Item | Result |
+|---|---|
+| Branch existence / starting HEAD | VERIFIED: `fix/supermarket-demo-catalog-and-branch-names` / `b2124ed143e8ad1d84cf9544120239d93f45eaed` |
+| Route handler inspection | DONE: `source/lib/src/server/routes_org.dart` |
+| SDK/dependency declaration inspection | DONE: `source/pubspec.yaml` |
+| Database wrapper / migration registry inspection | BLOCKED: no validated path/runtime available through connector |
+| Journal implementation | NOT IMPLEMENTED |
+| Migration | NOT CREATED |
+| Tests / formatter / analyzer | NOT RUN |
+| CI on resulting commit | NOT APPLICABLE: documentation-only change; no application validation |
+| Phase 1 | NOT ACCEPTED |
+| Phases 7–9 | NOT STARTED / NOT ELIGIBLE |
+
+### Exact safety boundary
+No database was opened or modified; no migration was executed; no Firebase document was read or written; no rules were deployed; no merge, deployment, or release occurred. Task 1 remains open pending a disposable checkout with the real database wrapper, migration registry, and Dart/Flutter/SQLite runtime. Task 2 and Task 3 were not performed in this run.
