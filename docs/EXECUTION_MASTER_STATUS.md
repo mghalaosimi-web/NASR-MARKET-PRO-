@@ -876,3 +876,15 @@ No merge to `main`, deployment, release, production database access/change, migr
 - No Firebase credentials or SDK were initialized; no remote documents, production database, migration, or published rules were touched. No merge, deployment, or release occurred.
 - Task 2: DOCUMENTED CONTRACT COMPLETE; ENGINEERING ACCEPTANCE BLOCKED. Task 3 was not performed.
 - Phase 1 remains NOT ACCEPTED. Phases 7–9 remain NOT STARTED / NOT ELIGIBLE.
+
+
+## Task 3 — Saga orchestration / compensation / reconciliation checkpoint (2026-12-11)
+
+- Verified permitted branch `fix/supermarket-demo-catalog-and-branch-names`; starting HEAD was `6d181c4f8faddb3f39a0d1ac188f75f6ab36b146` (`docs: record fake Firebase test gate checkpoint`).
+- Re-inspected `source/lib/src/server/routes_org.dart`. Create/join/leave and transfer send/receive still directly sequence Firebase and SQLite operations. Sender transfer publishes remote `sent` before local deduction; receiver publishes `received` before local stock posting. Durable journal, idempotent effect ledger, compensation coordinator, and reconciliation worker are absent from the inspected handlers.
+- Added a normative Saga design to `docs/PHASE1_FIREBASE_SQLITE_SAGA_IMPLEMENTATION_GATE_2026-12-10.md`: command envelope, fail-closed server-side conditional capability gate, durable state machine, per-command sequencing/compensation policy, lease-based durable reconciliation worker, crash-recovery matrix, API semantics, and 14 required tests.
+- **No application code, migration, or tests were implemented.** The available GitHub connector did not provide a disposable checkout or executable Dart/Flutter/SQLite test runtime, and no isolated Firebase Emulator was demonstrated. No speculative/uncompiled inventory mutation code was committed.
+- Exact CI evidence for starting HEAD `6d181c4f8faddb3f39a0d1ac188f75f6ab36b146`: Windows build and installer workflow run [48687890939](https://github.com/mghalaosimi-web/NASR-MARKET-PRO-/actions/runs/48687890939) completed successfully. This is build/installer evidence only, not Saga tests, analyzer, emulator, or Phase 1 acceptance. Commit-scoped combined status returned no additional entries.
+- Task 3 result: DESIGN/DOCUMENTATION CHECKPOINT COMPLETE; ENGINEERING ACCEPTANCE BLOCKED. No code commit was created by this task; only the Saga report and this master-status record were updated.
+- No production DB access/change, Firebase SDK/network/document operation, migration execution, rules deployment, merge, deployment, or release occurred.
+- **Phase 1: NOT ACCEPTED. Phases 7–9: NOT STARTED / NOT ELIGIBLE.** Remote organization/transfer mutations must remain disabled until a real server-enforced conditional primitive, durable local journal/effect ledger, fake-adapter fault tests, isolated Emulator/rules tests, and crash/reconciliation drills pass on an exact commit.
