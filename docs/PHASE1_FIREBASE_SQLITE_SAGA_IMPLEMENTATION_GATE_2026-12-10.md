@@ -162,3 +162,63 @@ A candidate `operation_journal` table should contain: `operation_id TEXT PRIMARY
 
 ### Exact safety boundary
 No database was opened or modified; no migration was executed; no Firebase document was read or written; no rules were deployed; no merge, deployment, or release occurred. Task 1 remains open pending a disposable checkout with the real database wrapper, migration registry, and Dart/Flutter/SQLite runtime. Task 2 and Task 3 were not performed in this run.
+
+
+## Task 2 execution checkpoint — fake Firebase adapter and fault-injection design (2026-12-11)
+
+### Verified starting state
+- Permitted branch: `fix/supermarket-demo-catalog-and-branch-names`.
+- Starting HEAD: `48db074900a87b66e43f787bc99672f5017415ed` (`docs: record task 1 SQLite journal gate result`).
+- Re-read `source/lib/src/server/routes_org.dart`, `source/pubspec.yaml`, and `source/test/cloud_sync_disabled_test.dart` at that SHA.
+- The route code calls the cloud surface through `uid()`, `getDoc(path)`, `setDoc(path, data)`, `deleteDoc(path)`, and `listDocs(path)`. The visible disabled-cloud test only proves local setup remains usable with cloud sync disabled; it does not exercise adapter faults.
+- No executable disposable checkout, Dart/Flutter runtime, test runner, or isolated Firebase Emulator was available through the GitHub connector. Guessed adapter source paths returned 404; no adapter file location or API was inferred from that response.
+
+### Fake adapter contract — normative, not implemented code
+The fake must implement the exact production-facing cloud interface used by the application, while exposing test-only controls that production code cannot access:
+
+1. **Document store semantics:** deterministic in-memory documents keyed by normalized path; deep-copy input/output so tests cannot mutate stored state by reference; deterministic list ordering; explicit not-found behavior; per-call operation log with sequence number, method, path, request fingerprint, and outcome.
+2. **Capability declaration:** expose a read-only capability descriptor. Until a server-side conditional primitive is actually implemented and tested, `supportsConditionalWrites = false`. A client-side get followed by set is never represented as CAS. The fake may optionally model a conditional primitive only as a separately named operation with an atomic compare-and-write implementation.
+3. **Fault plan:** queue deterministic faults by method + exact path (or wildcard) + occurrence number. Supported points: fail before persistence; persist then lose acknowledgement; delay beyond caller timeout; return a transient read/list error; reject a delete; and fail a configured compensation write. A fault is consumed exactly once and recorded in the operation log.
+4. **Unknown outcomes:** persist-then-timeout must leave the document changed while the caller observes timeout. Tests must prove that retry/read-back discovers the already-applied effect and does not duplicate it.
+5. **Duplicate delivery:** replay the same operation twice, including concurrent scheduling where the harness supports it. Verify one logical effect and stable result. Reusing the same idempotency key with a different canonical payload hash must produce a conflict without a remote write.
+6. **Isolation:** the fake must not initialize Firebase SDKs, read Firebase credentials, open network sockets, or fall back to the live adapter. Test construction must inject the fake explicitly; no ambient/global adapter switching.
+7. **Identity and determinism:** inject a fixed UID and clock; no random IDs or wall-clock dependence in assertions. Seed and reset must be explicit per test.
+
+### Required deterministic fault matrix
+| Case | Injected behavior | Required assertion |
+|---|---|---|
+| F1 | getDoc fails before response | Operation remains retryable; no local success is recorded. |
+| F2 | setDoc fails before persistence | Remote state unchanged; retry may apply once. |
+| F3 | setDoc persists then acknowledgement is lost | Caller treats outcome as unknown; deterministic read-back confirms one effect. |
+| F4 | listDocs transient failure | No partial list is interpreted as complete membership. |
+| F5 | deleteDoc fails before persistence | Membership remains; local state is not falsely cleared. |
+| F6 | deleteDoc succeeds but response times out | Retry/read-back recognizes absence; no conflicting second effect. |
+| F7 | duplicate identical delivery | One logical transfer/organization operation; stable operation result. |
+| F8 | same key, changed payload | Conflict; zero second remote mutation. |
+| F9 | compensation write fails | Operation enters `needs_reconciliation`; never reports compensated. |
+| F10 | remote capability says no conditional writes | Any mutation requiring compare-and-set fails closed. |
+| F11 | timeout during remote read-back | Durable state remains unknown/reconcilable; no blind replay. |
+| F12 | adapter reset/restart between phases | Persisted fake fixture plus journal recovery yields deterministic replay decision. |
+
+### Test organization and acceptance
+- Keep adapter contract tests separate from route-level saga tests. Unit tests cover each fault point and operation log; route tests inject the fake at the composition boundary and exercise the HTTP endpoint with a fixed actor.
+- Assert both positive and negative effects: document contents, local SQLite rows/stock ledger, journal state, audit record, number/order of remote calls, and absence of unapproved writes.
+- Add restart tests by constructing a new server/database connection over the same temporary database and a rehydrated fake fixture. Do not simulate restart by merely reusing in-memory objects.
+- Run targeted tests repeatedly with a fixed seed, then the full source test suite, formatter, analyzer, and CI on the exact resulting commit. Capture commands, exit codes, and run URLs.
+- Emulator tests remain a separate later gate. Do not use Emulator unless its project ID, host endpoints, credentials, and rules are demonstrably isolated from production.
+
+### Task 2 outcome
+**Fake adapter code: NOT IMPLEMENTED. Fault-injection tests: NOT ADDED OR RUN.** This checkpoint adds only a testable interface/behavior contract and acceptance matrix. The connector provides GitHub source/file operations but no executable local toolchain or safe emulator, so committing speculative Dart test code would be unverifiable. No Firebase SDK initialization, remote document operation, Emulator connection, production access, or rules change occurred.
+
+| Gate | Decision |
+|---|---|
+| Fake adapter implementation | NOT IMPLEMENTED |
+| Fault injection / retry tests | NOT ADDED; NOT RUN |
+| Duplicate-delivery / payload-conflict tests | SPECIFIED; NOT RUN |
+| Conditional-write capability | NOT AVAILABLE / NOT VERIFIED; fail closed |
+| Firebase Emulator isolation | NOT VERIFIED; not used |
+| Task 2 | DOCUMENTED CONTRACT COMPLETE; ENGINEERING ACCEPTANCE BLOCKED |
+| Phase 1 | NOT ACCEPTED |
+| Phases 7–9 | NOT STARTED / NOT ELIGIBLE |
+
+No application source, test source, schema, migration, production database, Firebase document, or published rules were changed. No merge, deployment, or release occurred. Task 3 was not performed in this run.
