@@ -440,3 +440,54 @@ The next executable prerequisite is a disposable checkout of this exact branch w
 - Phase 1: **NOT ACCEPTED**.
 - Phases 7–9: **NOT STARTED / NOT ELIGIBLE**.
 - Merge, deploy, release: **NOT PERFORMED**.
+
+
+## Remote execution checkpoint — 2026-12-11 20:37 Asia/Aden
+
+### Scope and repository identity
+- Repository: `mghalaosimi-web/NASR-MARKET-PRO-`.
+- Permitted branch: `fix/supermarket-demo-catalog-and-branch-names`.
+- Exact verified starting HEAD: `9ba29edaf6712c85861ff19347c68559c1d987e0` (git ref and commit listing both resolve to this SHA).
+- Starting commit message: `docs: record operational saga gate evidence`.
+- Starting commit tree: `f12dcd8b18c4d0d23d75af38b6e515a096823f14`.
+- The GitHub repository connector is available for committed-tree reads and Git-object writes. It does not expose a local checkout, Git index, or worktree. Consequently `git status --porcelain`, `git rev-parse HEAD`, and any claim of a clean/dirty local working tree were **NOT RUN / NOT VERIFIABLE**. The SHA above is the remote branch HEAD, not a locally checked-out HEAD.
+- PR #7 is historical context only: its API record reports closed/merged at `f8605fb120aeb1073f5a83c6e6e382a920e2c07d` on 2026-12-08. No merge action was performed in this checkpoint.
+
+### Committed-tree and source review
+- Re-read the complete committed contents of both status reports before appending; their existing contents were retained without replacement or truncation.
+- Re-read the source files at the exact starting SHA. Blob identities:
+  - `source/lib/src/server/firebase_sync.dart`: `546aa6dbee44f899e63e2f2ac6fb37c171ce57d2`.
+  - `source/lib/src/server/routes_org.dart`: `55684d98afb56e43f4b3e7e6a9046f61c1380c15`.
+  - `source/lib/src/server/db.dart`: `7941fb81c62cfd3d327f1f096690c50238910fc4`.
+  - `source/lib/src/server/api_server.dart`: `39da1ff0b8858d0358e5754a2c166b86516da5b1`.
+- Adapter review: `FirebaseSync` exposes `getDoc`, unconditional `setDoc` (Firestore REST PATCH with body `fields` only), `deleteDoc`, and `listDocs`. No Firestore `currentDocument` precondition, updateTime/exists guard, transaction, batch, compare-and-set primitive, or idempotent operation endpoint is implemented in this adapter. A local read followed by a remote write is not server-enforced conditional-write semantics.
+- Route review: organization create/join/leave and transfer send/receive handlers directly sequence remote Firestore calls with local SQLite writes. The send path can persist remote `sent` before local stock deduction; receive can persist remote `received` before local destination posting. These remain split-commit / ambiguous-outcome windows.
+- Local database review: `AppDb.transaction` uses SQLite `BEGIN IMMEDIATE` / `COMMIT` / `ROLLBACK`; migrations are applied from the append-only `_migrations` list. This proves a local transaction primitive only; it does not make the cross-resource Firebase + SQLite workflow atomic.
+- `api_server.dart` keeps `cloudSync` opt-in, but the inspected organization route boundary does not demonstrate a separately enforced server capability attestation that blocks every remote mutation when conditional semantics are absent.
+
+### Commands / queries and actual results
+- GitHub GET repository metadata: PASS; repository identity and read/push permissions returned.
+- GitHub branch search for exact branch: PASS; exact branch name returned.
+- GitHub GET `git/ref/heads/fix/supermarket-demo-catalog-and-branch-names`: PASS; resolved to starting SHA `9ba29edaf6712c85861ff19347c68559c1d987e0` immediately before documentation write.
+- GitHub GET commit metadata/diff for starting SHA: PASS; parent and tree metadata returned.
+- GitHub GET recursive tree `f12dcd8b18c4d0d23d75af38b6e515a096823f14`: PASS; tree response was complete (`truncated=false`); relevant report/source blobs matched the identities listed above.
+- GitHub GET source files at ref `9ba29edaf6712c85861ff19347c68559c1d987e0`: PASS; four source files above were read and reviewed.
+- GitHub Actions workflow runs for exact starting SHA, event `push`: 0.
+- GitHub Actions workflow runs for exact starting SHA, event `pull_request`: 0.
+- GitHub commit check-runs for exact starting SHA: `total_count=0`.
+- Combined commit status for exact starting SHA: no status entries. This is **no CI evidence**, not a pass.
+- Local commands `git status --porcelain`, `git rev-parse HEAD`, `dart format --output=none --set-exit-if-changed source/lib source/test`, `flutter analyze`, `flutter test`, SQLite fresh/historical migration tests, integrity/foreign-key checks, backup/restore drills, and fake-adapter fault-injection/restart/concurrency tests: **NOT RUN** because no checkout or executable Dart/Flutter/SQLite runtime is exposed in this execution. No test outcome is inferred from test source files.
+
+### Exact change scope and resulting revision
+- Only documentation append operations are permitted in this checkpoint; no application source, tests, schema, migration, Firebase configuration, or rules were changed.
+- Intended changed paths in this documentation commit: `docs/EXECUTION_MASTER_STATUS.md` and `docs/PHASE1_FIREBASE_SQLITE_SAGA_IMPLEMENTATION_GATE_2026-12-10.md` only.
+- The final resulting commit SHA and its exact changed-file list are recorded by the follow-up verification immediately after this append commit is created. This section deliberately does not guess that SHA.
+
+### Operational acceptance / blockers
+- Firebase remote mutations: **DISABLED / FAIL CLOSED** for organization and transfer workflows until server-enforced conditional-write/transaction semantics are implemented and proven by isolated tests. Do not use production Firebase, perform real remote writes/deletes, or change published rules.
+- Saga journal, effect ledger, compensation execution, durable reconciliation worker/leases/fencing, operator resolution/replay, and comprehensive fault injection remain **NOT IMPLEMENTED / NOT ACCEPTED** unless a later exact-SHA evidence record proves otherwise.
+- Formatter: NOT RUN. Analyzer: NOT RUN. Unit tests: NOT RUN. Migration/integrity tests: NOT RUN. Fault-injection tests: NOT RUN. CI for this checkpoint's resulting SHA: to be queried after commit; no prior run may be attributed to a newer SHA.
+- Operational gate: **BLOCKED**. No engineering acceptance is granted by this documentation update.
+- Phase 1: **NOT ACCEPTED**.
+- Phases 7–9: **NOT STARTED / NOT ELIGIBLE**.
+- No merge, deploy, release, production database access, real Firebase mutation, or published Firebase rules change was performed.
