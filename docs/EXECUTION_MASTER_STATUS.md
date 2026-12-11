@@ -864,3 +864,15 @@ No merge to `main`, deployment, release, production database access/change, migr
 - Added a detailed normative journal contract and test/acceptance matrix to [the Saga gate report](PHASE1_FIREBASE_SQLITE_SAGA_IMPLEMENTATION_GATE_2026-12-10.md): scoped idempotency identity, versioned canonical payload hashing, additive table/index proposal, immutable transition events, legal state machine, local transaction boundaries, leases/recovery, retry/API semantics, and ten required tests.
 - **Task 1 code NOT IMPLEMENTED; migration NOT CREATED; tests/formatter/analyzer NOT RUN.** The report update is documentation only. Commit: `8e2c8c1a51c9eeb6e7ec607cb7812fdd8be8ac1b`.
 - No database/Firebase operations, merge, deployment, or release occurred. Phase 1 remains NOT ACCEPTED; Phases 7–9 remain NOT STARTED / NOT ELIGIBLE. Tasks 2 and 3 were not performed in this run.
+
+
+## Task 2 checkpoint — fake Firebase adapter and fault injection (2026-12-11)
+
+- Verified permitted branch `fix/supermarket-demo-catalog-and-branch-names`; starting HEAD was `48db074900a87b66e43f787bc99672f5017415ed`.
+- Re-inspected `source/lib/src/server/routes_org.dart`, `source/pubspec.yaml`, and `source/test/cloud_sync_disabled_test.dart`. The route-facing cloud calls include UID, document get/set/delete, and collection list. The existing cloud-disabled test does not cover adapter faults.
+- Added the normative fake-adapter contract, explicit conditional-write capability rule, deterministic fault model, 12-case fault matrix, isolation requirements, and test acceptance criteria to `docs/PHASE1_FIREBASE_SQLITE_SAGA_IMPLEMENTATION_GATE_2026-12-10.md`.
+- No disposable checkout or Dart/Flutter runtime/test runner is available through the current connector; isolated Firebase Emulator configuration was not established. Therefore fake adapter code was NOT implemented, fault tests were NOT added or run, and no CI pass is claimed.
+- Current documentation commit for the saga report: `d5801a019be6b37d72f8605e36090c256fb125df`. This commit contains documentation only.
+- No Firebase credentials or SDK were initialized; no remote documents, production database, migration, or published rules were touched. No merge, deployment, or release occurred.
+- Task 2: DOCUMENTED CONTRACT COMPLETE; ENGINEERING ACCEPTANCE BLOCKED. Task 3 was not performed.
+- Phase 1 remains NOT ACCEPTED. Phases 7–9 remain NOT STARTED / NOT ELIGIBLE.
