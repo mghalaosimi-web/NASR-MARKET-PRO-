@@ -854,3 +854,13 @@ These are created tracking tasks, not claims that their implementation is comple
 Next execution order is #14, then #15, then #16. Each issue must close with locally executed tests and exact evidence before its acceptance can be marked complete. Phase 1 and all later gates remain unchanged.
 
 No merge to `main`, deployment, release, production database access/change, migration execution, Firebase mutation, or published rules change occurred.
+
+
+## Task 1 — SQLite journal/idempotency checkpoint (2026-12-11)
+
+- Starting branch HEAD verified as `b2124ed143e8ad1d84cf9544120239d93f45eaed`.
+- Inspected `source/lib/src/server/routes_org.dart` and `source/pubspec.yaml`. Organization and transfer handlers still lack durable journal/idempotency boundaries. SDK constraint is Dart `^3.13.4`; sqlite3/crypto/uuid dependencies are declared.
+- No disposable checkout, executable Dart/Flutter runtime, or SQLite harness is available through the current connector. Guessed DB wrapper paths returned 404; no schema or migration registry was assumed.
+- Added a detailed normative journal contract and test/acceptance matrix to [the Saga gate report](PHASE1_FIREBASE_SQLITE_SAGA_IMPLEMENTATION_GATE_2026-12-10.md): scoped idempotency identity, versioned canonical payload hashing, additive table/index proposal, immutable transition events, legal state machine, local transaction boundaries, leases/recovery, retry/API semantics, and ten required tests.
+- **Task 1 code NOT IMPLEMENTED; migration NOT CREATED; tests/formatter/analyzer NOT RUN.** The report update is documentation only. Commit: `8e2c8c1a51c9eeb6e7ec607cb7812fdd8be8ac1b`.
+- No database/Firebase operations, merge, deployment, or release occurred. Phase 1 remains NOT ACCEPTED; Phases 7–9 remain NOT STARTED / NOT ELIGIBLE. Tasks 2 and 3 were not performed in this run.
