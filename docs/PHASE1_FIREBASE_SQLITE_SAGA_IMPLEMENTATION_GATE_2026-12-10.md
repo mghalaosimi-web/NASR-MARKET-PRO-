@@ -222,3 +222,138 @@ The fake must implement the exact production-facing cloud interface used by the 
 | Phases 7–9 | NOT STARTED / NOT ELIGIBLE |
 
 No application source, test source, schema, migration, production database, Firebase document, or published rules were changed. No merge, deployment, or release occurred. Task 3 was not performed in this run.
+
+
+## Task 3 execution checkpoint — Saga orchestration and reconciliation gate (2026-12-11)
+
+### Verified repository state
+- Repository: `mghalaosimi-web/NASR-MARKET-PRO-`.
+- Permitted branch: `fix/supermarket-demo-catalog-and-branch-names`.
+- Branch HEAD at start of this task: `6d181c4f8faddb3f39a0d1ac188f75f6ab36b146` (`docs: record fake Firebase test gate checkpoint`).
+- Re-read `source/lib/src/server/routes_org.dart` at that HEAD. It still performs direct Firebase/SQLite sequencing for create, join, leave, transfer send, and transfer receive; there is no durable operation journal, operation status endpoint, compensation coordinator, or reconciliation worker in these handlers.
+- The remote transfer is currently written as `sent` before sender stock is deducted locally. Receive currently writes remote `received` before destination stock posting. Organization create/join/leave similarly have remote/local split-commit windows.
+- Re-read the existing Saga gate report and master status before appending. Both complete documents were fetched; this checkpoint is appended without replacing their earlier content.
+
+### Saga orchestration contract — normative design, not implemented code
+
+#### A. Required command envelope
+Every mutating command (organization create/join/leave and transfer send/receive) must be accepted through a single application service, not independently orchestrated in route handlers. The command envelope must contain:
+- authenticated actor ID derived server-side (never trusted from request JSON);
+- operation type and aggregate scope (organization, membership, or transfer);
+- caller idempotency key with a documented length/character policy;
+- versioned canonical payload hash and immutable payload snapshot;
+- stable operation ID generated once at acceptance;
+- created/updated timestamps from an injectable clock;
+- correlation/causation IDs for audit and tracing.
+
+The route layer validates and authorizes, submits the envelope, and returns the operation result. It must not directly sequence cloud writes and inventory mutations.
+
+#### B. Fail-closed remote capability gate
+The remote adapter must publish explicit, testable capabilities, including server-side atomic conditional create/update/delete or transaction semantics for each required document transition. The gate is closed unless all of the following are demonstrated:
+1. conditional primitive is enforced by the remote service, not simulated by client get-then-set;
+2. precondition/version conflict behavior is specified and tested;
+3. deterministic remote operation identity and replay semantics are supported;
+4. authorization rules permit only the intended actor/role/aggregate transition;
+5. emulator/rules tests prove both allowed and denied cases against an isolated project.
+
+If any capability is absent or unknown, the mutating route must return a stable unavailable/blocked response before any remote or inventory mutation. Read-only local operation/status inspection may remain available. A client-side capability flag alone is not proof.
+
+#### C. Operation state machine
+Proposed durable states:
+- `accepted`: validated intent and immutable payload persisted.
+- `local_prepared`: local reservation/intent committed, where the domain operation requires it.
+- `remote_pending`: remote conditional command dispatched with deterministic operation ID.
+- `remote_confirmed`: authoritative remote acknowledgement/read-back confirms the exact expected version and payload.
+- `local_committed`: local stock/membership projection and effect ledger committed atomically.
+- `completed`: all required effects and audit records are durable.
+- `outcome_unknown`: request may have reached remote service but authoritative outcome is not yet known.
+- `compensation_pending`: a specifically defined inverse operation has been durably scheduled.
+- `compensated`: compensation is confirmed and its local/remote effects are reconciled.
+- `retry_wait`: transient failure with bounded next-attempt time.
+- `needs_reconciliation`: automatic progress is unsafe; operator action is required.
+- `failed_permanent`: terminal rejection only when no side effect remains, or a verified compensation has completed.
+
+All state changes must use a transactional compare-expected-state update with an affected-row check, append-only transition event, actor/worker identity, and reason code. A worker lease must be checked in the same transaction as the transition. Terminal states cannot be reopened by an ordinary retry.
+
+#### D. Domain-specific sequencing and compensation policy
+
+| Command | Required safe sequence | Compensation / unresolved outcome |
+|---|---|---|
+| Organization create | Persist operation + deterministic org ID; conditionally create org and owner membership under one remote transaction/batch; confirm; commit local `org_id` and audit in one SQLite transaction. | If remote transaction is atomic and local commit fails, retry local projection idempotently. If remote atomicity is unavailable, do not start. Never delete an org blindly as compensation. |
+| Organization join | Persist invite snapshot and operation; conditionally validate invite expiry/usage and create membership in one remote transaction; confirm; commit local link/audit. | If invite consumption/membership outcome is uncertain, read authoritative versions; no second membership write without same operation identity. Conflicting membership => `needs_reconciliation`. |
+| Organization leave | Persist operation; conditionally remove/mark membership with expected version; confirm; clear local link and audit atomically. | If remote removal succeeds but local commit fails, replay only local projection. If remote outcome unknown, retain local state as pending and reconcile; do not pretend still linked or fully left. |
+| Transfer send | Persist immutable item snapshot; reserve/deduct sender stock and append inventory ledger + operation effect atomically; then conditionally create transfer in `sent` state with immutable transfer ID; confirm and complete sender side. | If remote create is definitively rejected, release reservation through an idempotent compensating ledger entry. If outcome unknown, do not rededuct or release until deterministic remote read-back resolves it. |
+| Transfer receive | Persist receive operation; verify recipient, transfer version and status; post destination stock + inventory ledger + receive effect atomically while remote remains `sent`; then conditionally transition remote transfer to `received`; confirm and complete. | If remote transition definitively conflicts after local posting, create a compensating destination reversal only if no downstream consumption occurred and the reversal is itself idempotent/audited. Otherwise freeze and require reconciliation. Never publish `received` before local posting. |
+
+Important: these are cross-resource workflows, not distributed ACID transactions. Compensation is a new business event, never deletion or silent rollback of historical ledger entries. Any irreversible downstream use, uncertain remote version, or failed compensation must move the operation to `needs_reconciliation`.
+
+#### E. Durable reconciliation worker/queue
+- Queue is derived from the durable operation journal; no in-memory-only queue is authoritative.
+- Claim a bounded batch using an atomic lease claim (owner, expiry, attempt number, heartbeat). Claim and expected-state test must be one SQLite transaction.
+- Worker execution is at-least-once. Every local effect and remote command must therefore be idempotent by stable operation/effect ID.
+- Backoff applies only to classified transient failures; cap attempts and elapsed time. Unknown outcomes trigger read-only authoritative resolution before any retry.
+- A stale lease holder must fail its state/effect commit. Worker crash leaves a reclaimable lease after expiry.
+- Operator resolution requires an owner/admin permission check, reason, evidence snapshot, chosen action, and append-only audit record. Manual override must not erase the prior operation history.
+- Expose counts and oldest age by state, last error category, next retry, and unresolved amount/quantity; do not expose secrets or another tenant's operation payload.
+
+#### F. Crash-recovery matrix
+| Crash/failure point | Recovery rule |
+|---|---|
+| Before journal commit | No accepted operation and no side effect; client may resubmit. |
+| After journal commit, before remote dispatch | Resume same operation ID and immutable payload. |
+| Remote rejected before persistence | Retry only if classified transient or mark permanent; local reserved stock may be released through one compensation ledger entry. |
+| Remote persisted, response lost | Mark `outcome_unknown`; read back by deterministic ID/version; never blindly create again. |
+| Remote confirmed, local projection not committed | Replay only the local transaction using unique effect key. |
+| Local posting committed, worker crashes before state advance | Detect the existing effect ledger entry and advance state without applying stock twice. |
+| Compensation requested, response lost | Resolve the compensation's own deterministic ID and state before retry. |
+| Compensation fails or conflicts | Freeze as `needs_reconciliation`; no success response. |
+| Lease expires while old worker is active | New worker claims atomically; old worker's lease/state guard prevents commit. |
+
+#### G. API and operational behavior
+- First accepted command: `202 Accepted` with `operationId`, current state, and an authorized status URL.
+- Same key + same canonical payload: return the existing operation/result; never create a second effect.
+- Same key + different payload hash: `409 Conflict`.
+- Operation in progress or outcome unknown: return the same operation ID and a pending/reconciliation state; never return a false success.
+- Capability gate closed: return a stable `503`/feature-unavailable response before side effects, with a safe reason code.
+- Validation/authorization failure before journal acceptance: return 4xx and create no operation.
+- Status/reconciliation endpoints must scope by tenant/aggregate and authorize actor/owner; never permit arbitrary operation-ID enumeration.
+
+### Required test suite (specified, not run)
+1. Model-based test covers every allowed and forbidden state transition.
+2. Crash injection at every boundary in the recovery matrix, followed by process/database restart.
+3. Duplicate concurrent create/join/leave/send/receive requests with same key and identical payload.
+4. Same idempotency key with different payload, actor, or aggregate scope is rejected.
+5. Remote conditional conflict and stale-version tests.
+6. Remote persist-then-timeout followed by read-back; assert exactly one remote and local effect.
+7. Local SQLite commit failure after remote confirmation; recovery applies local projection once.
+8. Sender reservation release after definitive remote rejection; no release on unknown outcome.
+9. Receiver posting followed by remote conflict; verify guarded reversal or `needs_reconciliation`.
+10. Compensation timeout, compensation rejection, and repeated compensation.
+11. Worker lease expiry, stale worker, competing workers, retry cap, and poison operation.
+12. Owner-only reconciliation action, audit completeness, and cross-tenant isolation.
+13. Isolated Firebase Emulator rules tests for both permitted and denied transitions, only after project/rules isolation is proven.
+14. Fresh/historical SQLite migration, integrity, backup/restore, and inventory-ledger reconciliation drills.
+
+### Task 3 execution result and exact validation evidence
+- **Saga orchestration code: NOT IMPLEMENTED.**
+- **Compensation code: NOT IMPLEMENTED.**
+- **Durable reconciliation worker/queue: NOT IMPLEMENTED.**
+- **Tests: NOT ADDED OR RUN.** No Dart/Flutter/SQLite executable checkout or isolated Firebase Emulator is available through the current GitHub connector. It would be unsafe to write uncompiled code across stock mutation boundaries.
+- Exact source inspected: `source/lib/src/server/routes_org.dart`; no application source or test file changed.
+- CI on exact starting HEAD `6d181c4f8faddb3f39a0d1ac188f75f6ab36b146`: Windows build and installer workflow run [48687890939](https://github.com/mghalaosimi-web/NASR-MARKET-PRO-/actions/runs/48687890939) completed with conclusion `success`. This is a build/installer workflow only; it does not prove Saga correctness, tests, analyzer, or emulator behavior. Commit-scoped combined status returned no additional status entries.
+- No new code commit was created in this task. The only current HEAD evidence is the starting documentation checkpoint above; this task appends documentation only.
+- No production database was accessed or modified; no Firebase SDK/network operation, document mutation, Emulator run, migration, or rules deployment occurred. No merge, deployment, or release occurred.
+
+### Final gate decisions
+| Gate | Decision |
+|---|---|
+| Saga orchestration | NOT IMPLEMENTED |
+| Compensation policy | SPECIFIED; NOT IMPLEMENTED |
+| Durable reconciliation worker/queue | SPECIFIED; NOT IMPLEMENTED |
+| Conditional remote transaction/write capability | NOT VERIFIED; fail closed |
+| Firestore rules + isolated Emulator | NOT VERIFIED |
+| Task 3 | DESIGN / DOCUMENTATION CHECKPOINT COMPLETE; ENGINEERING ACCEPTANCE BLOCKED |
+| Phase 1 | **NOT ACCEPTED** |
+| Phases 7–9 | **NOT STARTED / NOT ELIGIBLE** |
+
+The next executable prerequisite is a disposable checkout of this exact branch with the declared Dart/Flutter toolchain, actual database wrapper/migration registry, and an isolated local SQLite harness. Remote mutations must remain disabled until server-enforced conditional semantics and isolated rules tests are proven.
